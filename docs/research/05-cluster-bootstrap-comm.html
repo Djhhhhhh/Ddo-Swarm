@@ -1,0 +1,918 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ddo-Swarm · 一句话如何自动启动整套集群 &amp; 集群内部零废话沟通机制</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    html {
+      scroll-behavior: smooth;
+    }
+    @keyframes flowDash {
+      from { stroke-dashoffset: 24; }
+      to { stroke-dashoffset: 0; }
+    }
+    .flow-line {
+      stroke-dasharray: 6 6;
+      animation: flowDash 1.35s linear infinite;
+    }
+    .flow-line-fast {
+      stroke-dasharray: 8 5;
+      animation: flowDash 1.0s linear infinite;
+    }
+    .node-glow {
+      opacity: 0;
+      transition: opacity 160ms ease;
+      pointer-events: none;
+    }
+    .svg-node-group:hover .node-glow,
+    .svg-node-group:focus-within .node-glow {
+      opacity: 0.25;
+    }
+    .svg-node-ring {
+      transition: stroke-width 160ms ease;
+      pointer-events: none;
+    }
+    .svg-node-group:hover .svg-node-ring {
+      stroke-width: 2.6;
+    }
+    .tip-anchor {
+      border-bottom: 1px dashed var(--muted-foreground);
+      cursor: help;
+      transition: color 140ms ease, border-color 140ms ease;
+    }
+    .tip-anchor:hover {
+      color: var(--primary);
+      border-bottom-color: var(--primary);
+    }
+    #floating-tooltip {
+      position: fixed;
+      z-index: 60;
+      max-width: min(400px, calc(100vw - 24px));
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 150ms ease, visibility 150ms ease;
+    }
+    #floating-tooltip.is-visible {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0 selection:bg-[var(--primary)] selection:text-[var(--primary-foreground)]">
+
+  <div class="max-w-6xl mx-auto px-4 sm:px-8 py-6 sm:py-10 space-y-14 min-w-0">
+
+    <!-- ===================================================================== -->
+    <!-- 顶部总纲导语与五幕单页导览（100% 大白话 · 零分页折叠 · 一滚通览） -->
+    <!-- ===================================================================== -->
+    <header class="space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted-foreground)] font-mono tracking-wide">
+        <span>DDO-SWARM · AUTO-CLUSTER BOOTSTRAP &amp; STRUCTURED AGENT COMMUNICATION</span>
+        <span>延续 #20 订单导出主线 · 零论文黑话 · 真实控制台组队与工单流转界面</span>
+      </div>
+
+      <h1 class="text-2xl sm:text-3xl font-semibold tracking-tight leading-snug text-[var(--foreground)]">
+        一句话丢进去，怎么自动拉起整套集群？<br class="hidden sm:inline" />
+        集群里的 AI 又该怎么<span class="text-[var(--primary)]">零废话互相沟通</span>？
+      </h1>
+
+      <p class="border-l-2 border-[var(--primary)] pl-4 text-sm text-[var(--muted-foreground)] leading-relaxed max-w-4xl">
+        很多人以为多代理集群就是「不管大小活儿都一口气拉起七八个 AI 建个群开聊」——工业界实测证明，那样不仅多烧 10 倍冤枉钱，还会互相改坏代码、聊歪需求。我们继续用你熟悉的真实任务<strong class="text-[var(--foreground)] font-medium">「#20 给订单 CSV 导出加上 5 万行上限与每分钟限流保护，顺带超限发企微群机器人提醒」</strong>，直观讲透后台如何像老工长一样<strong class="text-[var(--foreground)] font-medium">看菜下碟自动组队、1 秒备齐防打架独立隔间</strong>，以及专员之间如何靠<strong class="text-[var(--foreground)] font-medium">总控管家与 4 种标准极简工单</strong>（含中途接口漏字段时的「红色接口变更铃」）顺畅配合。
+      </p>
+
+      <nav aria-label="五幕单页导览" class="border-y border-[var(--card-border)] py-2.5 flex flex-wrap items-center justify-between gap-x-5 gap-y-2 text-xs">
+        <div class="flex flex-wrap items-center gap-x-3.5 gap-y-1.5">
+          <a href="#act-1" class="text-[var(--link)] hover:underline font-medium">第一幕 · 4步看菜下碟自动组队</a>
+          <span class="text-[var(--border)]">·</span>
+          <a href="#act-2" class="text-[var(--link)] hover:underline font-medium">第二幕 · 禁微信群聊与4种极简工单</a>
+          <span class="text-[var(--border)]">·</span>
+          <a href="#act-3" class="text-[var(--link)] hover:underline font-medium">第三幕 · 控制台组队与工单实况 UI</a>
+          <span class="text-[var(--border)]">·</span>
+          <a href="#act-4" class="text-[var(--link)] hover:underline font-medium">第四幕 · 沟通零废话取舍清单</a>
+          <span class="text-[var(--border)]">·</span>
+          <a href="#act-5" class="text-[var(--link)] hover:underline font-medium">第五幕 · 3个日常协同拍板决定</a>
+        </div>
+        <div class="text-[var(--muted-foreground)] flex items-center gap-1.5">
+          <span class="inline-block w-2 h-2 rounded-full bg-[var(--primary)]"></span>
+          <span>悬停图中任意圆形节点或工单词条，可就近浮出真实传递内容（免点击）</span>
+        </div>
+      </nav>
+    </header>
+
+    <!-- ===================================================================== -->
+    <!-- 第一幕：一句话怎么自动生出整套集群？（4 步看菜下碟组队流水线） -->
+    <!-- ===================================================================== -->
+    <section id="act-1" class="space-y-6">
+      <div class="space-y-1.5">
+        <div class="text-xs font-mono text-[var(--primary)] tracking-wider">ACT 01 · ONE SENTENCE TO FULL ISOLATED CLUSTER IN 4 STEPS</div>
+        <h2 class="text-lg sm:text-xl font-semibold text-[var(--foreground)]">第一幕 · 一句话怎么自动拉起集群？像老装修工长「看菜下碟」，绝不瞎塞十个人进屋乱砸墙</h2>
+        <p class="text-xs sm:text-sm text-[var(--muted-foreground)] leading-relaxed">
+          收到你的一句话后，后台不耗大模型字数的<strong class="text-[var(--foreground)] font-medium">总控管家</strong>（纯普通程序）按 4 步自动拉起最合身的队伍：小活单兵省钱，大活先弹好公共接口墨线再分独立隔间同时开工。
+        </p>
+      </div>
+
+      <!-- 第一幕主视觉 SVG：4 步看菜下碟自动启动集群流向图 -->
+      <div class="w-full overflow-x-auto py-1">
+        <svg viewBox="0 0 980 304" class="min-w-[930px] w-full h-auto select-none" role="img" aria-label="一句话需求分4步自动摸底选阵型并拉起隔离隔间集群流向图">
+          <!-- 顶部四步标题带 -->
+          <text x="86" y="22" text-anchor="middle" fill="var(--chart-2)" font-size="13" font-weight="600">① 15秒只读探路</text>
+          <text x="86" y="40" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">不动代码先摸清地盘</text>
+          <line x1="16" y1="50" x2="156" y2="50" stroke="var(--card-border)" stroke-width="1" />
+
+          <text x="330" y="22" text-anchor="middle" fill="var(--primary)" font-size="13" font-weight="600">② 看菜下碟自动定阵型</text>
+          <text x="330" y="40" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">单文件派单兵 · 零重叠才开并行集群</text>
+          <line x1="186" y1="50" x2="474" y2="50" stroke="var(--card-border)" stroke-width="1" />
+
+          <text x="580" y="22" text-anchor="middle" fill="var(--warning)" font-size="13" font-weight="600">③ 主干先「弹墨线」</text>
+          <text x="580" y="40" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">编译锁死公共接口防对不上</text>
+          <line x1="500" y1="50" x2="660" y2="50" stroke="var(--card-border)" stroke-width="1" />
+
+          <text x="832" y="22" text-anchor="middle" fill="var(--success)" font-size="13" font-weight="600">④ 1秒备齐防打架独立隔间</text>
+          <text x="832" y="40" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">目录/端口/测试库全错开进场开工</text>
+          <line x1="690" y1="50" x2="972" y2="50" stroke="var(--card-border)" stroke-width="1" />
+
+          <!-- 连线与流动粒子 -->
+          <!-- 探路 -> 上路单兵对照 -->
+          <path d="M 110 144 C 155 110, 190 92, 232 92" fill="none" stroke="var(--border)" stroke-width="1.6" stroke-dasharray="4 4" />
+          <!-- 探路 -> 下路 #20 并行集群主线 -->
+          <path id="boot-p1" d="M 110 164 C 155 190, 190 206, 232 206" fill="none" stroke="var(--primary)" stroke-width="2.2" class="flow-line" />
+          <path id="boot-p2" d="M 280 206 L 554 206" fill="none" stroke="var(--primary)" stroke-width="2.2" class="flow-line" />
+          <path id="boot-p3a" d="M 604 196 C 650 172, 680 146, 712 146" fill="none" stroke="var(--success)" stroke-width="2" class="flow-line-fast" />
+          <path id="boot-p3b" d="M 604 216 C 650 236, 680 250, 712 250" fill="none" stroke="var(--success)" stroke-width="2" class="flow-line-fast" />
+
+          <circle r="3.2" fill="var(--primary)"><animateMotion dur="1.8s" repeatCount="indefinite"><mpath href="#boot-p1" /></animateMotion></circle>
+          <circle r="3.2" fill="var(--primary)"><animateMotion dur="2.1s" repeatCount="indefinite"><mpath href="#boot-p2" /></animateMotion></circle>
+          <circle r="3" fill="var(--success)"><animateMotion dur="1.6s" repeatCount="indefinite"><mpath href="#boot-p3a" /></animateMotion></circle>
+          <circle r="3" fill="var(--success)"><animateMotion dur="1.6s" repeatCount="indefinite"><mpath href="#boot-p3b" /></animateMotion></circle>
+
+          <!-- 节点 ①: 15 秒只读探路 (86, 154) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="86" cy="154" r="32" fill="none" stroke="var(--chart-2)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="86" cy="154" r="24" fill="var(--background)" stroke="var(--chart-2)" stroke-width="2" />
+            <circle cx="84" cy="152" r="7.5" fill="none" stroke="var(--chart-2)" stroke-width="1.8" pointer-events="none" />
+            <line x1="90" y1="158" x2="96" y2="164" stroke="var(--chart-2)" stroke-width="2" stroke-linecap="round" pointer-events="none" />
+            <text x="86" y="198" text-anchor="middle" fill="var(--foreground)" font-size="12.5" font-weight="600" pointer-events="none">只读探路员</text>
+            <text x="86" y="215" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" pointer-events="none">查文件重叠与老样板</text>
+            <circle cx="86" cy="154" r="32" fill="transparent" style="cursor: pointer;" data-tip="b_step1" />
+          </g>
+
+          <!-- 节点 ② 上分支：紧耦合单文件小活对照 (256, 92) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="256" cy="92" r="26" fill="none" stroke="var(--muted-foreground)" stroke-width="6" />
+            <circle class="svg-node-ring" cx="256" cy="92" r="19" fill="var(--background)" stroke="var(--muted-foreground)" stroke-width="1.7" />
+            <circle cx="256" cy="88" r="4" fill="none" stroke="var(--muted-foreground)" stroke-width="1.6" pointer-events="none" />
+            <path d="M249 99 C249 95 263 95 263 99" fill="none" stroke="var(--muted-foreground)" stroke-width="1.6" pointer-events="none" />
+            <text x="285" y="88" fill="var(--foreground)" font-size="12.5" font-weight="600" pointer-events="none">对照小活：改单文件金额舍入算法</text>
+            <text x="285" y="105" fill="var(--muted-foreground)" font-size="12" pointer-events="none">全挤在 price.ts → 自动开 1人单隔间 (省70%算力)</text>
+            <circle cx="256" cy="92" r="26" fill="transparent" style="cursor: pointer;" data-tip="b_single" />
+          </g>
+
+          <!-- 节点 ② 下分支：主线 #20 双模块零重叠并行集群 (256, 206) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="256" cy="206" r="29" fill="none" stroke="var(--primary)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="256" cy="206" r="21" fill="var(--background)" stroke="var(--primary)" stroke-width="2" />
+            <circle cx="250" cy="206" r="4.5" fill="var(--primary)" pointer-events="none" />
+            <circle cx="262" cy="206" r="4.5" fill="var(--primary)" pointer-events="none" />
+            <text x="286" y="182" fill="var(--primary)" font-size="12.5" font-weight="600" pointer-events="none">本单 #20：导出限流 + 企微提醒</text>
+            <text x="286" y="198" fill="var(--muted-foreground)" font-size="12" pointer-events="none">两块文件零重叠 → 自动开双隔间并行</text>
+            <circle cx="256" cy="206" r="29" fill="transparent" style="cursor: pointer;" data-tip="b_parallel" />
+          </g>
+
+          <!-- 节点 ③：主干先弹墨线锁死公共接口 (580, 206) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="580" cy="206" r="29" fill="none" stroke="var(--warning)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="580" cy="206" r="21" fill="var(--background)" stroke="var(--warning)" stroke-width="2" />
+            <rect x="573" y="204" width="14" height="10" rx="2" fill="none" stroke="var(--warning)" stroke-width="1.7" pointer-events="none" />
+            <path d="M576 204 V200 A4 4 0 0 1 584 200 V204" fill="none" stroke="var(--warning)" stroke-width="1.7" pointer-events="none" />
+            <text x="580" y="246" text-anchor="middle" fill="var(--foreground)" font-size="12.5" font-weight="600" pointer-events="none">锁死公共接口墨线</text>
+            <text x="580" y="263" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" pointer-events="none">OverLimitEvent 只读上锁</text>
+            <circle cx="580" cy="206" r="29" fill="transparent" style="cursor: pointer;" data-tip="b_inkline" />
+          </g>
+
+          <!-- 节点 ④A：1 号独立施工隔间 (734, 146) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="734" cy="146" r="27" fill="none" stroke="var(--success)" stroke-width="6" />
+            <circle class="svg-node-ring" cx="734" cy="146" r="19" fill="var(--background)" stroke="var(--success)" stroke-width="2" />
+            <text x="734" y="151" text-anchor="middle" fill="var(--success)" font-size="13" font-weight="700" pointer-events="none">1号</text>
+            <text x="762" y="142" fill="var(--foreground)" font-size="12.5" font-weight="600" pointer-events="none">1号独立隔间 · 导出与限流班组</text>
+            <text x="762" y="159" fill="var(--muted-foreground)" font-size="12" pointer-events="none">目录 slot-1 · 端口 3101 · test_1 库</text>
+            <circle cx="734" cy="146" r="27" fill="transparent" style="cursor: pointer;" data-tip="b_slot1" />
+          </g>
+
+          <!-- 节点 ④B：2 号独立施工隔间 (734, 250) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="734" cy="250" r="27" fill="none" stroke="var(--success)" stroke-width="6" />
+            <circle class="svg-node-ring" cx="734" cy="250" r="19" fill="var(--background)" stroke="var(--success)" stroke-width="2" />
+            <text x="734" y="255" text-anchor="middle" fill="var(--success)" font-size="13" font-weight="700" pointer-events="none">2号</text>
+            <text x="762" y="246" fill="var(--foreground)" font-size="12.5" font-weight="600" pointer-events="none">2号独立隔间 · 企微群提醒班组</text>
+            <text x="762" y="263" fill="var(--muted-foreground)" font-size="12" pointer-events="none">目录 slot-2 · 端口 3102 · test_2 库</text>
+            <circle cx="734" cy="250" r="27" fill="transparent" style="cursor: pointer;" data-tip="b_slot2" />
+          </g>
+        </svg>
+      </div>
+
+      <!-- 防打架独立隔间四件套开放横列说明 -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 pt-2 border-t border-[var(--card-border)] text-xs">
+        <div class="border-l-2 border-[var(--success)] pl-3 space-y-0.5">
+          <div class="font-semibold text-[var(--foreground)]">四件套 ① · 独立代码文件夹</div>
+          <p class="text-[var(--muted-foreground)] leading-relaxed">用 Git 工作树 1 秒建好 <code class="font-mono">slot-1</code> 与 <code class="font-mono">slot-2</code> 独立目录，各改各的文件，彻底零暂存区污染。</p>
+        </div>
+        <div class="border-l-2 border-[var(--primary)] pl-3 space-y-0.5">
+          <div class="font-semibold text-[var(--foreground)]">四件套 ② · 0 秒挂载现成依赖包</div>
+          <p class="text-[var(--muted-foreground)] leading-relaxed">自动软链共享主目录已装好的依赖库，即开即跑，免去每个隔间重复下载几百兆包文件。</p>
+        </div>
+        <div class="border-l-2 border-[var(--chart-1)] pl-3 space-y-0.5">
+          <div class="font-semibold text-[var(--foreground)]">四件套 ③ · 自动错开测试端口号</div>
+          <p class="text-[var(--muted-foreground)] leading-relaxed">1 号自动分 <code class="font-mono">3101</code> 端口、2 号分 <code class="font-mono">3102</code> 端口，两边同时启动本地服务跑接口测试绝不撞端口。</p>
+        </div>
+        <div class="border-l-2 border-[var(--warning)] pl-3 space-y-0.5">
+          <div class="font-semibold text-[var(--foreground)]">四件套 ④ · 独立测试小数据库</div>
+          <p class="text-[var(--muted-foreground)] leading-relaxed">各自读写独立的 <code class="font-mono">test_slot_1</code> 与 <code class="font-mono">test_slot_2</code>，隔壁清空测试表绝不误伤你正在跑的测试。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 第二幕：集群内部怎么沟通？（反面微信群乱聊 vs 正面总控管家 + 4种极简工单 + 红色变更铃） -->
+    <!-- ===================================================================== -->
+    <section id="act-2" class="pt-8 border-t border-[var(--card-border)] space-y-6">
+      <div class="space-y-1.5">
+        <div class="text-xs font-mono text-[var(--primary)] tracking-wider">ACT 02 · BAN GROUP-CHAT CHAOS, COMMUNICATE VIA 4 STRUCTURED TICKETS</div>
+        <h2 class="text-lg sm:text-xl font-semibold text-[var(--foreground)]">第二幕 · 集群里的 AI 到底怎么沟通？严禁拉「微信大群」闲聊，全靠管家递 4 种标准工单</h2>
+        <p class="text-xs sm:text-sm text-[var(--muted-foreground)] leading-relaxed">
+          所有进场干活的 AI 都是「干完这一步就下班的短命专员」，<strong class="text-[var(--foreground)] font-medium">专员之间背靠背物理隔离、零横向私聊</strong>！哪怕写到一半发现公共接口漏了字段，也不准私下商量偷改，而是按响<strong class="text-[var(--warning)] font-medium">「红色接口变更铃」</strong>由总控管家 4 秒统一改墨线并定向发便签对齐：
+        </p>
+      </div>
+
+      <!-- 第二幕主视觉 SVG：左反面微信大群乱聊网 vs 右正面总控管家星型工单+红色接口变更铃急诊流 -->
+      <div class="w-full overflow-x-auto py-1">
+        <svg viewBox="0 0 980 338" class="min-w-[930px] w-full h-auto select-none" role="img" aria-label="反面微信大群乱聊网对比正面总控管家星型工单与红色接口变更铃协同图">
+          <!-- 左反面 vs 右正面 顶标 -->
+          <text x="158" y="22" text-anchor="middle" fill="var(--error)" font-size="13" font-weight="600">✕ 反面教材：拉「微信大群」自由聊天</text>
+          <text x="158" y="40" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">传话走样 · 全员重读烧10倍钱 · 私聊串通放水</text>
+          <line x1="20" y1="50" x2="296" y2="50" stroke="var(--card-border)" stroke-width="1" />
+
+          <text x="656" y="22" text-anchor="middle" fill="var(--primary)" font-size="13" font-weight="600">✓ 成熟典范：专员背靠背零私聊 · 只跟总控管家递 4 种极简工单</text>
+          <text x="656" y="40" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">含突发缺字段时的「红色接口变更铃」4 秒跨隔间优雅对齐</text>
+          <line x1="352" y1="50" x2="960" y2="50" stroke="var(--card-border)" stroke-width="1" />
+
+          <!-- 中间分隔虚线 -->
+          <line x1="324" y1="62" x2="324" y2="320" stroke="var(--card-border)" stroke-width="1.5" stroke-dasharray="4 4" />
+
+          <!-- ==================== 左区：一团乱麻的自由群聊蜘蛛网 ==================== -->
+          <g opacity="0.85">
+            <!-- 5 个群聊节点 (158,86), (76,144), (240,144), (98,228), (218,228) 互相乱连 10 条红线 -->
+            <line x1="158" y1="86" x2="76" y2="144" stroke="var(--error)" stroke-width="1.3" stroke-dasharray="3 3" />
+            <line x1="158" y1="86" x2="240" y2="144" stroke="var(--error)" stroke-width="1.3" stroke-dasharray="3 3" />
+            <line x1="158" y1="86" x2="98" y2="228" stroke="var(--error)" stroke-width="1.3" stroke-dasharray="3 3" />
+            <line x1="158" y1="86" x2="218" y2="228" stroke="var(--error)" stroke-width="1.3" stroke-dasharray="3 3" />
+            <line x1="76" y1="144" x2="240" y2="144" stroke="var(--error)" stroke-width="1.5" />
+            <line x1="76" y1="144" x2="98" y2="228" stroke="var(--error)" stroke-width="1.3" stroke-dasharray="3 3" />
+            <line x1="76" y1="144" x2="218" y2="228" stroke="var(--error)" stroke-width="1.4" />
+            <line x1="240" y1="144" x2="98" y2="228" stroke="var(--error)" stroke-width="1.4" />
+            <line x1="240" y1="144" x2="218" y2="228" stroke="var(--error)" stroke-width="1.3" stroke-dasharray="3 3" />
+            <line x1="98" y1="228" x2="218" y2="228" stroke="var(--error)" stroke-width="1.6" />
+
+            <circle cx="158" cy="86" r="14" fill="var(--background)" stroke="var(--error)" stroke-width="1.7" />
+            <circle cx="76" cy="144" r="14" fill="var(--background)" stroke="var(--error)" stroke-width="1.7" />
+            <circle cx="240" cy="144" r="14" fill="var(--background)" stroke="var(--error)" stroke-width="1.7" />
+            <circle cx="98" cy="228" r="14" fill="var(--background)" stroke="var(--error)" stroke-width="1.7" />
+            <circle cx="218" cy="228" r="14" fill="var(--background)" stroke="var(--error)" stroke-width="1.7" />
+
+            <text x="158" y="90" text-anchor="middle" fill="var(--error)" font-size="12">AI</text>
+            <text x="76" y="148" text-anchor="middle" fill="var(--error)" font-size="12">码</text>
+            <text x="240" y="148" text-anchor="middle" fill="var(--error)" font-size="12">测</text>
+            <text x="98" y="232" text-anchor="middle" fill="var(--error)" font-size="12">码</text>
+            <text x="218" y="232" text-anchor="middle" fill="var(--error)" font-size="12">审</text>
+
+            <text x="158" y="136" text-anchor="middle" fill="var(--error)" font-size="12">「把测试改松点嘛」</text>
+            <text x="158" y="258" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">「收到! +1 (全员重读5万字)」</text>
+          </g>
+          <g style="cursor:pointer;" data-tip="chat_disaster">
+            <text x="158" y="294" text-anchor="middle" fill="var(--error)" font-size="12" font-weight="600">▲ 自由群聊 = 噪音爆炸 + 串通糊弄</text>
+            <rect x="30" y="66" width="256" height="240" fill="transparent" />
+          </g>
+
+          <!-- ==================== 右区：总控管家星型工单协同 + 红色接口变更铃急诊闭环 ==================== -->
+          <!-- 连线 1：总控管家 (656,184) <-> 顶部公共接口墨线 (656,84) -->
+          <path id="c-lock-up" d="M 656 154 L 656 108" fill="none" stroke="var(--warning)" stroke-width="2" class="flow-line-fast" />
+
+          <!-- 连线 2：总控管家 -> 1号隔间 (438,184) 派活与接口 v2 升级便签 -->
+          <path id="c-to-s1" d="M 626 176 L 474 176" fill="none" stroke="var(--primary)" stroke-width="2" class="flow-line" />
+          <!-- 连线 3：1号隔间 -> 总控管家 完工交接单 -->
+          <path id="c-from-s1" d="M 474 194 L 626 194" fill="none" stroke="var(--success)" stroke-width="1.8" class="flow-line" />
+
+          <!-- 连线 4：2号隔间 (874,184) -> 总控管家 按响红色接口变更铃！ -->
+          <path id="c-bell-s2" d="M 838 176 L 686 176" fill="none" stroke="var(--warning)" stroke-width="2.2" class="flow-line-fast" />
+          <!-- 连线 5：总控管家 -> 2号隔间 派活与核准放行 -->
+          <path d="M 686 194 L 838 194" fill="none" stroke="var(--primary)" stroke-width="1.6" stroke-dasharray="5 5" />
+
+          <!-- 连线 6：总控管家 -> 底部换脑避坑小纸条示范节点 (656,286) -->
+          <path d="M 656 214 L 656 262" fill="none" stroke="var(--chart-1)" stroke-width="1.7" stroke-dasharray="4 4" />
+
+          <!-- 流动工单粒子 -->
+          <circle r="3.2" fill="var(--warning)"><animateMotion dur="1.4s" repeatCount="indefinite"><mpath href="#c-bell-s2" /></animateMotion></circle>
+          <circle r="3.2" fill="var(--warning)"><animateMotion dur="1.2s" repeatCount="indefinite"><mpath href="#c-lock-up" /></animateMotion></circle>
+          <circle r="3.2" fill="var(--primary)"><animateMotion dur="1.6s" repeatCount="indefinite"><mpath href="#c-to-s1" /></animateMotion></circle>
+          <circle r="3" fill="var(--success)"><animateMotion dur="1.9s" repeatCount="indefinite"><mpath href="#c-from-s1" /></animateMotion></circle>
+
+          <!-- 连线上的清晰工单短标签 -->
+          <text x="550" y="167" text-anchor="middle" fill="var(--primary)" font-size="12">①派活卡 + ③升v2便签</text>
+          <text x="550" y="213" text-anchor="middle" fill="var(--success)" font-size="12">②背靠背完工交接单</text>
+          <text x="762" y="167" text-anchor="middle" fill="var(--warning)" font-size="12" font-weight="600">④按变更铃: 缺行数!</text>
+          <text x="762" y="213" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">①派活卡 / 阻塞挂起单</text>
+
+          <!-- 顶部节点：主干公共接口墨线 (656, 84) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="656" cy="84" r="28" fill="none" stroke="var(--warning)" stroke-width="6" />
+            <circle class="svg-node-ring" cx="656" cy="84" r="20" fill="var(--background)" stroke="var(--warning)" stroke-width="2" />
+            <path d="M649 84 H663 M656 77 V91" stroke="var(--warning)" stroke-width="2" stroke-linecap="round" pointer-events="none" />
+            <text x="686" y="80" fill="var(--foreground)" font-size="12.5" font-weight="600" pointer-events="none">公共接口墨线 OverLimitEvent</text>
+            <text x="686" y="96" fill="var(--warning)" font-size="12" pointer-events="none">管家 4 秒核准: v1 → v2 (+attemptedRows)</text>
+            <circle cx="656" cy="84" r="28" fill="transparent" style="cursor:pointer;" data-tip="c_inkline_v2" />
+          </g>
+
+          <!-- 中央枢纽：总控管家 (656, 184) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="656" cy="184" r="34" fill="none" stroke="var(--primary)" stroke-width="8" />
+            <circle class="svg-node-ring" cx="656" cy="184" r="26" fill="var(--background)" stroke="var(--primary)" stroke-width="2.2" />
+            <text x="656" y="181" text-anchor="middle" fill="var(--primary)" font-size="12.5" font-weight="700" pointer-events="none">总控</text>
+            <text x="656" y="196" text-anchor="middle" fill="var(--primary)" font-size="12.5" font-weight="700" pointer-events="none">管家</text>
+            <circle cx="656" cy="184" r="34" fill="transparent" style="cursor:pointer;" data-tip="c_butler" />
+          </g>
+
+          <!-- 左工位：1 号隔间（背靠背双专员 A1 || A2）(438, 184) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="438" cy="184" r="36" fill="none" stroke="var(--success)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="438" cy="184" r="28" fill="var(--background)" stroke="var(--success)" stroke-width="2" />
+            <!-- 背靠背物理隔离竖线 -->
+            <line x1="438" y1="163" x2="438" y2="205" stroke="var(--card-border)" stroke-width="1.8" stroke-dasharray="3 2" pointer-events="none" />
+            <text x="423" y="188" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="600" pointer-events="none">测</text>
+            <text x="453" y="188" text-anchor="middle" fill="var(--success)" font-size="12" font-weight="600" pointer-events="none">码</text>
+            <text x="438" y="229" text-anchor="middle" fill="var(--foreground)" font-size="12.5" font-weight="600" pointer-events="none">1号隔间 (导出限流)</text>
+            <text x="438" y="246" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" pointer-events="none">测/码背靠背 · 顺手填v2行数</text>
+            <circle cx="438" cy="184" r="36" fill="transparent" style="cursor:pointer;" data-tip="c_slot1" />
+          </g>
+
+          <!-- 右工位：2 号隔间（背靠背双专员 B1 || B2）(874, 184) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="874" cy="184" r="36" fill="none" stroke="var(--warning)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="874" cy="184" r="28" fill="var(--background)" stroke="var(--warning)" stroke-width="2" />
+            <line x1="874" y1="163" x2="874" y2="205" stroke="var(--card-border)" stroke-width="1.8" stroke-dasharray="3 2" pointer-events="none" />
+            <text x="859" y="188" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="600" pointer-events="none">测</text>
+            <text x="889" y="188" text-anchor="middle" fill="var(--warning)" font-size="12" font-weight="600" pointer-events="none">码</text>
+            <text x="874" y="229" text-anchor="middle" fill="var(--foreground)" font-size="12.5" font-weight="600" pointer-events="none">2号隔间 (企微提醒)</text>
+            <text x="874" y="246" text-anchor="middle" fill="var(--warning)" font-size="12" pointer-events="none">发现接口缺行数 → 按变更铃</text>
+            <circle cx="874" cy="184" r="36" fill="transparent" style="cursor:pointer;" data-tip="c_slot2" />
+          </g>
+
+          <!-- 底部节点：换脑避坑小纸条机制 (656, 286) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="656" cy="286" r="26" fill="none" stroke="var(--chart-1)" stroke-width="6" />
+            <circle class="svg-node-ring" cx="656" cy="286" r="18" fill="var(--background)" stroke="var(--chart-1)" stroke-width="1.8" />
+            <path d="M650 281 H662 M650 286 H662 M650 291 H658" stroke="var(--chart-1)" stroke-width="1.6" stroke-linecap="round" pointer-events="none" />
+            <text x="684" y="283" fill="var(--foreground)" font-size="12.5" font-weight="600" pointer-events="none">连卡3次换新人：200字避坑小纸条</text>
+            <text x="684" y="299" fill="var(--muted-foreground)" font-size="12" pointer-events="none">0.03秒撤回脏代码，只传死胡同教训不传5万字崩溃日志</text>
+            <circle cx="656" cy="286" r="26" fill="transparent" style="cursor:pointer;" data-tip="c_tombstone" />
+          </g>
+        </svg>
+      </div>
+
+      <!-- 4 种标准极简工单明文拆解（免点击直出） -->
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 pt-2 border-t border-[var(--card-border)] text-xs">
+        <div class="border-l-2 border-[var(--primary)] pl-3.5 space-y-1">
+          <div class="font-semibold text-sm text-[var(--foreground)]">工单 ① · 派活任务卡</div>
+          <div class="font-mono text-[var(--primary)]">管家 ──▶ 进场专员</div>
+          <p class="text-[var(--muted-foreground)] leading-relaxed">
+            只印 4 行干货：一句话目标、准改文件白名单、公共接口与老代码参考样板行号（<code class="font-mono">billing/export.ts:42</code>）、置顶默认数字（限流 5 次/分）。
+          </p>
+        </div>
+
+        <div class="border-l-2 border-[var(--success)] pl-3.5 space-y-1">
+          <div class="font-semibold text-sm text-[var(--foreground)]">工单 ② · 背靠背完工交接单</div>
+          <div class="font-mono text-[var(--success)]">测/码专员 ──▶ 后台验收台</div>
+          <p class="text-[var(--muted-foreground)] leading-relaxed">
+            写测试的看不见业务源码，写代码的碰不了测试文件，全程零私聊！干完只交「0.03 秒快照号 + 改动文件清单」，拼到后台亲跑验真伪。
+          </p>
+        </div>
+
+        <div class="border-l-2 border-[var(--chart-1)] pl-3.5 space-y-1">
+          <div class="font-semibold text-sm text-[var(--foreground)]">工单 ③ · 换脑避坑小纸条</div>
+          <div class="font-mono text-[var(--chart-1)]">卡死前任 ──▶ 全新接班专员</div>
+          <p class="text-[var(--muted-foreground)] leading-relaxed">
+            1~2 次小错原地塞回 5 行真报错自修；连卡 3 次立刻换人，绝不把前任 5 万字崩溃草稿倒给新人，只递 200 字内「哪条路不通别再走」。
+          </p>
+        </div>
+
+        <div class="border-l-2 border-[var(--warning)] pl-3.5 space-y-1">
+          <div class="font-semibold text-sm text-[var(--foreground)]">工单 ④ · 红色接口变更铃</div>
+          <div class="font-mono text-[var(--warning)]">隔间按铃 ──▶ 管家升墨线 ──▶ 通知隔壁</div>
+          <p class="text-[var(--muted-foreground)] leading-relaxed">
+            2 号隔间发现公共接口漏了「导出行数」→ 按铃交 3 行申请单 → 管家 4 秒核准补字段升 <code class="font-mono">v2</code> → 给 1 号隔间递便签顺手填值，零吵架零冲突！
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 第三幕（核心产品 UI 原型！）：控制台「自动组队蓝图台 + 工单流转实况流」 -->
+    <!-- ===================================================================== -->
+    <section id="act-3" class="pt-8 border-t border-[var(--card-border)] space-y-8">
+      <div class="space-y-1.5">
+        <div class="text-xs font-mono text-[var(--primary)] tracking-wider">ACT 03 · REAL PRODUCT CONSOLE UI — CLUSTER BLUEPRINT &amp; LIVE TICKET STREAM</div>
+        <h2 class="text-lg sm:text-xl font-semibold text-[var(--foreground)]">第三幕 · 这就是控制台里的集群工作实况：谁在哪个隔间、递了哪张工单一目了然</h2>
+        <p class="text-xs sm:text-sm text-[var(--muted-foreground)] leading-relaxed">
+          延续三层望远镜控制台的极简视觉风格：上半屏看<strong class="text-[var(--foreground)] font-medium">一句话自动配出的隔间蓝图与公共接口墨线</strong>，下半屏看<strong class="text-[var(--foreground)] font-medium">全程零废话流转的 5 张关键工单</strong>。
+        </p>
+      </div>
+
+      <!-- ================================================================= -->
+      <!-- 【控制台上半屏】一句话自动组队与隔间配装蓝图台 -->
+      <!-- ================================================================= -->
+      <div class="space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--card-border)]">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded text-xs font-mono font-semibold bg-[var(--primary)] text-[var(--primary-foreground)]">控制台上半屏 · 自动组队蓝图</span>
+            <h3 class="text-sm sm:text-base font-semibold text-[var(--foreground)]">任务 #20 集群配装状态：探路 12 秒完成 → 自动开启「双隔间并行集群」</h3>
+          </div>
+          <span class="text-xs text-[var(--muted-foreground)] tip-anchor" data-tip="smartRestraint">💡 智能省钱对照：若输入单文件小活则自动切 1 人模式</span>
+        </div>
+
+        <!-- 输入需求回显 + 公共接口墨线动态锁定条 -->
+        <div class="space-y-3 text-xs">
+          <div class="text-[var(--muted-foreground)]">
+            <strong class="text-[var(--foreground)]">你输入的一句话：</strong>「给后台订单 CSV 导出加上单次 5 万行上限与每分钟限流保护，超限给清晰提示，顺带发企微群机器人提醒。」
+          </div>
+
+          <div class="border-l-2 border-[var(--warning)] pl-3.5 py-0.5 space-y-1">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="font-semibold text-[var(--foreground)]">🔒 主干公共接口墨线（只读上锁 · 严禁各隔间私自涂改）：<code class="font-mono text-[var(--code-foreground)]">src/types/export-event.ts → OverLimitEvent</code></span>
+              <span class="font-mono text-[var(--warning)] font-semibold">当前生效: v2 (只增不破)</span>
+            </div>
+            <div class="font-mono text-[var(--muted-foreground)]">
+              开局锁定 <span class="text-[var(--foreground)]">v1 { merchantId: string, limit: number }</span> ──▶ <span class="text-[var(--warning)]">00:26 经 2号隔间按铃补齐升至 v2 { +attemptedRows: number }</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 1 号独立隔间 vs 2 号独立隔间 并排工位实况视图（开放极细顶线排版，零灰底重框） -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 pt-1 text-xs">
+
+          <!-- 1 号独立隔间 -->
+          <div class="border-t-2 border-[var(--success)] pt-3.5 space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h4 class="text-sm font-semibold text-[var(--foreground)]">1 号独立隔间 · 主线导出与限流班组</h4>
+              <span class="flex items-center gap-1.5 font-semibold text-[var(--success)]"><span class="w-2 h-2 rounded-full bg-[var(--success)]"></span>18/18 全绿已合入主干</span>
+            </div>
+
+            <div class="text-[var(--muted-foreground)]">
+              <strong class="text-[var(--foreground)]">准改文件白名单：</strong><code class="font-mono text-[var(--code-foreground)]">src/orders/export.ts</code>, <code class="font-mono text-[var(--code-foreground)]">src/config/limits.ts</code>
+            </div>
+
+            <div class="flex flex-wrap gap-2 font-mono text-[var(--muted-foreground)]">
+              <span class="px-2 py-0.5 rounded border border-[var(--card-border)]">目录: worktrees/slot-1</span>
+              <span class="px-2 py-0.5 rounded border border-[var(--card-border)]">端口: 3101</span>
+              <span class="px-2 py-0.5 rounded border border-[var(--card-border)]">测试库: test_slot_1.sqlite</span>
+              <span class="px-2 py-0.5 rounded border border-[var(--card-border)]">依赖: 0秒共享软链</span>
+            </div>
+
+            <div class="py-2 border-y border-[var(--card-border)] flex items-center justify-between font-mono text-[var(--foreground)]">
+              <span>独立写测试专员 A1</span>
+              <span class="text-[var(--muted-foreground)]">‖ 背靠背零私聊 ‖</span>
+              <span>写业务代码专员 A2</span>
+            </div>
+
+            <p class="text-[var(--muted-foreground)] leading-relaxed">
+              动态记录：00:26 收到管家 v2 接口便签顺手填上导出行数；00:41 收到验收台 5 行报错原地补上 <code class="font-mono">finally</code> 释放锁，第 2 次亲跑全绿交卷。
+            </p>
+          </div>
+
+          <!-- 2 号独立隔间 -->
+          <div class="border-t-2 border-[var(--warning)] pt-3.5 space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h4 class="text-sm font-semibold text-[var(--foreground)]">2 号独立隔间 · 企微群告警卡片班组</h4>
+              <span class="flex items-center gap-1.5 font-semibold text-[var(--warning)]"><span class="w-2 h-2 rounded-full bg-[var(--warning)]"></span>缺外部密钥 · 已干净挂起</span>
+            </div>
+
+            <div class="text-[var(--muted-foreground)]">
+              <strong class="text-[var(--foreground)]">准改文件白名单：</strong><code class="font-mono text-[var(--code-foreground)]">src/orders/notify-card.ts</code>
+            </div>
+
+            <div class="flex flex-wrap gap-2 font-mono text-[var(--muted-foreground)]">
+              <span class="px-2 py-0.5 rounded border border-[var(--card-border)]">目录: worktrees/slot-2</span>
+              <span class="px-2 py-0.5 rounded border border-[var(--card-border)]">端口: 3102</span>
+              <span class="px-2 py-0.5 rounded border border-[var(--card-border)]">测试库: test_slot_2.sqlite</span>
+              <span class="px-2 py-0.5 rounded border border-[var(--card-border)]">依赖: 0秒共享软链</span>
+            </div>
+
+            <div class="py-2 border-y border-[var(--card-border)] flex items-center justify-between font-mono text-[var(--foreground)]">
+              <span>独立写测试专员 B1</span>
+              <span class="text-[var(--muted-foreground)]">‖ 背靠背零私聊 ‖</span>
+              <span>写告警代码专员 B2</span>
+            </div>
+
+            <p class="text-[var(--muted-foreground)] leading-relaxed">
+              动态记录：00:26 发现公共接口缺行数按响变更铃获批升级；后因本地缺少真实企微签名密钥，0.03 秒撤回草稿单独挂入待补密钥盒，不阻塞 1 号上线。
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================================================================= -->
+      <!-- 【控制台下半屏】集群内部工单流转实况台（全程仅 5 张极简结构化工单） -->
+      <!-- ================================================================= -->
+      <div class="space-y-4 pt-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--card-border)]">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded text-xs font-mono font-semibold bg-[var(--chart-1)] text-[var(--primary-foreground)]">控制台下半屏 · 工单流转实况</span>
+            <h3 class="text-sm sm:text-base font-semibold text-[var(--foreground)]">集群内部沟通流水（全程 0 句客套闲聊 · 从启动到交卷仅流转这 5 张极简工单）</h3>
+          </div>
+          <span class="text-xs font-mono text-[var(--muted-foreground)]">时间轴 00:12 → 01:05</span>
+        </div>
+
+        <div class="divide-y divide-[var(--card-border)] border-b border-[var(--card-border)] text-xs">
+
+          <!-- Ticket 1: 00:12 派活任务卡 -->
+          <div class="py-3.5 grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-baseline">
+            <div class="lg:col-span-3 flex items-center gap-2">
+              <span class="font-mono text-[var(--muted-foreground)]">00:12</span>
+              <span class="w-2 h-2 rounded-full bg-[var(--primary)] shrink-0"></span>
+              <span class="font-semibold text-[var(--primary)]">派活任务卡</span>
+            </div>
+            <div class="lg:col-span-9 space-y-1">
+              <div class="font-mono text-[var(--foreground)]">总控管家 ──▶ 1号隔间 (A1/A2) &amp; 2号隔间 (B1/B2)</div>
+              <div class="text-[var(--muted-foreground)]">同步下发各自准改文件白名单、账单导出参考样板 <code class="font-mono">billing/export.ts:42</code>、公共接口 <code class="font-mono">OverLimitEvent v1</code> 与默认限流 5 次/分。</div>
+              <div class="font-mono text-[var(--code-foreground)] break-all">{ slot1_write: ['orders/export.ts','config/limits.ts'], slot2_write: ['orders/notify-card.ts'], contract: 'OverLimitEvent@v1' }</div>
+            </div>
+          </div>
+
+          <!-- Ticket 2: 00:26 红色接口变更铃 -->
+          <div class="py-3.5 grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-baseline">
+            <div class="lg:col-span-3 flex items-center gap-2">
+              <span class="font-mono text-[var(--muted-foreground)]">00:26</span>
+              <span class="w-2 h-2 rounded-full bg-[var(--warning)] shrink-0"></span>
+              <span class="font-semibold text-[var(--warning)]">红色接口变更铃</span>
+            </div>
+            <div class="lg:col-span-9 space-y-1">
+              <div class="font-mono text-[var(--foreground)]">2号隔间 B2 ──▶ 总控管家 4 秒核准 ──▶ 定向递升级便签给 1号隔间 A2</div>
+              <div class="text-[var(--muted-foreground)]">B2 发现告警卡片缺「本次试图导出的行数」按铃申请补字段；管家确认只增不破立即升至 <code class="font-mono">v2</code>，通知 A2 抛超限事件时顺手填上 <code class="font-mono">attemptedRows</code>。</div>
+              <div class="font-mono text-[var(--code-foreground)] break-all">{ change: 'ADD_FIELD', field: 'attemptedRows: number', contract_lock: 'v1 -&gt; v2', notify_only: ['slot-1:A2'] }</div>
+            </div>
+          </div>
+
+          <!-- Ticket 3: 00:41 原地报错补修单（附换脑避坑纸条触发说明） -->
+          <div class="py-3.5 grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-baseline">
+            <div class="lg:col-span-3 flex items-center gap-2">
+              <span class="font-mono text-[var(--muted-foreground)]">00:41</span>
+              <span class="w-2 h-2 rounded-full bg-[var(--warning)] shrink-0"></span>
+              <span class="font-semibold text-[var(--foreground)] tip-anchor" data-tip="ticket3Swap">原地报错补修单</span>
+            </div>
+            <div class="lg:col-span-9 space-y-1">
+              <div class="font-mono text-[var(--foreground)]">后台验收台 ──▶ 1号隔间 A2 <span class="text-[var(--muted-foreground)]">（若连卡 3 次则自动换新人改递 200 字「换脑避坑小纸条」）</span></div>
+              <div class="text-[var(--muted-foreground)]">双盲测试拼合亲跑抓出 1 处失败：下载流中途断开未归还限流名额；精准摘出 5 行真报错塞回，A2 补上 <code class="font-mono">finally</code> 后第 2 次全绿过关。</div>
+              <div class="font-mono text-[var(--code-foreground)] break-all">{ failed_test: 'abort_stream_releases_quota', loc: 'src/orders/export.ts:89', retry: '1 -&gt; PASS' }</div>
+            </div>
+          </div>
+
+          <!-- Ticket 4: 00:54 背靠背完工交接单 -->
+          <div class="py-3.5 grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-baseline">
+            <div class="lg:col-span-3 flex items-center gap-2">
+              <span class="font-mono text-[var(--muted-foreground)]">00:54</span>
+              <span class="w-2 h-2 rounded-full bg-[var(--success)] shrink-0"></span>
+              <span class="font-semibold text-[var(--success)]">背靠背完工交接单</span>
+            </div>
+            <div class="lg:col-span-9 space-y-1">
+              <div class="font-mono text-[var(--foreground)]">1号隔间 (A1 测试 + A2 代码) ──▶ 串行合并关口</div>
+              <div class="text-[var(--muted-foreground)]">提交全绿代码快照 <code class="font-mono">8e41bc02</code>（已按 v2 接口填妥导出行数），后台亲跑本模块与下游定时报表 18/18 全过，干净合入主干。</div>
+              <div class="font-mono text-[var(--code-foreground)] break-all">{ snapshot: '8e41bc02', files_changed: 2, out_of_scope: 0, host_tests: '18/18 PASS' }</div>
+            </div>
+          </div>
+
+          <!-- Ticket 5: 01:05 阻塞隔离交接单 -->
+          <div class="py-3.5 grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-baseline">
+            <div class="lg:col-span-3 flex items-center gap-2">
+              <span class="font-mono text-[var(--muted-foreground)]">01:05</span>
+              <span class="w-2 h-2 rounded-full bg-[var(--error)] shrink-0"></span>
+              <span class="font-semibold text-[var(--error)]">阻塞隔离交接单</span>
+            </div>
+            <div class="lg:col-span-9 space-y-1">
+              <div class="font-mono text-[var(--foreground)]">2号隔间 B2 ──▶ 总控管家（挂入交付首页待补密钥盒）</div>
+              <div class="text-[var(--muted-foreground)]">连试 3 次均缺失外部环境变量 <code class="font-mono">WECHAT_BOT_SIGN_KEY</code> 且严禁编造假密钥 → 0.03 秒撤回草稿单独挂起，放行 1 号主功能按时全绿上线。</div>
+              <div class="font-mono text-[var(--code-foreground)] break-all">{ missing_secret: 'WECHAT_BOT_SIGN_KEY', action: 'CLEAN_ROLLBACK_AND_PARK', main_branch_green: true }</div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 第四幕：沟通传递物的「零废话原则」（只传 4 样硬干货 vs 砍光 3 类聊天垃圾） -->
+    <!-- ===================================================================== -->
+    <section id="act-4" class="pt-8 border-t border-[var(--card-border)] space-y-6">
+      <div class="space-y-1.5">
+        <div class="text-xs font-mono text-[var(--primary)] tracking-wider">ACT 04 · ZERO-BLOAT COMMUNICATION RAZOR</div>
+        <h2 class="text-lg sm:text-xl font-semibold text-[var(--foreground)]">第四幕 · 沟通传递物的「零废话原则」：为什么我们的集群越跑越清醒，别人越聊越糊涂？</h2>
+        <p class="text-xs sm:text-sm text-[var(--muted-foreground)] leading-relaxed">
+          延续 <code class="font-mono">Ddo-Code-Flow</code> 每次只切最小必需指令的克制哲学——工单上多印一句没用的废话，都是在稀释专员写代码的注意力：
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 text-xs sm:text-sm">
+        <!-- 左 7 列：只传这 4 样硬干货 -->
+        <div class="lg:col-span-7 space-y-3">
+          <div class="pb-2 border-b border-[var(--card-border)] font-semibold text-[var(--foreground)] flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-[var(--success)]"></span>
+            <span>工单里只传这 4 样硬干货（字字直接决定代码怎么写）</span>
+          </div>
+
+          <ul class="divide-y divide-[var(--card-border)] text-xs">
+            <li class="py-2.5"><strong class="text-[var(--foreground)]">1. 精确到行号的地盘与老样板坐标</strong> → <span class="text-[var(--muted-foreground)]">直接写明「只准改哪两个文件、去哪一行抄现成样板」，省掉每个进场专员漫无目的全仓乱翻的算力。</span></li>
+            <li class="py-2.5"><strong class="text-[var(--foreground)]">2. 编译器认得出的真公共接口代码文件</strong> → <span class="text-[var(--muted-foreground)]">用实打实编译锁死的类型文件当唯一标准墨线，彻底消灭靠自然语言口头约接口造成的理解偏差。</span></li>
+            <li class="py-2.5"><strong class="text-[var(--foreground)]">3. 200 字封顶的换脑避坑小纸条</strong> → <span class="text-[var(--muted-foreground)]">前任卡死换新人时，只传「哪条死胡同试过不通别再走」，让接班人保持全新清爽脑子一击破局。</span></li>
+            <li class="py-2.5"><strong class="text-[var(--foreground)]">4. 3 行写清的接口补字段申请单</strong> → <span class="text-[var(--muted-foreground)]">写明「补哪个字段、什么类型、谁需配合填值」，管家 4 秒就能完成核准与跨隔间精准通知。</span></li>
+          </ul>
+        </div>
+
+        <!-- 右 5 列：坚决砍掉的 3 类沟通垃圾 -->
+        <div class="lg:col-span-5 space-y-3">
+          <div class="pb-2 border-b border-[var(--card-border)] font-semibold text-[var(--foreground)] flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-[var(--error)]"></span>
+            <span>坚决砍光的 3 类多代理聊天垃圾</span>
+          </div>
+
+          <div class="space-y-3 text-xs">
+            <div class="border-l-2 border-[var(--error)] pl-3 space-y-0.5">
+              <div class="font-semibold text-[var(--foreground)]">✕ 砍掉专员之间的横向群聊与客套废话</div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">消灭一切「你好 / 收到 / 我说说我的想法」，直接省掉 70% 重复读群消息的字数浪费。</p>
+            </div>
+            <div class="border-l-2 border-[var(--error)] pl-3 space-y-0.5">
+              <div class="font-semibold text-[var(--foreground)]">✕ 砍掉前任几万字的崩溃日志与混乱草稿转发</div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">绝不把前任失败时的混乱上下文传染给下一棒；原始长日志安静留在底层底账供随时点查即可。</p>
+            </div>
+            <div class="border-l-2 border-[var(--error)] pl-3 space-y-0.5">
+              <div class="font-semibold text-[var(--foreground)]">✕ 砍掉写代码与写测试专员的一切私聊通道</div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">物理阻断两边商量着改松测试标准，逼着两边只能背靠背对准公共接口和需求硬碰硬。</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 第五幕：待拍板的 3 个集群脾气选择（纯日常体感对比，轻松拍板） -->
+    <!-- ===================================================================== -->
+    <section id="act-5" class="pt-8 border-t-2 border-[var(--primary)] space-y-6">
+      <div class="space-y-1">
+        <div class="text-xs font-mono text-[var(--primary)] font-semibold tracking-wider">ACT 05 · THREE PLAIN-LANGUAGE CLUSTER HABIT DECISIONS</div>
+        <h2 class="text-lg sm:text-xl font-semibold text-[var(--foreground)]">第五幕 · 待你拍板的 3 个集群协同习惯（按你平时用起来最舒服的脾气选 A 或 B）</h2>
+        <p class="text-xs sm:text-sm text-[var(--muted-foreground)]">
+          定下这 3 个日常体感选择，整套集群的自动组队与内部沟通规矩就彻底敲定了：
+        </p>
+      </div>
+
+      <div class="divide-y divide-[var(--card-border)] border-y border-[var(--card-border)] text-xs sm:text-sm">
+
+        <!-- 拍板 1 -->
+        <div class="py-5 space-y-3">
+          <div class="font-semibold text-[var(--foreground)]">
+            <span class="font-mono text-[var(--primary)] mr-1.5">[拍板 1]</span>一句话需求丢进来后，系统自动决定「派 1 个人单干，还是开多隔间并行」时，默认偏省钱还是偏抢速度？
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div class="border-l-2 border-[var(--primary)] pl-3.5 space-y-1">
+              <div class="font-semibold text-[var(--primary)]">选 A · 默认稳健省钱（拿不准就 1 个人顺序干，只有模块彻底分家才开多隔间并行）</div>
+              <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">平时中小需求全走清爽单人模式，账单最省、几乎零接口变更；只有遇到像「导出限流 + 企微提醒」这种明显两块独立地盘的活儿，才自动拉起多隔间并行。</p>
+            </div>
+            <div class="border-l-2 border-[var(--border)] pl-3.5 space-y-1">
+              <div class="font-semibold text-[var(--foreground)]">选 B · 默认积极抢速度（只要能先锁死公共接口，尽量拆成 2~4 个隔间同时开干）</div>
+              <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">中大型需求等待时间直接砍半；就算中途发现接口漏了小字段，靠「红色接口变更铃」4 秒自动补齐同步——适合愿意多花点算力换交付速度的场景。</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- 拍板 2 -->
+        <div class="py-5 space-y-3">
+          <div class="font-semibold text-[var(--foreground)]">
+            <span class="font-mono text-[var(--primary)] mr-1.5">[拍板 2]</span>某个隔间写到一半按响「红色接口变更铃」（申请修改动工前锁死的公共接口）时，总控管家能自己拍板到哪一步？
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div class="border-l-2 border-[var(--primary)] pl-3.5 space-y-1">
+              <div class="font-semibold text-[var(--primary)]">选 A · 只加新字段自动放行，敢删改老字段立刻刹住（安全稳妥推荐）</div>
+              <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">像今天这单「只多补一个导出行数新字段、不破坏原结构」的良性补充，管家 4 秒自动核准并通知隔壁；但如果谁想推翻改掉已有字段名或类型，管家立刻拦住防搞崩隔壁写好的一半代码。</p>
+            </div>
+            <div class="border-l-2 border-[var(--border)] pl-3.5 space-y-1">
+              <div class="font-semibold text-[var(--foreground)]">选 B · 哪怕推翻重改公共接口也允许集群内部全自动撤回重跑（极致挂机）</div>
+              <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">遇到必须大改公共接口也不停机找人，管家更新接口后自动让受影响的隔壁隔间撤回重写一遍——彻底零打扰，代价是大改接口时多花一轮重跑费用。</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- 拍板 3 -->
+        <div class="py-5 space-y-3">
+          <div class="font-semibold text-[var(--foreground)]">
+            <span class="font-mono text-[var(--primary)] mr-1.5">[拍板 3]</span>集群在后台多隔间干活时，控制台默认给你展示到多细的协同画面？
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div class="border-l-2 border-[var(--primary)] pl-3.5 space-y-1">
+              <div class="font-semibold text-[var(--primary)]">选 A · 清爽航班大屏模式（默认只跳出那 4 类关键工单卡片：派活 / 变更铃 / 避坑条 / 交接单）</div>
+              <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">界面极度安静克制，扫一眼就能看清几个隔间谁顺过、谁按过变更铃、谁被挂起；想看细节随时点开底层日志抽屉。</p>
+            </div>
+            <div class="border-l-2 border-[var(--border)] pl-3.5 space-y-1">
+              <div class="font-semibold text-[var(--foreground)]">选 B · 透明厨房直播模式（工单卡片旁多带一行各隔间实时小字幕：正在读某文件 / 正在跑某测试）</div>
+              <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">看着几个隔间同时跳动干活更有掌控感，也不刷长篇废话，嫌热闹时点一下就能收起小字幕。</p>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- 底部轻量可审计行业一手实践与本机基准参考 -->
+      <footer class="pt-4 space-y-2 text-xs text-[var(--muted-foreground)]">
+        <div class="font-semibold text-[var(--foreground)]">本方案借鉴的成熟工业界多代理实践与本机架构依据（均可点击查验）：</div>
+        <div class="flex flex-wrap gap-x-5 gap-y-1.5">
+          <a href="https://www.anthropic.com/engineering/built-multi-agent-research-system" target="_blank" rel="noopener noreferrer" class="text-[var(--link)] hover:underline">1. Anthropic 多代理按需扩缩组队与浓缩交接单实践</a>
+          <a href="https://cursor.com/blog/scaling-agents" target="_blank" rel="noopener noreferrer" class="text-[var(--link)] hover:underline">2. Cursor 百代理自主编码实证（零横向聊天工蜂 + 独立裁判）</a>
+          <a href="https://code.claude.com/docs/en/common-workflows" target="_blank" rel="noopener noreferrer" class="text-[var(--link)] hover:underline">3. Claude Code 并行 Git 工作树隔间与环境隔离工作流</a>
+          <a href="https://cognition.ai/blog/dont-build-multi-agents" target="_blank" rel="noopener noreferrer" class="text-[var(--link)] hover:underline">4. Cognition 多写者共享契约边界 vs 传话失真复盘</a>
+          <span>5. 本机 Ddo-Code-Flow 渐进切片装配（assemble.js）与工作树安全围栏（worktree.js）只读基准</span>
+        </div>
+      </footer>
+    </section>
+
+  </div>
+
+  <!-- 纯悬停轻量浮标（Floating Tooltip）：无遮罩、非弹窗、200ms 防抖关闭、隐藏不重置坐标到 (0,0)、自动避让视口右/下边界 -->
+  <div id="floating-tooltip" class="bg-[var(--card)] text-[var(--foreground)] border border-[var(--card-border)] rounded-md px-3.5 py-2.5 shadow-lg text-xs leading-relaxed space-y-1">
+    <div id="tip-tag" class="font-semibold text-[var(--primary)]"></div>
+    <div id="tip-body" class="text-[var(--muted-foreground)] whitespace-pre-line"></div>
+  </div>
+
+  <script>
+    (function () {
+      const TIPS = {
+        /* 第一幕自动组队节点详情 */
+        b_step1: {
+          tag: '第 1 步 · 15 秒只读探路（不动一砖一瓦）',
+          body: '总控管家先派只读探路员快速翻阅仓库：\n• 找到隔壁账单导出 billing/export.ts:42 现成样板\n• 查明要改的导出模块与企微提醒卡片文件完全不重叠\n• 锁定下游每日定时报表测试防误伤'
+        },
+        b_single: {
+          tag: '智能克制对照 · 紧耦合小活绝不硬拆多人',
+          body: '例如输入：「把订单金额四舍五入改成银行家舍入法」\n探路发现所有改动全在 src/utils/price.ts 单文件内 → 自动走【1 人单隔间顺序模式】，省下 70% 算力且彻底避免多人抢改同一文件打架。'
+        },
+        b_parallel: {
+          tag: '本单 #20 · 两块地盘零重叠 → 自动开双隔间并行',
+          body: '导出限流（src/orders/export.ts）与企微卡片（src/orders/notify-card.ts）文件完全分开 → 自动拉起 1 号、2 号两间独立隔间同时施工，等待时间直接砍半！'
+        },
+        b_inkline: {
+          tag: '第 3 步 · 分头动工前先在主干「弹墨线」锁死公共接口',
+          body: '两边关门各写各的之前，先花几秒把共用的超限事件结构写进 src/types/export-event.ts 编译通过并只读上锁。两边按同一条真代码墨线干活，最后才拼得上。'
+        },
+        b_slot1: {
+          tag: '1 号独立隔间 · 防打架四件套配置',
+          body: '• 独立目录：.swarm/worktrees/slot-1-export\n• 共享依赖：软链主仓 node_modules（0 秒免重装）\n• 独占端口：3101\n• 独占测试库：test_slot_1.sqlite'
+        },
+        b_slot2: {
+          tag: '2 号独立隔间 · 防打架四件套配置',
+          body: '• 独立目录：.swarm/worktrees/slot-2-notify\n• 共享依赖：软链主仓 node_modules（0 秒免重装）\n• 独占端口：3102（与 1 号隔间同时跑服务零冲突）\n• 独占测试库：test_slot_2.sqlite'
+        },
+
+        /* 第二幕内部沟通机制详情 */
+        chat_disaster: {
+          tag: '为什么严禁写代码的 AI 拉微信大群自由闲聊？',
+          body: '1. 传话筒走样：聊十轮后精确参数名全聊丢了\n2. 一人客套全员烧钱：发句「收到」所有人都得重读几万字聊天楼，账单暴涨 10 倍\n3. 私下串通放水：写代码写不过时劝测试员改松检查条件，联手糊弄交差！'
+        },
+        c_inkline_v2: {
+          tag: '公共接口墨线平滑升级（v1 → v2 只增不破）',
+          body: '开局 v1：{ merchantId: string, limit: number }\n00:26 经 2 号隔间按铃申请，管家 4 秒核准补上 { attemptedRows: number } 升为 v2，既满足群卡片展示「试图导出 18 万行」，又不破坏 1 号隔间已写代码。'
+        },
+        c_butler: {
+          tag: '中央总控管家（纯确定性普通程序 · 0 废话调度）',
+          body: '管家自己不废话闲聊，专门负责：\n• 下发带文件白名单的派活任务卡\n• 核准安全接口补字段并定向发升级便签\n• 连卡 3 次时 0.03 秒撤回脏代码换新人并递 200 字避坑纸条\n• 把双盲完工结果送进干净环境亲手跑测试验收'
+        },
+        c_slot1: {
+          tag: '1 号隔间 · 背靠背双盲防串通工位',
+          body: '同一隔间内，写测试专员 A1 看不见业务源码，写代码专员 A2 改不了验收测试文件，中间隔着物理隔离墙零私聊！各自把完工交接单递给管家拼合实跑。'
+        },
+        c_slot2: {
+          tag: '2 号隔间 · 按响「红色接口变更铃」实况',
+          body: '写告警专员 B2 写到一半发现 OverLimitEvent 没传试图导出的行数：不私自偷改公共文件，也不瞎编假数字，而是按铃递交 3 行补字段申请单，4 秒解决跨隔间协同！'
+        },
+        c_tombstone: {
+          tag: '工单 ③ · 200 字封顶的换脑避坑小纸条',
+          body: '当某工位连卡 3 次死循环时，管家请走脑子乱掉的前任、0.03 秒撤回脏代码，只给全新空白脑子的接班人递 3 行避坑纸条：\n「✕ 禁走老路：不要在流回调外同步调 release\n• 失败原因：客户端断流未触发 end 事件\n• 新方向：改用 try...finally 或 stream.finished 兜底」'
+        },
+
+        /* 第三幕控制台提示 */
+        smartRestraint: {
+          tag: '看菜下碟 · 绝不为了秀集群而乱烧钱',
+          body: '系统默认内置文件重叠检查：单文件或强纠缠改动自动退回 1 人单隔间顺序模式；只有真正能拆开独立验证的多模块任务才自动拉起并行隔间。'
+        },
+        ticket3Swap: {
+          tag: '小错原地补修 vs 死胡同换人递避坑条',
+          body: '• 第 1~2 次报错明确：像这单直接摘出 5 行真报错塞回原地，A2 秒补 finally 修通（最省钱最快）\n• 连续第 3 次仍卡死或原地打转：立刻强行换掉旧脑子、撤回脏代码，改递 200 字『换脑避坑小纸条』给全新专员破局！'
+        }
+      };
+
+      const tooltip = document.getElementById('floating-tooltip');
+      const tipTag = document.getElementById('tip-tag');
+      const tipBody = document.getElementById('tip-body');
+      let hideTimer = null;
+      let activeTarget = null;
+
+      function cancelHide() {
+        if (hideTimer !== null) {
+          clearTimeout(hideTimer);
+          hideTimer = null;
+        }
+      }
+
+      function scheduleHide() {
+        cancelHide();
+        hideTimer = setTimeout(function () {
+          /* 隐藏时仅切换透明度与可见性，严禁重置坐标到 (0,0)，彻底杜绝悬停闪动 */
+          tooltip.classList.remove('is-visible');
+          activeTarget = null;
+        }, 200);
+      }
+
+      function positionTooltip(targetEl) {
+        const rect = targetEl.getBoundingClientRect();
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const pad = 12;
+        const gap = 10;
+
+        const tipRect = tooltip.getBoundingClientRect();
+        const tw = tipRect.width || 340;
+        const th = tipRect.height || 96;
+
+        let left = rect.left + rect.width / 2 - tw / 2;
+        if (left + tw > vw - pad) {
+          left = vw - tw - pad;
+        }
+        if (left < pad) {
+          left = pad;
+        }
+
+        let top = rect.bottom + gap;
+        if (top + th > vh - pad) {
+          const above = rect.top - th - gap;
+          top = above >= pad ? above : Math.max(pad, vh - th - pad);
+        }
+
+        tooltip.style.left = Math.round(left) + 'px';
+        tooltip.style.top = Math.round(top) + 'px';
+      }
+
+      function showTooltip(targetEl) {
+        const key = targetEl.getAttribute('data-tip');
+        const data = key && TIPS[key];
+        if (!data) return;
+
+        cancelHide();
+        activeTarget = targetEl;
+        tipTag.textContent = data.tag;
+        tipBody.textContent = data.body;
+
+        positionTooltip(targetEl);
+        tooltip.classList.add('is-visible');
+        positionTooltip(targetEl);
+      }
+
+      document.querySelectorAll('[data-tip]').forEach(function (el) {
+        el.addEventListener('mouseenter', function () {
+          showTooltip(el);
+        });
+        el.addEventListener('mouseleave', function () {
+          scheduleHide();
+        });
+        el.addEventListener('focus', function () {
+          showTooltip(el);
+        });
+        el.addEventListener('blur', function () {
+          scheduleHide();
+        });
+      });
+
+      tooltip.addEventListener('mouseenter', cancelHide);
+      tooltip.addEventListener('mouseleave', scheduleHide);
+
+      window.addEventListener('scroll', function () {
+        if (activeTarget && tooltip.classList.contains('is-visible')) {
+          positionTooltip(activeTarget);
+        }
+      }, { passive: true });
+
+      window.addEventListener('resize', function () {
+        if (activeTarget && tooltip.classList.contains('is-visible')) {
+          positionTooltip(activeTarget);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

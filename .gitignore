@@ -1,0 +1,4 @@
+.DS_Store
+.ddo/
+node_modules/
+*.log

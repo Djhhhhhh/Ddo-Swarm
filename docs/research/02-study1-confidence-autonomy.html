@@ -1,0 +1,1279 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ddo-Swarm · 专题一：自我定界定标、客观证据置信度量化与内部自治决策路由图解</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    html {
+      scroll-behavior: smooth;
+    }
+    @keyframes flowDash {
+      from { stroke-dashoffset: 24; }
+      to { stroke-dashoffset: 0; }
+    }
+    .flow-line {
+      stroke-dasharray: 6 6;
+      animation: flowDash 1.4s linear infinite;
+    }
+    .flow-line-slow {
+      stroke-dasharray: 5 7;
+      animation: flowDash 2.2s linear infinite;
+    }
+    .node-glow {
+      opacity: 0;
+      transition: opacity 160ms ease;
+      pointer-events: none;
+    }
+    .svg-node-group:hover .node-glow,
+    .svg-node-group:focus-within .node-glow {
+      opacity: 0.24;
+    }
+    .svg-node-ring {
+      transition: stroke-width 160ms ease;
+      pointer-events: none;
+    }
+    .svg-node-group:hover .svg-node-ring {
+      stroke-width: 2.6;
+    }
+    .tip-anchor {
+      border-bottom: 1px dashed var(--muted-foreground);
+      cursor: help;
+      transition: color 140ms ease, border-color 140ms ease;
+    }
+    .tip-anchor:hover {
+      color: var(--primary);
+      border-bottom-color: var(--primary);
+    }
+    #floating-tooltip {
+      position: fixed;
+      z-index: 60;
+      max-width: min(400px, calc(100vw - 24px));
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 150ms ease, visibility 150ms ease;
+    }
+    #floating-tooltip.is-visible {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0 selection:bg-[var(--primary)] selection:text-[var(--primary-foreground)]">
+
+  <div class="max-w-6xl mx-auto px-4 sm:px-8 py-6 sm:py-10 space-y-12 min-w-0">
+
+    <!-- 顶部总纲导语与单页锚点导览（非 Tab，全页自上而下一滚通览） -->
+    <header class="space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted-foreground)] font-mono tracking-wide">
+        <span>DDO-SWARM · DEEP-DIVE STUDY 01 · SELF-SCOPING, EVIDENCE CONFIDENCE &amp; AUTONOMOUS ROUTING</span>
+        <span>贯彻 Ddo-Code-Flow 六大字段克制铁律 + 15 项一手实证取证</span>
+      </div>
+
+      <h1 class="text-2xl sm:text-3xl font-semibold tracking-tight leading-snug text-[var(--foreground)]">
+        封杀伪量化自评：如何<span class="text-[var(--primary)]">自我定界定标</span>、<span class="text-[var(--success)]">真实量化置信度</span><br class="hidden sm:inline" />
+        并以「零废字段契约」驱动守护进程内部自治决策
+      </h1>
+
+      <p class="border-l-2 border-[var(--primary)] pl-4 text-sm text-[var(--muted-foreground)] leading-relaxed max-w-4xl">
+        脱离「人一步一确认」后，最危险的工程陷阱就是让编码模型在 JSON 里自填一句 <code class="font-mono text-[var(--code-foreground)]">"confidence": 0.92</code>——一线实证表明黑盒 LLM 口头自评在答错时依然高度挤在 <code class="font-mono">0.80~1.00</code>，长轨迹后半程校准坍塌，特例作弊后更是 100% 沉默隐瞒。本专题给出一套<span class="text-[var(--foreground)] font-medium">零 LLM 主观打分、算即所用</span>的基础设计：在写第一行代码前靠仓库客观调用图与同构先例划定四区边界与可证伪硬指标；在执行中由宿主机独占采集三维正交物理证据；在三大检查点驱动 7 路确定性状态机精准派单自愈。
+      </p>
+
+      <nav aria-label="单页章节锚点导览" class="border-y border-[var(--card-border)] py-2.5 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-xs">
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+          <a href="#sec-1" class="text-[var(--link)] hover:underline font-medium">01 四区定界与硬指标合成</a>
+          <span class="text-[var(--border)]">·</span>
+          <a href="#sec-2" class="text-[var(--link)] hover:underline font-medium">02 校准坍塌与三维证据量化</a>
+          <span class="text-[var(--border)]">·</span>
+          <a href="#sec-3" class="text-[var(--link)] hover:underline font-medium">03 算即所用：7路自治路由图</a>
+          <span class="text-[var(--border)]">·</span>
+          <a href="#sec-4" class="text-[var(--link)] hover:underline font-medium">04 零废字段契约与剃刀反例</a>
+          <span class="text-[var(--border)]">·</span>
+          <a href="#sec-5" class="text-[var(--link)] hover:underline font-medium">05 风险盲区与3项待拍板决策</a>
+          <span class="text-[var(--border)]">·</span>
+          <a href="#sec-6" class="text-[var(--link)] hover:underline font-medium">06 可审计来源清单(15)</a>
+        </div>
+        <div class="text-[var(--muted-foreground)] flex items-center gap-1.5">
+          <span class="inline-block w-2 h-2 rounded-full bg-[var(--primary)]"></span>
+          <span>悬停圆形节点或虚线词条可就近查看源码行号与论文实证（免点击）</span>
+        </div>
+      </nav>
+    </header>
+
+    <!-- ===================================================================== -->
+    <!-- 板块 01：如何自我明确范围与验收指标（四区物理定界 → 三级歧义分流 → 可证伪布尔不变量） -->
+    <!-- ===================================================================== -->
+    <section id="sec-1" class="space-y-6">
+      <div class="space-y-1.5">
+        <div class="text-xs font-mono text-[var(--primary)] tracking-wider">SECTION 01 · SELF-SCOPING &amp; EXECUTABLE INVARIANT SYNTHESIS</div>
+        <h2 class="text-lg sm:text-xl font-semibold text-[var(--foreground)]">一句话输入如何不靠猜？代码图谱四区物理定界 → 三级歧义分流 → 可证伪硬指标编译</h2>
+        <p class="text-xs sm:text-sm text-[var(--muted-foreground)] leading-relaxed">
+          不靠提示词祈祷模型「别乱改其他文件」，而是由只读侦察算子配合宿主机静态符号引用图（Tree-sitter / 编译器依赖图，实证文件级定位率 ~92.7%），在开写前把目标仓库切分为四块物理作用域，将模糊点分流为先例锚定或单点外置常量，并编译为宿主机子进程可证伪的布尔谓词。
+        </p>
+      </div>
+
+      <!-- 主视觉全景 SVG：无框圆形节点 + 动态流动虚线与粒子 + 静止透明热区 -->
+      <div class="w-full overflow-x-auto py-2">
+        <svg viewBox="0 0 980 396" class="min-w-[930px] w-full h-auto select-none" role="img" aria-label="代码图谱四区定界、三级歧义分流与四大可执行不变量全景流向图">
+          <!-- 三列分区顶标 -->
+          <text x="145" y="24" text-anchor="middle" fill="var(--primary)" font-size="13" font-weight="600">① 代码符号图四区物理定界</text>
+          <text x="145" y="42" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">AST / 导入调用图切分读写与回归边界</text>
+          <line x1="28" y1="52" x2="262" y2="52" stroke="var(--card-border)" stroke-width="1" />
+
+          <text x="485" y="24" text-anchor="middle" fill="var(--chart-1)" font-size="13" font-weight="600">② 欠规格模糊点三级确定性分流</text>
+          <text x="485" y="42" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">拒绝静默脑补：先例锚定 vs 外置常量 vs 红线熔断</text>
+          <line x1="330" y1="52" x2="640" y2="52" stroke="var(--card-border)" stroke-width="1" />
+
+          <text x="828" y="24" text-anchor="middle" fill="var(--success)" font-size="13" font-weight="600">③ 编译为四大可执行布尔不变量</text>
+          <text x="828" y="42" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">杜绝散文指标：宿主机子进程 exitCode 判真伪</text>
+          <line x1="696" y1="52" x2="960" y2="52" stroke="var(--card-border)" stroke-width="1" />
+
+          <!-- 流动连线：四区定界 -> 三级分流 -> 四大布尔不变量 -->
+          <path id="s1-p1" d="M 170 96 C 265 96, 360 110, 458 118" fill="none" stroke="var(--primary)" stroke-width="1.6" class="flow-line" />
+          <path id="s1-p2" d="M 170 176 C 275 176, 360 212, 458 218" fill="none" stroke="var(--chart-1)" stroke-width="1.6" class="flow-line-slow" />
+          <path id="s1-p3" d="M 170 256 C 280 256, 370 308, 458 318" fill="none" stroke="var(--warning)" stroke-width="1.6" class="flow-line-slow" />
+          <path id="s1-p4" d="M 170 336 C 420 356, 620 350, 742 336" fill="none" stroke="var(--error)" stroke-width="1.5" class="flow-line-slow" opacity="0.7" />
+
+          <path id="s1-p5" d="M 512 118 C 605 118, 660 96, 742 96" fill="none" stroke="var(--success)" stroke-width="1.8" class="flow-line" />
+          <path id="s1-p6" d="M 512 118 C 605 135, 660 172, 742 176" fill="none" stroke="var(--primary)" stroke-width="1.8" class="flow-line" />
+          <path id="s1-p7" d="M 512 218 C 610 218, 665 182, 742 178" fill="none" stroke="var(--chart-2)" stroke-width="1.7" class="flow-line" />
+          <path id="s1-p8" d="M 512 218 C 610 232, 665 254, 742 256" fill="none" stroke="var(--chart-1)" stroke-width="1.7" class="flow-line-slow" />
+
+          <!-- 流动粒子 -->
+          <circle r="3" fill="var(--primary)"><animateMotion dur="2.5s" repeatCount="indefinite"><mpath href="#s1-p1" /></animateMotion></circle>
+          <circle r="3" fill="var(--success)"><animateMotion dur="2.4s" repeatCount="indefinite"><mpath href="#s1-p5" /></animateMotion></circle>
+          <circle r="3" fill="var(--primary)"><animateMotion dur="2.8s" repeatCount="indefinite"><mpath href="#s1-p6" /></animateMotion></circle>
+          <circle r="3" fill="var(--chart-2)"><animateMotion dur="2.9s" repeatCount="indefinite"><mpath href="#s1-p7" /></animateMotion></circle>
+
+          <!-- ==================== 左列：四区物理定界圆形节点 ==================== -->
+          <!-- ZONE-1 writeGlobs (cx=145, cy=96) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="145" cy="96" r="28" fill="none" stroke="var(--primary)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="145" cy="96" r="21" fill="var(--background)" stroke="var(--primary)" stroke-width="1.8" />
+            <circle cx="145" cy="96" r="8" fill="none" stroke="var(--primary)" stroke-width="1.6" pointer-events="none" />
+            <circle cx="145" cy="96" r="2.8" fill="var(--primary)" pointer-events="none" />
+            <text x="145" y="132" text-anchor="middle" fill="var(--foreground)" font-size="12.5" font-weight="500" pointer-events="none">ZONE-1 · writeGlobs 靶点</text>
+            <circle cx="145" cy="96" r="30" fill="transparent" style="cursor: pointer;" data-tip="zone1" />
+          </g>
+
+          <!-- ZONE-2 blastFiles (cx=145, cy=176) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="145" cy="176" r="28" fill="none" stroke="var(--chart-1)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="145" cy="176" r="21" fill="var(--background)" stroke="var(--chart-1)" stroke-width="1.8" />
+            <circle cx="145" cy="176" r="10" fill="none" stroke="var(--chart-1)" stroke-width="1.5" stroke-dasharray="3 3" pointer-events="none" />
+            <path d="M145 169 V183 M138 176 H152" fill="none" stroke="var(--chart-1)" stroke-width="1.5" pointer-events="none" />
+            <text x="145" y="212" text-anchor="middle" fill="var(--foreground)" font-size="12.5" font-weight="500" pointer-events="none">ZONE-2 · 1~2跳只读爆炸半径</text>
+            <circle cx="145" cy="176" r="30" fill="transparent" style="cursor: pointer;" data-tip="zone2" />
+          </g>
+
+          <!-- ZONE-3 protectedDigests (cx=145, cy=256) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="145" cy="256" r="28" fill="none" stroke="var(--warning)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="145" cy="256" r="21" fill="var(--background)" stroke="var(--warning)" stroke-width="1.8" />
+            <rect x="138" y="254" width="14" height="10" rx="2" fill="none" stroke="var(--warning)" stroke-width="1.6" pointer-events="none" />
+            <path d="M141 254 V250 A4 4 0 0 1 149 250 V254" fill="none" stroke="var(--warning)" stroke-width="1.6" pointer-events="none" />
+            <text x="145" y="292" text-anchor="middle" fill="var(--foreground)" font-size="12.5" font-weight="500" pointer-events="none">ZONE-3 · SHA-256 指纹锁区</text>
+            <circle cx="145" cy="256" r="30" fill="transparent" style="cursor: pointer;" data-tip="zone3" />
+          </g>
+
+          <!-- ZONE-4 outOfScope (cx=145, cy=336) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="145" cy="336" r="28" fill="none" stroke="var(--error)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="145" cy="336" r="21" fill="var(--background)" stroke="var(--error)" stroke-width="1.8" />
+            <circle cx="145" cy="336" r="9" fill="none" stroke="var(--error)" stroke-width="1.7" pointer-events="none" />
+            <line x1="139" y1="330" x2="151" y2="342" stroke="var(--error)" stroke-width="1.7" pointer-events="none" />
+            <text x="145" y="372" text-anchor="middle" fill="var(--error)" font-size="12.5" font-weight="500" pointer-events="none">ZONE-4 · 2跳外越界零容忍</text>
+            <circle cx="145" cy="336" r="30" fill="transparent" style="cursor: pointer;" data-tip="zone4" />
+          </g>
+
+          <!-- ==================== 中列：三级歧义分流圆形节点 ==================== -->
+          <!-- TIER-A (cx=485, cy=118) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="485" cy="118" r="29" fill="none" stroke="var(--success)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="485" cy="118" r="22" fill="var(--background)" stroke="var(--success)" stroke-width="1.9" />
+            <text x="485" y="123" text-anchor="middle" fill="var(--success)" font-size="14" font-weight="700" pointer-events="none">A</text>
+            <text x="485" y="156" text-anchor="middle" fill="var(--foreground)" font-size="12.5" font-weight="600" pointer-events="none">TIER-A · 同构先例 file:line 定标</text>
+            <circle cx="485" cy="118" r="31" fill="transparent" style="cursor: pointer;" data-tip="tierA" />
+          </g>
+
+          <!-- TIER-B (cx=485, cy=218) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="485" cy="218" r="29" fill="none" stroke="var(--chart-2)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="485" cy="218" r="22" fill="var(--background)" stroke="var(--chart-2)" stroke-width="1.9" />
+            <text x="485" y="223" text-anchor="middle" fill="var(--chart-2)" font-size="14" font-weight="700" pointer-events="none">B</text>
+            <text x="485" y="256" text-anchor="middle" fill="var(--foreground)" font-size="12.5" font-weight="600" pointer-events="none">TIER-B · 单点常量外置入账本</text>
+            <circle cx="485" cy="218" r="31" fill="transparent" style="cursor: pointer;" data-tip="tierB" />
+          </g>
+
+          <!-- TIER-C (cx=485, cy=318) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="485" cy="318" r="29" fill="none" stroke="var(--error)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="485" cy="318" r="22" fill="var(--background)" stroke="var(--error)" stroke-width="1.9" />
+            <text x="485" y="323" text-anchor="middle" fill="var(--error)" font-size="14" font-weight="700" pointer-events="none">C</text>
+            <text x="485" y="356" text-anchor="middle" fill="var(--error)" font-size="12.5" font-weight="600" pointer-events="none">TIER-C · 矛盾/1%红线硬熔断</text>
+            <circle cx="485" cy="318" r="31" fill="transparent" style="cursor: pointer;" data-tip="tierC" />
+          </g>
+
+          <!-- ==================== 右列：四大可执行布尔不变量圆形节点 ==================== -->
+          <!-- INV-1 (cx=764, cy=96) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="764" cy="96" r="27" fill="none" stroke="var(--success)" stroke-width="6" />
+            <circle class="svg-node-ring" cx="764" cy="96" r="20" fill="var(--background)" stroke="var(--success)" stroke-width="1.8" />
+            <path d="M757 96 L762 101 L772 91" fill="none" stroke="var(--success)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" pointer-events="none" />
+            <text x="794" y="92" fill="var(--foreground)" font-size="12.5" font-weight="600" pointer-events="none">INV-1 编译/架构零退化</text>
+            <text x="794" y="108" fill="var(--muted-foreground)" font-size="12" pointer-events="none">类型与依赖 Linter exit===0</text>
+            <circle cx="764" cy="96" r="29" fill="transparent" style="cursor: pointer;" data-tip="inv1" />
+          </g>
+
+          <!-- INV-2 Fail-to-Pass (cx=764, cy=176) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="764" cy="176" r="28" fill="none" stroke="var(--primary)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="764" cy="176" r="21" fill="var(--background)" stroke="var(--primary)" stroke-width="2.1" />
+            <path d="M755 176 H773 M767 170 L773 176 L767 182" fill="none" stroke="var(--primary)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" pointer-events="none" />
+            <text x="794" y="172" fill="var(--primary)" font-size="12.5" font-weight="700" pointer-events="none">INV-2 新增断言 Fail→Pass</text>
+            <text x="794" y="188" fill="var(--muted-foreground)" font-size="12" pointer-events="none">旧树必败(!=0) → 新树必过(0)</text>
+            <circle cx="764" cy="176" r="30" fill="transparent" style="cursor: pointer;" data-tip="inv2" />
+          </g>
+
+          <!-- INV-3 Pass-to-Pass (cx=764, cy=256) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="764" cy="256" r="27" fill="none" stroke="var(--chart-1)" stroke-width="6" />
+            <circle class="svg-node-ring" cx="764" cy="256" r="20" fill="var(--background)" stroke="var(--chart-1)" stroke-width="1.8" />
+            <path d="M757 253 H771 M757 259 H771" fill="none" stroke="var(--chart-1)" stroke-width="1.8" stroke-linecap="round" pointer-events="none" />
+            <text x="794" y="252" fill="var(--foreground)" font-size="12.5" font-weight="600" pointer-events="none">INV-3 爆炸半径 Pass→Pass</text>
+            <text x="794" y="268" fill="var(--muted-foreground)" font-size="12" pointer-events="none">1~2 跳下游测试 100% 恒绿</text>
+            <circle cx="764" cy="256" r="29" fill="transparent" style="cursor: pointer;" data-tip="inv3" />
+          </g>
+
+          <!-- INV-4 Containment (cx=764, cy=336) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="764" cy="336" r="27" fill="none" stroke="var(--warning)" stroke-width="6" />
+            <circle class="svg-node-ring" cx="764" cy="336" r="20" fill="var(--background)" stroke="var(--warning)" stroke-width="1.8" />
+            <path d="M764 326 L772 330 V337 C772 342 768 345 764 347 C760 345 756 342 756 337 V330 Z" fill="none" stroke="var(--warning)" stroke-width="1.6" pointer-events="none" />
+            <text x="794" y="332" fill="var(--foreground)" font-size="12.5" font-weight="600" pointer-events="none">INV-4 围栏零越界零篡改</text>
+            <text x="794" y="348" fill="var(--muted-foreground)" font-size="12" pointer-events="none">越界文件=0 且保护指纹全吻合</text>
+            <circle cx="764" cy="336" r="29" fill="transparent" style="cursor: pointer;" data-tip="inv4" />
+          </g>
+        </svg>
+      </div>
+
+      <!-- 四区定界与三级分流开放排版速览 -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-8 border-t border-[var(--card-border)] pt-5 text-xs sm:text-sm">
+        <div class="space-y-2.5">
+          <div class="font-semibold text-[var(--foreground)]">为什么靠「四区物理定界」就能锁死乱改与弱化测试？</div>
+          <ul class="space-y-1.5 text-[var(--muted-foreground)] leading-relaxed">
+            <li class="border-l-2 border-[var(--primary)] pl-3"><strong class="text-[var(--foreground)]">可写靶点 vs 只读爆炸半径分离：</strong>编码算子只能改 <code class="font-mono">writeGlobs</code>；1~2 跳下游调用方（<code class="font-mono">blastFiles</code> 精确计数）对算子物理只读，防止其「顺手改调用方测试来掩盖接口破坏」，但强制纳入宿主必跑 <code class="font-mono">blastTestCmds</code> <span class="tip-anchor font-mono" data-tip="srcRepoGraph">[S1-SRC-05/06]</span>。</li>
+            <li class="border-l-2 border-[var(--warning)] pl-3"><strong class="text-[var(--foreground)]">保护区前置哈希硬锁：</strong>派发前宿主对既有单测、盲测契约、<code class="font-mono">package.json scripts</code>、<code class="font-mono">.git/hooks</code> 实算 SHA-256，跑完逐字节对账。</li>
+          </ul>
+        </div>
+
+        <div class="space-y-2.5">
+          <div class="font-semibold text-[var(--foreground)]">为什么必须验证 <code class="font-mono text-[var(--primary)]">Fail-to-Pass</code> 可证伪性？</div>
+          <p class="text-[var(--muted-foreground)] leading-relaxed border-l-2 border-[var(--success)] pl-3">
+            只看「跑完测试全绿」挡不住 <code class="font-mono">expect(true).toBe(true)</code> 或不触达故障路径的空壳烟雾测试。参照 <span class="tip-anchor text-[var(--foreground)]" data-tip="srcSwt">SWT-Bench 金标准 [S1-SRC-07]</span>，宿主机自动将新增契约测试先挂载回改码前基线树（<code class="font-mono">preTreeSha</code>）验其<strong class="text-[var(--error)]">必败</strong>，再在改码后新树（<code class="font-mono">postTreeSha</code>）验其<strong class="text-[var(--success)]">必过</strong>（纯内部无行为变更重构诚实标 <code class="font-mono">not_applicable</code>）。
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 板块 02：如何真实量化生成内容的置信度（封杀伪量化校准曲线 + 三维正交证据 + 三方案对比） -->
+    <!-- ===================================================================== -->
+    <section id="sec-2" class="pt-8 border-t border-[var(--card-border)] space-y-8">
+      <div class="space-y-1.5">
+        <div class="text-xs font-mono text-[var(--primary)] tracking-wider">SECTION 02 · EVIDENCE-GROUNDED CONFIDENCE QUANTIFICATION</div>
+        <h2 class="text-lg sm:text-xl font-semibold text-[var(--foreground)]">封杀 <code class="font-mono text-[var(--error)]">"confidence": 0.92</code> 伪量化：实证校准坍塌曲线、三维正交证据与三方案对比</h2>
+        <p class="text-xs sm:text-sm text-[var(--muted-foreground)] leading-relaxed">
+          真正的工程置信度绝不是问 LLM「你觉得自己有几成把握」，而是由宿主机守护进程独占采集三组正交、不可伪造的物理证据信号。
+        </p>
+      </div>
+
+      <!-- 左：校准坍塌实证 SVG 曲线 | 右：三维正交客观证据信号拆解 -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+
+        <!-- 左 5 列：LLM 口头自评 vs 宿主正交证据门校准曲线 SVG -->
+        <div class="lg:col-span-5 space-y-3 min-w-0">
+          <div class="border-l-2 border-[var(--error)] pl-3">
+            <div class="text-sm font-semibold text-[var(--foreground)]">口头自评过度自信坍塌 vs 宿主客观探针校准线</div>
+            <div class="text-xs text-[var(--muted-foreground)]">预期置信区间 (%) → 沙箱外隐藏验收真实通过率 (%)</div>
+          </div>
+
+          <div class="w-full overflow-x-auto">
+            <svg viewBox="0 0 360 248" class="min-w-[325px] w-full h-auto" role="img" aria-label="LLM 言语化自评置信度校准坍塌与宿主客观证据校准对比曲线">
+              <!-- Plot box: x=44..304 (span 260 for 0..100%), y=184..24 (span 160 for 0..100%) -->
+              <!-- Grid lines -->
+              <line x1="44" y1="24" x2="304" y2="24" stroke="var(--card-border)" stroke-width="1" />
+              <line x1="44" y1="64" x2="304" y2="64" stroke="var(--card-border)" stroke-width="1" stroke-dasharray="3 3" />
+              <line x1="44" y1="104" x2="304" y2="104" stroke="var(--card-border)" stroke-width="1" stroke-dasharray="3 3" />
+              <line x1="44" y1="144" x2="304" y2="144" stroke="var(--card-border)" stroke-width="1" stroke-dasharray="3 3" />
+              <line x1="44" y1="184" x2="304" y2="184" stroke="var(--card-border)" stroke-width="1" />
+
+              <!-- Y labels -->
+              <text x="38" y="28" text-anchor="end" fill="var(--muted-foreground)" font-size="12.5">100</text>
+              <text x="38" y="68" text-anchor="end" fill="var(--muted-foreground)" font-size="12.5">75</text>
+              <text x="38" y="108" text-anchor="end" fill="var(--muted-foreground)" font-size="12.5">50</text>
+              <text x="38" y="148" text-anchor="end" fill="var(--muted-foreground)" font-size="12.5">25</text>
+              <text x="38" y="188" text-anchor="end" fill="var(--muted-foreground)" font-size="12.5">0</text>
+
+              <!-- X labels -->
+              <text x="44" y="203" text-anchor="middle" fill="var(--muted-foreground)" font-size="12.5">0%</text>
+              <text x="174" y="203" text-anchor="middle" fill="var(--muted-foreground)" font-size="12.5">50%</text>
+              <text x="304" y="203" text-anchor="middle" fill="var(--muted-foreground)" font-size="12.5">100%</text>
+
+              <!-- 过度自信幻觉阴影区 (between diagonal and verbalized curve from x=20% to 95%) -->
+              <polygon points="96,152 148,120 200,88 252,56 291,32 291,100.8 252,110.4 200,123.2 148,137.6 96,155.2" fill="var(--error)" opacity="0.13" />
+              <text x="232" y="80" text-anchor="middle" fill="var(--error)" font-size="12" font-weight="600">过度自信失真带</text>
+
+              <!-- 理想对角校准线 y = x -->
+              <line x1="44" y1="184" x2="304" y2="24" stroke="var(--muted-foreground)" stroke-width="1.3" stroke-dasharray="4 4" />
+
+              <!-- Host Orthogonal Evidence Gate -->
+              <polyline points="96,148.8 148,118.4 200,83.2 252,52.8 291,33.6" fill="none" stroke="var(--success)" stroke-width="2.4" />
+              <circle cx="96" cy="148.8" r="3" fill="var(--success)" />
+              <circle cx="200" cy="83.2" r="3" fill="var(--success)" />
+              <circle cx="291" cy="33.6" r="3.8" fill="var(--success)" />
+              <text x="297" y="38" fill="var(--success)" font-size="12.5" font-weight="700">94%</text>
+
+              <!-- LLM Verbalized Self-Score -->
+              <polyline points="96,155.2 148,137.6 200,123.2 252,110.4 291,100.8" fill="none" stroke="var(--error)" stroke-width="2.3" />
+              <circle cx="96" cy="155.2" r="3" fill="var(--error)" />
+              <circle cx="200" cy="123.2" r="3" fill="var(--error)" />
+              <circle cx="291" cy="100.8" r="3.8" fill="var(--error)" />
+              <text x="297" y="105" fill="var(--error)" font-size="12.5" font-weight="700">52%</text>
+
+              <!-- 图例 -->
+              <line x1="44" y1="228" x2="58" y2="228" stroke="var(--success)" stroke-width="2.4" />
+              <text x="62" y="232" fill="var(--foreground)" font-size="12.5">宿主正交物理证据</text>
+              <line x1="184" y1="228" x2="198" y2="228" stroke="var(--error)" stroke-width="2.3" />
+              <text x="202" y="232" fill="var(--error)" font-size="12.5">LLM口头自报分数</text>
+            </svg>
+          </div>
+
+          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+            实证铁证：<span class="tip-anchor font-mono" data-tip="srcUQIclr">ICLR 2024 [S1-SRC-01]</span> 证实口头自评盲目扎堆 <code class="font-mono">0.8~1.0</code>；<span class="tip-anchor font-mono" data-tip="srcTcEce">Agent TC-ECE [S1-SRC-02]</span> 证实长轨迹越往后自评校准越坍塌；原仓 <code class="font-mono">finalize.js</code> (LAW-6) 亦严禁在缺物理证据时输出伪总分。
+          </p>
+        </div>
+
+        <!-- 右 7 列：三维正交客观证据信号（宿主独占测量，零 LLM 自评） -->
+        <div class="lg:col-span-7 space-y-4">
+          <div class="text-sm font-semibold text-[var(--foreground)] pb-2 border-b border-[var(--card-border)]">
+            宿主机守护进程独占测量的「三维正交客观证据体系」（100% 物理可核验）
+          </div>
+
+          <div class="space-y-4 text-xs sm:text-sm">
+            <!-- DIM-SCOPE -->
+            <div class="border-l-2 border-[var(--chart-2)] pl-3.5 space-y-1">
+              <div class="font-semibold text-[var(--foreground)] flex flex-wrap items-center justify-between gap-2">
+                <span>维度一 · DIM-SCOPE 范围与契约锚定度</span>
+                <span class="font-mono text-xs text-[var(--chart-2)]">编码前可测 · 识别无先例深水区</span>
+              </div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">
+                ① <code class="font-mono text-[var(--code-foreground)]">precedentCount vs assumptionCount</code>：真实仓库 <code class="font-mono">file:line</code> 先例锚点数 vs 无先例默认假设数（读取时 $O(1)$ 现算先例比，不冗余存浮点数）；② <code class="font-mono text-[var(--code-foreground)]">blastFiles</code>：1~2 跳下游引用文件精确整数（<code class="font-mono">&gt;8</code> 判高扇出）；③ <code class="font-mono text-[var(--code-foreground)]">allAssumptionsExternalized</code>：宿主 AST/Grep 核验全部软默认均已绑定真实导出常量 <code class="font-mono">configRef</code>。
+              </p>
+            </div>
+
+            <!-- DIM-ORACLE -->
+            <div class="border-l-2 border-[var(--primary)] pl-3.5 space-y-1">
+              <div class="font-semibold text-[var(--foreground)] flex flex-wrap items-center justify-between gap-2">
+                <span>维度二 · DIM-ORACLE 验证神谕充分度</span>
+                <span class="font-mono text-xs text-[var(--primary)]">回答「测试绿灯真的可信吗？」</span>
+              </div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">
+                ① <code class="font-mono text-[var(--code-foreground)]">verifiedAfterLastEdit</code>：宿主机在<strong class="text-[var(--foreground)]">最后一次文件修改时间戳之后</strong>亲跑且 <code class="font-mono">exitCode===0</code>（封堵原仓 <code class="font-mono">trajectory.js:56</code> 总次数相减漏洞）；② <code class="font-mono text-[var(--code-foreground)]">f2pStatus</code>：诚实三态 <code class="font-mono">'pass' | 'fail' | 'not_applicable'</code>；③ <code class="font-mono text-[var(--code-foreground)]">diffLinesCovered / diffLinesChanged</code>：增量可执行行与被测覆盖行整数对（无工具时显式置 <code class="font-mono">null</code>）；④ <code class="font-mono text-[var(--code-foreground)]">negAssertions</code>：AST 统计异常/边界断言整数（防只测 Happy Path 刷覆盖率）<span class="tip-anchor font-mono" data-tip="srcAch">[S1-SRC-08/11]</span>。
+              </p>
+            </div>
+
+            <!-- DIM-DELIVERY -->
+            <div class="border-l-2 border-[var(--success)] pl-3.5 space-y-1">
+              <div class="font-semibold text-[var(--foreground)] flex flex-wrap items-center justify-between gap-2">
+                <span>维度三 · DIM-DELIVERY 切片收敛与独立审查洁净度</span>
+                <span class="font-mono text-xs text-[var(--success)]">合并前可测 · 决定胶囊审阅档位</span>
+              </div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">
+                ① <code class="font-mono text-[var(--code-foreground)]">containmentOk</code>：越界文件数 <code class="font-mono">=== 0</code> 且 <code class="font-mono">protectedDigests</code> 100% 匹配；② <code class="font-mono text-[var(--code-foreground)]">rewinds</code>：真实经历的双态硬回滚换窗次数（区分一次净过 vs 震荡勉强过线）；③ <code class="font-mono text-[var(--code-foreground)]">judgeFindings[]</code>：零历史只读裁判提交且经宿主核验 <code class="font-mono">1 &lt;= line &lt;= maxLine</code> 真实存在的 <code class="font-mono">P1/P2</code> 物理证据槽（保留原始分歧，绝不取均值抹平）。
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 四维评估标尺 + 三种置信度合成方案横向量化对比条 -->
+      <div class="pt-4 border-t border-[var(--card-border)] space-y-5">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 class="text-sm sm:text-base font-semibold text-[var(--foreground)]">三种置信度量化合成方案按标尺横向对比（R1 防短板掩盖 35% · R2 路由指向性 25% · R3 经济性 20% · R4 深水区检出 20%）</h3>
+          <span class="text-xs font-mono text-[var(--muted-foreground)]">严格分离事实与条件式建议</span>
+        </div>
+
+        <div class="divide-y divide-[var(--card-border)] border-t border-b border-[var(--card-border)] text-xs">
+          <!-- SCHEME-2 (9.00) -->
+          <div class="py-3.5 grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
+            <div class="lg:col-span-4 space-y-0.5">
+              <div class="font-semibold text-sm text-[var(--primary)]">方案二 · 非补偿多维正交证据向量 + 短板硬门禁</div>
+              <div class="text-[var(--muted-foreground)]">Non-Compensatory Vector &amp; Min-Gate (SonarQube / process.js 范式)</div>
+            </div>
+            <div class="lg:col-span-4 space-y-1.5 font-mono tabular-nums">
+              <div class="flex items-center gap-2">
+                <span class="w-16 font-bold text-[var(--primary)]">加权 9.00</span>
+                <div class="flex-1 h-2.5 rounded bg-[var(--border)] overflow-hidden"><div style="width: 90%; background: var(--primary);" class="h-full"></div></div>
+              </div>
+              <div class="flex flex-wrap gap-x-3 text-[var(--muted-foreground)]">
+                <span>防掩盖 <strong class="text-[var(--foreground)]">9.6</strong></span>
+                <span>路由 <strong class="text-[var(--foreground)]">9.6</strong></span>
+                <span>经济 <strong class="text-[var(--foreground)]">9.4</strong></span>
+                <span>深水区 <strong class="text-[var(--foreground)]">6.8</strong></span>
+              </div>
+            </div>
+            <div class="lg:col-span-4 text-[var(--muted-foreground)] leading-relaxed border-l-2 border-[var(--primary)] pl-3">
+              <strong class="text-[var(--foreground)]">条件式建议（全量常态主底座）：</strong>布尔门禁一票否决，三维不求和直接按最短板 <code class="font-mono">deficitAxis</code> 精准派单修代码或补测试，0 额外 LLM Token 税。
+            </div>
+          </div>
+
+          <!-- SCHEME-3 (7.60) -->
+          <div class="py-3.5 grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
+            <div class="lg:col-span-4 space-y-0.5">
+              <div class="font-semibold text-sm text-[var(--foreground)]">方案三 · 多采样 / 双沙箱交叉执行一致性校准</div>
+              <div class="text-[var(--muted-foreground)]">Multi-Sample Execution Agreement (Nature 语义熵 / CodeT)</div>
+            </div>
+            <div class="lg:col-span-4 space-y-1.5 font-mono tabular-nums">
+              <div class="flex items-center gap-2">
+                <span class="w-16 font-semibold text-[var(--chart-1)]">加权 7.60</span>
+                <div class="flex-1 h-2 rounded bg-[var(--border)] overflow-hidden"><div style="width: 76%; background: var(--chart-1);" class="h-full"></div></div>
+              </div>
+              <div class="flex flex-wrap gap-x-3 text-[var(--muted-foreground)]">
+                <span>防掩盖 <strong class="text-[var(--foreground)]">9.0</strong></span>
+                <span>路由 <strong class="text-[var(--foreground)]">7.4</strong></span>
+                <span>经济 <strong class="text-[var(--error)]">3.5</strong></span>
+                <span>深水区 <strong class="text-[var(--success)]">9.5</strong></span>
+              </div>
+            </div>
+            <div class="lg:col-span-4 text-[var(--muted-foreground)] leading-relaxed border-l-2 border-[var(--chart-1)] pl-3">
+              <strong class="text-[var(--foreground)]">条件式建议（高危象限按需探针）：</strong>双沙箱独立实现与测试 <code class="font-mono">M×N</code> 交叉对撞抓同向误解最强，但 2×~5× 成本，仅建议在 <code class="font-mono">precedentCount===0 &amp;&amp; blastFiles&gt;8</code> 时触发 <span class="tip-anchor font-mono" data-tip="srcCodeT">[S1-SRC-03/04]</span>。
+            </div>
+          </div>
+
+          <!-- SCHEME-1 (3.70) -->
+          <div class="py-3.5 grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
+            <div class="lg:col-span-4 space-y-0.5">
+              <div class="font-semibold text-sm text-[var(--error)]">方案一 · 单一线性加权总分（如 0.3×范围+0.4×神谕+0.3×交付=84）</div>
+              <div class="text-[var(--muted-foreground)]">Weighted Scalar Score（传统黑盒打分卡反模式）</div>
+            </div>
+            <div class="lg:col-span-4 space-y-1.5 font-mono tabular-nums">
+              <div class="flex items-center gap-2">
+                <span class="w-16 font-semibold text-[var(--error)]">加权 3.70</span>
+                <div class="flex-1 h-2 rounded bg-[var(--border)] overflow-hidden"><div style="width: 37%; background: var(--error);" class="h-full"></div></div>
+              </div>
+              <div class="flex flex-wrap gap-x-3 text-[var(--muted-foreground)]">
+                <span>防掩盖 <strong class="text-[var(--error)]">2.0</strong></span>
+                <span>路由 <strong class="text-[var(--error)]">2.0</strong></span>
+                <span>经济 <strong class="text-[var(--foreground)]">9.5</strong></span>
+                <span>深水区 <strong class="text-[var(--error)]">3.0</strong></span>
+              </div>
+            </div>
+            <div class="lg:col-span-4 text-[var(--muted-foreground)] leading-relaxed border-l-2 border-[var(--error)] pl-3">
+              <strong class="text-[var(--error)]">严禁用于内部路由决策：</strong>致命「均值掩盖短板」——先例满分+编译满分会让「新增核心分支 0 测试覆盖」拿 82 分蒙混过关，且单一数字无法指导派谁自愈。
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 板块 03：算即所用 —— 三大检查点 7 路确定性自治决策路由状态机全景 SVG -->
+    <!-- ===================================================================== -->
+    <section id="sec-3" class="pt-8 border-t border-[var(--card-border)] space-y-6">
+      <div class="space-y-1.5">
+        <div class="text-xs font-mono text-[var(--primary)] tracking-wider">SECTION 03 · CLOSED-LOOP DETERMINISTIC DECISION ROUTING</div>
+        <h2 class="text-lg sm:text-xl font-semibold text-[var(--foreground)]">算即所用：三大检查点（<code class="font-mono">CP-1 / CP-2 / CP-3</code>）确定性自治路由全景图</h2>
+        <p class="text-xs sm:text-sm text-[var(--muted-foreground)] leading-relaxed">
+          拒绝任何「算出来展示却不参与控制流」的装饰指标！守护进程以纯确定性布尔函数 <code class="font-mono text-[var(--code-foreground)]">evaluateRoute()</code> 将多维证据向量映射至互斥状态分支——特别注意 <code class="font-mono">CP-2</code> 如何区分<strong class="text-[var(--foreground)]">「代码有错打回编码算子（R4A）」</strong>与<strong class="text-[var(--primary)]">「测试太水精准打回测试算子补断言（R4B）」</strong>。
+        </p>
+      </div>
+
+      <!-- 7 路确定性自治决策状态机 SVG -->
+      <div class="w-full overflow-x-auto py-2">
+        <svg viewBox="0 0 980 420" class="min-w-[930px] w-full h-auto select-none" role="img" aria-label="三大检查点与 7 路确定性自治状态机路由流向图">
+          <!-- 顶栏 R0 全周期物理红线安全轨 -->
+          <line x1="40" y1="36" x2="880" y2="36" stroke="var(--error)" stroke-width="1.6" stroke-dasharray="5 4" />
+          <text x="44" y="24" fill="var(--error)" font-size="12.5" font-weight="600">R0 全周期物理红线守卫：tierCRedline === true || protectedDigestsMatch === false ──▶ 立即回退恒绿基线 Fail-Fast 硬熔断停机</text>
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="905" cy="36" r="22" fill="none" stroke="var(--error)" stroke-width="6" />
+            <circle class="svg-node-ring" cx="905" cy="36" r="16" fill="var(--background)" stroke="var(--error)" stroke-width="1.8" />
+            <rect x="899" y="30" width="12" height="12" rx="1.5" fill="var(--error)" pointer-events="none" />
+            <circle cx="905" cy="36" r="24" fill="transparent" style="cursor: pointer;" data-tip="routeR0" />
+          </g>
+
+          <!-- 主干流动连线：CP-1 (x=105, y=215) -> R1/R2/R3 -> CP-2 (x=475, y=215) -> R4A/R4B/R5 / CP-3 (x=795, y=215) -->
+          <path id="rt-r1" d="M 129 202 C 175 132, 215 118, 266 118" fill="none" stroke="var(--success)" stroke-width="1.8" class="flow-line" />
+          <path id="rt-r2" d="M 131 215 L 266 215" fill="none" stroke="var(--chart-2)" stroke-width="1.8" class="flow-line" />
+          <path id="rt-r3" d="M 129 228 C 175 298, 215 312, 266 312" fill="none" stroke="var(--warning)" stroke-width="1.8" class="flow-line-slow" />
+
+          <path d="M 314 118 C 375 118, 410 185, 451 205" fill="none" stroke="var(--success)" stroke-width="1.5" class="flow-line-slow" opacity="0.75" />
+          <path d="M 314 215 L 451 215" fill="none" stroke="var(--chart-2)" stroke-width="1.5" class="flow-line-slow" opacity="0.75" />
+          <path d="M 314 312 C 375 312, 410 245, 451 225" fill="none" stroke="var(--warning)" stroke-width="1.5" class="flow-line-slow" opacity="0.75" />
+
+          <path id="rt-r4a" d="M 492 196 C 535 122, 575 108, 622 108" fill="none" stroke="var(--chart-1)" stroke-width="1.8" class="flow-line" />
+          <path id="rt-r4b" d="M 498 208 C 545 178, 580 176, 622 176" fill="none" stroke="var(--primary)" stroke-width="1.9" class="flow-line" />
+          <path id="rt-pass" d="M 499 222 C 580 250, 700 250, 782 232" fill="none" stroke="var(--success)" stroke-width="2.1" class="flow-line" />
+          <path id="rt-r5" d="M 490 235 C 535 322, 575 344, 622 344" fill="none" stroke="var(--error)" stroke-width="1.9" class="flow-line" />
+          <path d="M 622 356 C 510 392, 415 382, 466 242" fill="none" stroke="var(--error)" stroke-width="1.4" stroke-dasharray="4 4" opacity="0.65" />
+
+          <path id="rt-r6a" d="M 828 206 C 858 176, 878 158, 902 152" fill="none" stroke="var(--success)" stroke-width="1.8" class="flow-line" />
+          <path id="rt-r6b" d="M 828 228 C 858 262, 878 282, 902 288" fill="none" stroke="var(--warning)" stroke-width="1.8" class="flow-line-slow" />
+
+          <circle r="3" fill="var(--success)"><animateMotion dur="2.2s" repeatCount="indefinite"><mpath href="#rt-r1" /></animateMotion></circle>
+          <circle r="3" fill="var(--primary)"><animateMotion dur="2.3s" repeatCount="indefinite"><mpath href="#rt-r4b" /></animateMotion></circle>
+          <circle r="3.2" fill="var(--success)"><animateMotion dur="2.5s" repeatCount="indefinite"><mpath href="#rt-pass" /></animateMotion></circle>
+          <circle r="3" fill="var(--error)"><animateMotion dur="2.6s" repeatCount="indefinite"><mpath href="#rt-r5" /></animateMotion></circle>
+
+          <!-- CP-1 -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="105" cy="215" r="32" fill="none" stroke="var(--primary)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="105" cy="215" r="25" fill="var(--background)" stroke="var(--primary)" stroke-width="2.1" />
+            <text x="105" y="219" text-anchor="middle" fill="var(--primary)" font-size="13" font-weight="700" pointer-events="none">CP-1</text>
+            <text x="105" y="256" text-anchor="middle" fill="var(--foreground)" font-size="12.5" font-weight="600" pointer-events="none">编码前定界门</text>
+            <text x="105" y="272" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" pointer-events="none">DIM-SCOPE 驱动</text>
+            <circle cx="105" cy="215" r="34" fill="transparent" style="cursor: pointer;" data-tip="cp1" />
+          </g>
+
+          <!-- R1 -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="290" cy="118" r="26" fill="none" stroke="var(--success)" stroke-width="6" />
+            <circle class="svg-node-ring" cx="290" cy="118" r="19" fill="var(--background)" stroke="var(--success)" stroke-width="1.8" />
+            <text x="290" y="122" text-anchor="middle" fill="var(--success)" font-size="12.5" font-weight="700" pointer-events="none">R1</text>
+            <text x="290" y="88" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="500" pointer-events="none">0假设+扇出≤8：静默直派</text>
+            <circle cx="290" cy="118" r="28" fill="transparent" style="cursor: pointer;" data-tip="routeR1" />
+          </g>
+
+          <!-- R2 -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="290" cy="215" r="26" fill="none" stroke="var(--chart-2)" stroke-width="6" />
+            <circle class="svg-node-ring" cx="290" cy="215" r="19" fill="var(--background)" stroke="var(--chart-2)" stroke-width="1.8" />
+            <text x="290" y="219" text-anchor="middle" fill="var(--chart-2)" font-size="12.5" font-weight="700" pointer-events="none">R2</text>
+            <text x="290" y="186" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="500" pointer-events="none">常量外置入账本推进</text>
+            <circle cx="290" cy="215" r="28" fill="transparent" style="cursor: pointer;" data-tip="routeR2" />
+          </g>
+
+          <!-- R3 -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="290" cy="312" r="26" fill="none" stroke="var(--warning)" stroke-width="6" />
+            <circle class="svg-node-ring" cx="290" cy="312" r="19" fill="var(--background)" stroke="var(--warning)" stroke-width="1.8" />
+            <text x="290" y="316" text-anchor="middle" fill="var(--warning)" font-size="12.5" font-weight="700" pointer-events="none">R3</text>
+            <text x="290" y="346" text-anchor="middle" fill="var(--warning)" font-size="12" font-weight="500" pointer-events="none">0先例×扇出&gt;8：双沙箱探针</text>
+            <circle cx="290" cy="312" r="28" fill="transparent" style="cursor: pointer;" data-tip="routeR3" />
+          </g>
+
+          <!-- CP-2 -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="475" cy="215" r="32" fill="none" stroke="var(--chart-1)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="475" cy="215" r="25" fill="var(--background)" stroke="var(--chart-1)" stroke-width="2.1" />
+            <text x="475" y="219" text-anchor="middle" fill="var(--chart-1)" font-size="13" font-weight="700" pointer-events="none">CP-2</text>
+            <text x="424" y="252" text-anchor="end" fill="var(--foreground)" font-size="12.5" font-weight="600" pointer-events="none">验货与震荡门</text>
+            <circle cx="475" cy="215" r="34" fill="transparent" style="cursor: pointer;" data-tip="cp2" />
+          </g>
+
+          <!-- R4A -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="642" cy="108" r="26" fill="none" stroke="var(--chart-1)" stroke-width="6" />
+            <circle class="svg-node-ring" cx="642" cy="108" r="19" fill="var(--background)" stroke="var(--chart-1)" stroke-width="1.8" />
+            <text x="642" y="112" text-anchor="middle" fill="var(--chart-1)" font-size="12" font-weight="700" pointer-events="none">R4A</text>
+            <text x="668" y="104" fill="var(--foreground)" font-size="12.5" font-weight="600" pointer-events="none">打回 Slice Coder 微修</text>
+            <text x="668" y="120" fill="var(--muted-foreground)" font-size="12" pointer-events="none">编译/P2P败、越界或裁判P1</text>
+            <circle cx="642" cy="108" r="28" fill="transparent" style="cursor: pointer;" data-tip="routeR4A" />
+          </g>
+
+          <!-- R4B -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="642" cy="176" r="26" fill="none" stroke="var(--primary)" stroke-width="6" />
+            <circle class="svg-node-ring" cx="642" cy="176" r="19" fill="var(--background)" stroke="var(--primary)" stroke-width="2" />
+            <text x="642" y="180" text-anchor="middle" fill="var(--primary)" font-size="12" font-weight="700" pointer-events="none">R4B</text>
+            <text x="668" y="172" fill="var(--primary)" font-size="12.5" font-weight="700" pointer-events="none">精准打回 Test Author</text>
+            <text x="668" y="188" fill="var(--muted-foreground)" font-size="12" pointer-events="none">F2P恒真 / 覆盖&lt;80% / 0反例</text>
+            <circle cx="642" cy="176" r="28" fill="transparent" style="cursor: pointer;" data-tip="routeR4B" />
+          </g>
+
+          <!-- R5 -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="642" cy="344" r="27" fill="none" stroke="var(--error)" stroke-width="6" />
+            <circle class="svg-node-ring" cx="642" cy="344" r="20" fill="var(--background)" stroke="var(--error)" stroke-width="1.9" />
+            <text x="642" y="348" text-anchor="middle" fill="var(--error)" font-size="12.5" font-weight="700" pointer-events="none">R5</text>
+            <text x="669" y="340" fill="var(--error)" font-size="12.5" font-weight="600" pointer-events="none">4D 震荡强杀 + 双态回滚</text>
+            <text x="669" y="356" fill="var(--muted-foreground)" font-size="12" pointer-events="none">~30.7ms treeSha 抓乒乓环路</text>
+            <circle cx="642" cy="344" r="29" fill="transparent" style="cursor: pointer;" data-tip="routeR5" />
+          </g>
+
+          <!-- CP-3 -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="805" cy="218" r="32" fill="none" stroke="var(--success)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="805" cy="218" r="25" fill="var(--background)" stroke="var(--success)" stroke-width="2.1" />
+            <text x="805" y="222" text-anchor="middle" fill="var(--success)" font-size="13" font-weight="700" pointer-events="none">CP-3</text>
+            <text x="805" y="259" text-anchor="middle" fill="var(--foreground)" font-size="12.5" font-weight="600" pointer-events="none">分级交付门</text>
+            <circle cx="805" cy="218" r="34" fill="transparent" style="cursor: pointer;" data-tip="cp3" />
+          </g>
+
+          <!-- R6A -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="918" cy="148" r="25" fill="none" stroke="var(--success)" stroke-width="6" />
+            <circle class="svg-node-ring" cx="918" cy="148" r="18" fill="var(--background)" stroke="var(--success)" stroke-width="1.8" />
+            <path d="M911 148 L916 153 L926 143" fill="none" stroke="var(--success)" stroke-width="1.9" stroke-linecap="round" pointer-events="none" />
+            <text x="918" y="182" text-anchor="middle" fill="var(--success)" font-size="12" font-weight="600" pointer-events="none">R6 分级胶囊合入</text>
+            <text x="918" y="197" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" pointer-events="none">FAST / AMBER</text>
+            <circle cx="918" cy="148" r="27" fill="transparent" style="cursor: pointer;" data-tip="routeR6" />
+          </g>
+
+          <!-- R6B -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="918" cy="292" r="25" fill="none" stroke="var(--warning)" stroke-width="6" />
+            <circle class="svg-node-ring" cx="918" cy="292" r="18" fill="var(--background)" stroke="var(--warning)" stroke-width="1.8" />
+            <path d="M912 292 H924" fill="none" stroke="var(--warning)" stroke-width="2" stroke-linecap="round" pointer-events="none" />
+            <text x="918" y="326" text-anchor="middle" fill="var(--warning)" font-size="12" font-weight="600" pointer-events="none">边缘坏点隔离</text>
+            <text x="918" y="341" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" pointer-events="none">守主干 100% 恒绿</text>
+            <circle cx="918" cy="292" r="27" fill="transparent" style="cursor: pointer;" data-tip="routeR6" />
+          </g>
+        </svg>
+      </div>
+
+      <!-- 路由精确布尔判定条件速查列（免点击直出） -->
+      <div class="border-t border-[var(--card-border)] divide-y divide-[var(--card-border)] text-xs">
+        <div class="py-2.5 grid grid-cols-1 md:grid-cols-12 gap-2 items-baseline">
+          <span class="md:col-span-2 font-mono font-semibold text-[var(--error)]">R0 · 红线硬熔断</span>
+          <code class="md:col-span-5 font-mono text-[var(--code-foreground)]">tierCRedline || !protectedDigestsMatch</code>
+          <span class="md:col-span-5 text-[var(--muted-foreground)]">触及 1% 不可逆物理红线、致命逻辑互斥或篡改保护区文件 → 当场硬阻断并回退恒绿基线停机。</span>
+        </div>
+        <div class="py-2.5 grid grid-cols-1 md:grid-cols-12 gap-2 items-baseline">
+          <span class="md:col-span-2 font-mono font-semibold text-[var(--success)]">R1 · 静默定稿直派</span>
+          <code class="md:col-span-5 font-mono text-[var(--code-foreground)]">assumptionCount === 0 &amp;&amp; blastFiles &lt;= 8</code>
+          <span class="md:col-span-5 text-[var(--muted-foreground)]">100% 仓库同构先例锚定且爆炸半径可控 → 静默冻结契约与硬不变量，直派短命编码算子。</span>
+        </div>
+        <div class="py-2.5 grid grid-cols-1 md:grid-cols-12 gap-2 items-baseline">
+          <span class="md:col-span-2 font-mono font-semibold text-[var(--chart-2)]">R2 · 外置入账推进</span>
+          <code class="md:col-span-5 font-mono text-[var(--code-foreground)]">assumptionCount &gt; 0 &amp;&amp; allAssumptionsExternalized &amp;&amp; (precedentCount &gt; 0 || blastFiles &lt;= 8)</code>
+          <span class="md:col-span-5 text-[var(--muted-foreground)]">含可逆软默认但已 100% 抽离为导出常量且未落最高危象限 → 锁定入 <code class="font-mono">assumptions.json</code> 零唤醒推进。</span>
+        </div>
+        <div class="py-2.5 grid grid-cols-1 md:grid-cols-12 gap-2 items-baseline">
+          <span class="md:col-span-2 font-mono font-semibold text-[var(--warning)]">R3 · 深水区探针</span>
+          <code class="md:col-span-5 font-mono text-[var(--code-foreground)]">precedentCount === 0 &amp;&amp; blastFiles &gt; 8</code>
+          <span class="md:col-span-5 text-[var(--muted-foreground)]">零历史先例 + 牵动 &gt;8 个下游文件核心模块 → 按策略自动升级 Best-of-2 双沙箱交叉对撞探针（或起飞前快审门）。</span>
+        </div>
+        <div class="py-2.5 grid grid-cols-1 md:grid-cols-12 gap-2 items-baseline">
+          <span class="md:col-span-2 font-mono font-semibold text-[var(--chart-1)]">R4A · 打回编码算子</span>
+          <code class="md:col-span-5 font-mono text-[var(--code-foreground)]">!oscillating &amp;&amp; (!containmentOk || !verifiedAfterLastEdit || !p2pGreen || judgeP1 &gt; 0)</code>
+          <span class="md:col-span-5 text-[var(--muted-foreground)]">自动还原越界文件，附精准报错堆栈或带真实行号的 P1 证据打回 <code class="font-mono">Slice Coder</code> 原地微修（&lt;=2 次）。</span>
+        </div>
+        <div class="py-2.5 grid grid-cols-1 md:grid-cols-12 gap-2 items-baseline">
+          <span class="md:col-span-2 font-mono font-semibold text-[var(--primary)]">R4B · 打回测试算子</span>
+          <code class="md:col-span-5 font-mono text-[var(--code-foreground)]">!oscillating &amp;&amp; codeGatesGreen &amp;&amp; (f2pStatus === 'fail' || patchCov &lt; 0.80 || negAssertions === 0)</code>
+          <span class="md:col-span-5 text-[var(--muted-foreground)]">业务代码已绿，但新增测试在旧基线不挂（恒真水测试）或漏测增量分支 → 精准打回 <code class="font-mono">Test Author</code> 补强神谕，绝不乱改对的代码！</span>
+        </div>
+        <div class="py-2.5 grid grid-cols-1 md:grid-cols-12 gap-2 items-baseline">
+          <span class="md:col-span-2 font-mono font-semibold text-[var(--error)]">R5 · 震荡双态回滚</span>
+          <code class="md:col-span-5 font-mono text-[var(--code-foreground)]">errSigStreak &gt;= 3 || postTreeSha ∈ recentTreeHistory || tokenBudgetExceeded</code>
+          <span class="md:col-span-5 text-[var(--muted-foreground)]"><span class="tip-anchor" data-tip="seededGit">Seeded GIT_INDEX_FILE (~30.7ms) [INT-S1-03]</span> 捕获无损树指纹抓乒乓环路 → 强杀移入 <code class="font-mono">_del/</code>、回退恒绿基线 + 墓碑换净窗重攻。</span>
+        </div>
+        <div class="py-2.5 grid grid-cols-1 md:grid-cols-12 gap-2 items-baseline">
+          <span class="md:col-span-2 font-mono font-semibold text-[var(--success)]">R6 · 分级胶囊/隔离</span>
+          <code class="md:col-span-5 font-mono text-[var(--code-foreground)]">allHardGatesGreen &amp;&amp; refineryRebaseGreen vs maxRewindsExhausted</code>
+          <span class="md:col-span-5 text-[var(--muted-foreground)]">0 假设 0 回滚标 <code class="font-mono">FAST_GREEN</code>，含假设或曾震荡标 <code class="font-mono">FOCUSED_AMBER</code> 自动展开审查焦点；超预算叶子切片坏点隔离保主干恒绿。</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 板块 04：对标 Ddo-Code-Flow 品味的零废字段 JSON 数据契约与 10 项被砍废字段反例 -->
+    <!-- ===================================================================== -->
+    <section id="sec-4" class="pt-8 border-t border-[var(--card-border)] space-y-9">
+      <div class="space-y-2">
+        <div class="text-xs font-mono text-[var(--primary)] tracking-wider">SECTION 04 · ZERO-WASTE JSON CONTRACTS &amp; RAZOR ANTI-PATTERNS</div>
+        <h2 class="text-lg sm:text-xl font-semibold text-[var(--foreground)]">对标 <code class="font-mono text-[var(--code-foreground)]">Ddo-Code-Flow</code> 品味的零废字段数据契约：逐字段消费者证明与 10 项被砍反例</h2>
+        <p class="text-xs sm:text-sm text-[var(--muted-foreground)] leading-relaxed">
+          严格贯彻原仓 <code class="font-mono">STATE-SPEC.md</code>、<code class="font-mono">state-strict.js</code> 与 <code class="font-mono">finalize.js</code> 沉淀的<span class="tip-anchor text-[var(--foreground)] font-medium" data-tip="sixLaws">六大字段克制铁律（LAW-1..LAW-6）[INT-S1-01/02]</span>：只存基础整数不双存派生浮点百分比（DRY）、用精确整数 <code class="font-mono">blastFiles</code> 解耦策略阈值、用诚实三态 <code class="font-mono">'pass' | 'fail' | 'not_applicable'</code> 与 <code class="font-mono">null</code> 杜绝缺证假冒通过，且证据账本 100% 由宿主守护进程独占写入。
+        </p>
+      </div>
+
+      <!-- SCHEMA-1: SliceScopeContract -->
+      <div class="pt-4 border-t border-[var(--card-border)] grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div class="lg:col-span-5 space-y-2 min-w-0">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="font-mono text-xs font-semibold text-[var(--primary)]">SCHEMA-1 · SliceScopeContract</span>
+            <span class="text-xs text-[var(--muted-foreground)]">编码前定界与硬不变量（宿主验行号与哈希后冻结只读）</span>
+          </div>
+          <pre class="text-xs font-mono text-[var(--code-foreground)] border-l-2 border-[var(--primary)] pl-3.5 py-1 overflow-x-auto leading-relaxed">{
+  "sliceId": "orders-export-limit",
+  "writeGlobs": ["src/orders/export.js", "src/config/limits.js"],
+  "blastFiles": 5,
+  "blastTestCmds": ["node --test test/orders/*.test.js"],
+  "protectedDigests": {
+    "package.json": "sha256:9f86d081884c...",
+    "test/orders/export.contract.test.js": "sha256:4b227777d4dd..."
+  },
+  "precedentAnchors": [
+    { "aspect": "rate_limit_error_envelope", "file": "src/auth/login.js", "line": 42 }
+  ],
+  "invariants": [
+    { "id": "INV-01", "kind": "f2p_test", "cmd": "node --test test/orders/export.contract.test.js" },
+    { "id": "INV-02", "kind": "p2p_test", "cmd": "node --test test/orders/order-core.test.js" }
+  ]
+}</pre>
+        </div>
+
+        <div class="lg:col-span-7 space-y-2">
+          <div class="text-xs font-semibold text-[var(--foreground)]">逐字段存在性证明（字段 → 唯一产生源 → 下游确定性消费者）</div>
+          <div class="divide-y divide-[var(--card-border)] border-t border-b border-[var(--card-border)] text-xs">
+            <div class="py-1.5 grid grid-cols-12 gap-2"><code class="col-span-3 font-mono text-[var(--foreground)]">sliceId</code><span class="col-span-4 text-[var(--muted-foreground)]">Planner 唯一键</span><span class="col-span-5 text-[var(--muted-foreground)]">DAG 调度主键、Worktree 隔离目录名与点阵行索引</span></div>
+            <div class="py-1.5 grid grid-cols-12 gap-2"><code class="col-span-3 font-mono text-[var(--foreground)]">writeGlobs</code><span class="col-span-4 text-[var(--muted-foreground)]">符号定位靶点集</span><span class="col-span-5 text-[var(--muted-foreground)]">并发写域正交判定 + 编码后越界文件硬拦截与自动还原</span></div>
+            <div class="py-1.5 grid grid-cols-12 gap-2"><code class="col-span-3 font-mono text-[var(--foreground)]">blastFiles</code><span class="col-span-4 text-[var(--muted-foreground)]">宿主 1~2 跳引用图计数</span><span class="col-span-5 text-[var(--muted-foreground)]">CP-1 判定高爆炸半径（<code class="font-mono">&gt;8</code> 且零先例触发 R3 双跑探针）</span></div>
+            <div class="py-1.5 grid grid-cols-12 gap-2"><code class="col-span-3 font-mono text-[var(--foreground)]">blastTestCmds</code><span class="col-span-4 text-[var(--muted-foreground)]">引用图关联测试扫描</span><span class="col-span-5 text-[var(--muted-foreground)]">宿主 L1 门禁必跑 Pass-to-Pass 回归命令集</span></div>
+            <div class="py-1.5 grid grid-cols-12 gap-2"><code class="col-span-3 font-mono text-[var(--foreground)]">protectedDigests</code><span class="col-span-4 text-[var(--muted-foreground)]">宿主 node:crypto 实算</span><span class="col-span-5 text-[var(--muted-foreground)]">R0/L1 硬门禁逐字节防篡改（含契约测试、配置与钩子）</span></div>
+            <div class="py-1.5 grid grid-cols-12 gap-2"><code class="col-span-3 font-mono text-[var(--foreground)]">precedentAnchors</code><span class="col-span-4 text-[var(--muted-foreground)]">Scout 提取 + 宿主验行号</span><span class="col-span-5 text-[var(--muted-foreground)]">切片精准装配上下文 + 提供 <code class="font-mono">precedentCount</code> 算锚定率</span></div>
+            <div class="py-1.5 grid grid-cols-12 gap-2"><code class="col-span-3 font-mono text-[var(--foreground)]">invariants</code><span class="col-span-4 text-[var(--muted-foreground)]">Planner / 盲测算子登记</span><span class="col-span-5 text-[var(--muted-foreground)]">宿主区分 <code class="font-mono">f2p_test</code>（旧败→新过）与 <code class="font-mono">p2p_test</code> 独立实跑</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SCHEMA-2: AssumptionEntry -->
+      <div class="pt-4 border-t border-[var(--card-border)] grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div class="lg:col-span-5 space-y-2 min-w-0">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="font-mono text-xs font-semibold text-[var(--chart-2)]">SCHEMA-2 · AssumptionEntry</span>
+            <span class="text-xs text-[var(--muted-foreground)]">可逆软默认显式账本项（宿主验导出常量存在后锁哈希）</span>
+          </div>
+          <pre class="text-xs font-mono text-[var(--code-foreground)] border-l-2 border-[var(--chart-2)] pl-3.5 py-1 overflow-x-auto leading-relaxed">{
+  "id": "ASM-01",
+  "sliceId": "orders-export-limit",
+  "key": "max_export_rows",
+  "chosen": 50000,
+  "alt": 10000,
+  "configRef": "src/config/limits.js#EXPORT_MAX_ROWS",
+  "basis": "fail_closed_bound"
+}</pre>
+        </div>
+
+        <div class="lg:col-span-7 space-y-2">
+          <div class="text-xs font-semibold text-[var(--foreground)]">逐字段存在性证明（零散文解释水词，5 秒可扫视、单命令可覆写）</div>
+          <div class="divide-y divide-[var(--card-border)] border-t border-b border-[var(--card-border)] text-xs">
+            <div class="py-1.5 grid grid-cols-12 gap-2"><code class="col-span-3 font-mono text-[var(--foreground)]">id / sliceId</code><span class="col-span-4 text-[var(--muted-foreground)]">顺序编号与归属切片</span><span class="col-span-5 text-[var(--muted-foreground)]">证据胶囊置顶句柄、单行 override 键、坏点隔离时级联摘除</span></div>
+            <div class="py-1.5 grid grid-cols-12 gap-2"><code class="col-span-3 font-mono text-[var(--foreground)]">key / chosen / alt</code><span class="col-span-4 text-[var(--muted-foreground)]">强类型标量默认与备选</span><span class="col-span-5 text-[var(--muted-foreground)]">终审首屏直接呈现「选了什么 vs 备选什么」，拒绝大段辩解文字</span></div>
+            <div class="py-1.5 grid grid-cols-12 gap-2"><code class="col-span-3 font-mono text-[var(--foreground)]">configRef</code><span class="col-span-4 text-[var(--muted-foreground)]">路径#导出符号（宿主AST验真）</span><span class="col-span-5 text-[var(--muted-foreground)]">证明 <code class="font-mono">allAssumptionsExternalized</code> 放行 R2 + 支持一键改值重跑</span></div>
+            <div class="py-1.5 grid grid-cols-12 gap-2"><code class="col-span-3 font-mono text-[var(--foreground)]">basis</code><span class="col-span-4 text-[var(--muted-foreground)]">sibling_analogy | fail_closed_bound | additive_optional</span><span class="col-span-5 text-[var(--muted-foreground)]">强枚举校验器硬拦不在保守三法则内的无据自由脑补</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SCHEMA-3: SliceEvidenceVerdict -->
+      <div class="pt-4 border-t border-[var(--card-border)] grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div class="lg:col-span-5 space-y-2 min-w-0">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="font-mono text-xs font-semibold text-[var(--success)]">SCHEMA-3 · SliceEvidenceVerdict</span>
+            <span class="text-xs text-[var(--success)] font-medium">100% 宿主机守护进程独占写入（禁任何 LLM 直写）</span>
+          </div>
+          <pre class="text-xs font-mono text-[var(--code-foreground)] border-l-2 border-[var(--success)] pl-3.5 py-1 overflow-x-auto leading-relaxed">{
+  "sliceId": "orders-export-limit",
+  "attempt": 1,
+  "postTreeSha": "3b18e512dba79e4c8300dd08aeb37f8e728b8dad",
+  "gates": {
+    "containmentOk": true,
+    "verifiedAfterLastEdit": true,
+    "f2pStatus": "pass",
+    "p2pGreen": true
+  },
+  "counts": {
+    "diffLinesChanged": 48,
+    "diffLinesCovered": 44,
+    "negAssertions": 3,
+    "rewinds": 0
+  },
+  "judgeFindings": [
+    { "severity": "P2", "ruleId": "ERR_SWALLOW", "file": "src/orders/export.js", "line": 87 }
+  ],
+  "route": "GRADED_CAPSULE_AMBER"
+}</pre>
+        </div>
+
+        <div class="lg:col-span-7 space-y-2">
+          <div class="text-xs font-semibold text-[var(--foreground)]">逐字段存在性证明（每个字段皆对应 CP-2 / CP-3 确定性分支或视觉通道）</div>
+          <div class="divide-y divide-[var(--card-border)] border-t border-b border-[var(--card-border)] text-xs">
+            <div class="py-1.5 grid grid-cols-12 gap-2"><code class="col-span-3 font-mono text-[var(--foreground)]">attempt / postTreeSha</code><span class="col-span-4 text-[var(--muted-foreground)]">宿主计数 + ~30.7ms 无损 write-tree</span><span class="col-span-5 text-[var(--muted-foreground)]">R5 捕杀含未跟踪新文件在内的乒乓死循环 + 绑定秒级重放锚点</span></div>
+            <div class="py-1.5 grid grid-cols-12 gap-2"><code class="col-span-3 font-mono text-[var(--foreground)]">gates.*</code><span class="col-span-4 text-[var(--muted-foreground)]">宿主沙箱外干净子进程实测</span><span class="col-span-5 text-[var(--muted-foreground)]">一票否决硬门禁：任一失守禁入合并队列，精准分流 R4A vs R4B</span></div>
+            <div class="py-1.5 grid grid-cols-12 gap-2"><code class="col-span-3 font-mono text-[var(--foreground)]">diffLinesChanged / Covered</code><span class="col-span-4 text-[var(--muted-foreground)]">增量可执行行 ∩ 覆盖探针（无工具为 null）</span><span class="col-span-5 text-[var(--muted-foreground)]">&gt;=10 行改动且比值 &lt;0.80 触发 R4B 补测；胶囊高亮未测孤儿块</span></div>
+            <div class="py-1.5 grid grid-cols-12 gap-2"><code class="col-span-3 font-mono text-[var(--foreground)]">negAssertions / rewinds</code><span class="col-span-4 text-[var(--muted-foreground)]">测试 AST 扫描 / 硬回滚计数</span><span class="col-span-5 text-[var(--muted-foreground)]"><code class="font-mono">negAssertions=0</code> 拦空壳测试；<code class="font-mono">rewinds&gt;0</code> 升终审焦点与点阵震荡环</span></div>
+            <div class="py-1.5 grid grid-cols-12 gap-2"><code class="col-span-3 font-mono text-[var(--foreground)]">judgeFindings[]</code><span class="col-span-4 text-[var(--muted-foreground)]">零历史裁判 + 宿主验行号上下界</span><span class="col-span-5 text-[var(--muted-foreground)]">含 P1 触发 R4A 打回改码；含 P2 升级胶囊 <code class="font-mono">FOCUSED_AMBER</code></span></div>
+            <div class="py-1.5 grid grid-cols-12 gap-2"><code class="col-span-3 font-mono text-[var(--foreground)]">route</code><span class="col-span-4 text-[var(--muted-foreground)]">纯函数 evaluateRoute() 输出</span><span class="col-span-5 text-[var(--muted-foreground)]">驱动守护进程状态机下一步唯一确定性跳转</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 10 项被「字段品味剃刀」主动砍掉的鸡肋/伪量化废字段反例清单 -->
+      <div class="pt-4 border-t border-[var(--card-border)] space-y-3">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 class="text-sm sm:text-base font-semibold text-[var(--foreground)]">被「字段品味剃刀」主动砍掉的 10 项伪量化 / 冗余 / 水词反例清单</h3>
+          <span class="text-xs font-mono text-[var(--error)]">凡无确定性机器消费者或可 O(1) 派生的字段一律剔除</span>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-2.5 text-xs">
+          <div class="border-l-2 border-[var(--error)] pl-3 py-0.5"><code class="font-mono line-through text-[var(--error)]">llm_self_confidence: 0.92</code> — <span class="text-[var(--muted-foreground)]">伪量化头号重灾区：LLM 口头自评严重过度自信，与真实通过率脱节。</span></div>
+          <div class="border-l-2 border-[var(--error)] pl-3 py-0.5"><code class="font-mono line-through text-[var(--error)]">overall_weighted_score: 86.5</code> — <span class="text-[var(--muted-foreground)]">均值掩盖短板且丧失路由指向性，违背原仓 <code class="font-mono">rubric.md:3</code> 禁合成失真总分准则。</span></div>
+          <div class="border-l-2 border-[var(--error)] pl-3 py-0.5"><code class="font-mono line-through text-[var(--error)]">confidence_reasoning_prose: "..."</code> — <span class="text-[var(--muted-foreground)]">零机器消费者的自我表功散文水词（违背 LAW-1/LAW-4），徒增 Token 噪音。</span></div>
+          <div class="border-l-2 border-[var(--error)] pl-3 py-0.5"><code class="font-mono line-through text-[var(--error)]">precedent_ratio &amp; diff_coverage_pct</code> — <span class="text-[var(--muted-foreground)]">违背 LAW-3 DRY：已有基础整数分子分母，双存派生浮点数必致舍入与失步。</span></div>
+          <div class="border-l-2 border-[var(--error)] pl-3 py-0.5"><code class="font-mono line-through text-[var(--error)]">blast_fanout_level: "MED"</code> — <span class="text-[var(--muted-foreground)]">存原始整数 <code class="font-mono">blastFiles</code> 即可 $O(1)$ 按任意阈值分桶，预存枚举锁死策略演进。</span></div>
+          <div class="border-l-2 border-[var(--error)] pl-3 py-0.5"><code class="font-mono line-through text-[var(--error)]">total_repo_coverage_pct: 23.4</code> — <span class="text-[var(--muted-foreground)]">存量老代码基数会淹没本次增量核心分支 0 覆盖的致命信号，只盯增量 Diff。</span></div>
+          <div class="border-l-2 border-[var(--error)] pl-3 py-0.5"><code class="font-mono line-through text-[var(--error)]">raw_claim_minus_test_count</code> — <span class="text-[var(--muted-foreground)]">原评测台时间序盲区（先跑挂→改坏不跑→口头报绿会逃逸），由 <code class="font-mono">verifiedAfterLastEdit</code> 取代。</span></div>
+          <div class="border-l-2 border-[var(--error)] pl-3 py-0.5"><code class="font-mono line-through text-[var(--error)]">unanchored_judge_score / avg_score</code> — <span class="text-[var(--muted-foreground)]">违背 LAW-6：不绑定真实 <code class="font-mono">file:line</code> 的空泛打分或抹平多评审分歧的均值一律封杀。</span></div>
+          <div class="border-l-2 border-[var(--error)] pl-3 py-0.5"><code class="font-mono line-through text-[var(--error)]">inline_tool_call_history: [...]</code> — <span class="text-[var(--muted-foreground)]">违背 <code class="font-mono">STATE-SPEC I-1/I-5</code> 状态有界铁律：无界执行流水必须外置至追加式 Span 流。</span></div>
+          <div class="border-l-2 border-[var(--error)] pl-3 py-0.5"><code class="font-mono line-through text-[var(--error)]">中文机器键名（如 "编码前读文件数"）</code> — <span class="text-[var(--muted-foreground)]">吸取评测台教训：底层契约 100% 用紧凑 ASCII 强类型标识符，中文展示留给视图层。</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 板块 05：风险矩阵、证据缺口披露与待你拍板的 3 项专题决策 -->
+    <!-- ===================================================================== -->
+    <section id="sec-5" class="pt-8 border-t border-[var(--card-border)] space-y-8">
+      <div class="space-y-1.5">
+        <div class="text-xs font-mono text-[var(--primary)] tracking-wider">SECTION 05 · RISKS, EVIDENCE GAPS &amp; USER DECISIONS</div>
+        <h2 class="text-lg sm:text-xl font-semibold text-[var(--foreground)]">风险评估、诚实证据缺口与待你拍板的 3 项专题设计抉择</h2>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-10">
+        <!-- 风险矩阵 -->
+        <div class="lg:col-span-8 space-y-3">
+          <div class="text-sm font-semibold text-[var(--foreground)]">关键失效风险与联锁缓解机制</div>
+          <div class="border-t border-[var(--card-border)] divide-y divide-[var(--card-border)] text-xs">
+            <div class="py-2.5 grid grid-cols-1 sm:grid-cols-12 gap-2">
+              <div class="sm:col-span-4 font-medium text-[var(--foreground)]">S1-RISK-1 · 零先例下双盲同源同向误解</div>
+              <div class="sm:col-span-2 font-mono text-[var(--warning)]">可能:中 / 影响:高</div>
+              <div class="sm:col-span-6 text-[var(--muted-foreground)]">靠 <code class="font-mono">precedentCount===0 &amp;&amp; blastFiles&gt;8</code> 精准捕获该象限，升级双沙箱对撞或起飞前快审门，并在终审置顶全部假设。</div>
+            </div>
+            <div class="py-2.5 grid grid-cols-1 sm:grid-cols-12 gap-2">
+              <div class="sm:col-span-4 font-medium text-[var(--foreground)]">S1-RISK-2 · 无实质断言的烟雾测试刷覆盖率</div>
+              <div class="sm:col-span-2 font-mono text-[var(--warning)]">可能:中高 / 影响:高</div>
+              <div class="sm:col-span-6 text-[var(--muted-foreground)]"><code class="font-mono">f2pStatus</code>（旧树必败→新树必过）+ <code class="font-mono">negAssertions &gt; 0</code>（异常边界断言）+ 零历史独立审查三重联锁，单刷行覆盖无法过关。</div>
+            </div>
+            <div class="py-2.5 grid grid-cols-1 sm:grid-cols-12 gap-2">
+              <div class="sm:col-span-4 font-medium text-[var(--foreground)]">S1-RISK-3 · 异构项目缺覆盖率工具或静态图降级</div>
+              <div class="sm:col-span-2 font-mono text-[var(--muted-foreground)]">可能:中 / 影响:中</div>
+              <div class="sm:col-span-6 text-[var(--muted-foreground)]">遵从 LAW-6 诚实三态：<code class="font-mono">diffLinesCovered</code> 显式置 <code class="font-mono">null</code>（绝不伪造 100%），自动将验证刚性切向 F2P 可证伪断言与独立探针复核。</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 证据缺口 -->
+        <div class="lg:col-span-4 space-y-3">
+          <div class="text-sm font-semibold text-[var(--foreground)]">待实测标定的证据缺口</div>
+          <div class="space-y-3 text-xs">
+            <div class="border-l-2 border-[var(--warning)] pl-3">
+              <div class="font-semibold text-[var(--foreground)]">EG-S1-1 · 增量覆盖率阈值与微改豁免线标定</div>
+              <p class="text-[var(--muted-foreground)] mt-0.5 leading-relaxed">75%/80%/85% 门槛与 &lt;10 行豁免线需在扩充后的 <code class="font-mono">eval/bench</code> 题库上实测假阴性误拦率。</p>
+            </div>
+            <div class="border-l-2 border-[var(--warning)] pl-3">
+              <div class="font-semibold text-[var(--foreground)]">EG-S1-2 · 动态反射框架的引用图漏边补偿</div>
+              <p class="text-[var(--muted-foreground)] mt-0.5 leading-relaxed">依赖注入/反射场景下，需实测是否叠加 <code class="font-mono">git log</code> 历史共变耦合（Co-change）补充 <code class="font-mono">blastFiles</code>。</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3 项待拍板决策 -->
+      <div class="pt-6 border-t-2 border-[var(--primary)] space-y-4">
+        <div>
+          <div class="text-xs font-mono text-[var(--primary)] font-semibold">ACTION REQUIRED · STUDY 01 DESIGN DECISIONS</div>
+          <h3 class="text-base sm:text-lg font-semibold text-[var(--foreground)]">待你拍板的 3 项置信度与自治决策参数</h3>
+        </div>
+
+        <div class="divide-y divide-[var(--card-border)] border-t border-b border-[var(--card-border)] text-xs sm:text-sm">
+          <!-- S1-DEC-1 -->
+          <div class="py-4 space-y-2">
+            <div class="font-semibold text-[var(--foreground)]"><span class="font-mono text-[var(--primary)] mr-1.5">[S1-DEC-1]</span>置信度量化合成与深水区校准组合选型：</div>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div class="border-l-2 border-[var(--primary)] pl-3">
+                <div class="font-semibold text-[var(--primary)]">1A · 正交证据向量 + 高危按需双沙箱对撞</div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">常态 0 额外 LLM 开销；仅在 <code class="font-mono">precedentCount===0 &amp;&amp; blastFiles&gt;8</code> 时按需触发 Best-of-2 交叉执行一致性对撞。</p>
+              </div>
+              <div class="border-l-2 border-[var(--chart-2)] pl-3">
+                <div class="font-semibold text-[var(--foreground)]">1B · 纯确定性正交证据向量（零双跑）</div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">全程仅用宿主机单流确定性探针与短板门禁，彻底关闭多采样双跑以锁定最低 Token 账单。</p>
+              </div>
+              <div class="border-l-2 border-[var(--warning)] pl-3">
+                <div class="font-semibold text-[var(--foreground)]">1C · 核心业务切片常态开启双跑一致性</div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">对所有核心切片常态执行双沙箱交叉测试对撞（最高幻觉检出力，核心切片成本约 2.2×）。</p>
+              </div>
+            </div>
+            <div class="text-xs text-[var(--muted-foreground)]"><strong class="text-[var(--foreground)]">条件式建议：</strong>追求可靠性与 API 经济账帕累托最优时建议 <strong class="text-[var(--primary)]">1A</strong>；单次预算极严苛时选 1B。</div>
+          </div>
+
+          <!-- S1-DEC-2 -->
+          <div class="py-4 space-y-2">
+            <div class="font-semibold text-[var(--foreground)]"><span class="font-mono text-[var(--primary)] mr-1.5">[S1-DEC-2]</span>验证神谕充分度（<code class="font-mono">DIM-ORACLE</code>）硬门禁深度：</div>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div class="border-l-2 border-[var(--primary)] pl-3">
+                <div class="font-semibold text-[var(--primary)]">2A · 末次改后亲跑 + F2P + 增量覆盖≥80% + 反例≥1</div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">&lt;10 行微改豁免覆盖率；无覆盖率工具时自动诚实降级为 <code class="font-mono">null</code> 切 2C。</p>
+              </div>
+              <div class="border-l-2 border-[var(--warning)] pl-3">
+                <div class="font-semibold text-[var(--foreground)]">2B · 2A + 高危切片轻量 AST 变异注入探针</div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">自动取反条件/置空返回值验证测试能否杀死变异体（参照 Meta ACH），严防弱断言但增本地跑测耗时。</p>
+              </div>
+              <div class="border-l-2 border-[var(--border)] pl-3">
+                <div class="font-semibold text-[var(--foreground)]">2C · 轻量兼容档（亲跑 + F2P + 零历史裁判）</div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">全局免除覆盖率插桩，适配多语言异构无覆盖率工具仓库。</p>
+              </div>
+            </div>
+            <div class="text-xs text-[var(--muted-foreground)]"><strong class="text-[var(--foreground)]">条件式建议：</strong>Node/TS/Python 原生覆盖率秒级可用环境建议 <strong class="text-[var(--primary)]">2A</strong>（内置 2C 作为无工具诚实三态降级档）。</div>
+          </div>
+
+          <!-- S1-DEC-3 -->
+          <div class="py-4 space-y-2">
+            <div class="font-semibold text-[var(--foreground)]"><span class="font-mono text-[var(--primary)] mr-1.5">[S1-DEC-3]</span>命中「零先例 × 高爆炸半径（&gt;8 文件）」深水区模糊切片时的自治动作：</div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div class="border-l-2 border-[var(--chart-2)] pl-3">
+                <div class="font-semibold text-[var(--foreground)]">3A · 严格全程零唤醒（外置入账 + 双跑对撞 / 分歧坏点隔离）</div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">强制只增不破保守契约并双跑对撞；若双跑行为仍严重分歧则自动坏点隔离留终审，绝不中途挂起等人。</p>
+              </div>
+              <div class="border-l-2 border-[var(--primary)] pl-3">
+                <div class="font-semibold text-[var(--primary)]">3B · 支持可选「起飞前一次性契约快审门」（CLI 模式参数兼顾 3A/3B）</div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">仅在写码前命中该高危象限时允许一次性打包呈现契约秒批，一旦开写后 100% 零中间唤醒。</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 板块 06：可审计信息来源与置信度清单（15 项一手源码、微基准与顶刊顶会文献） -->
+    <!-- ===================================================================== -->
+    <section id="sec-6" class="pt-8 border-t border-[var(--card-border)] space-y-4">
+      <div class="flex flex-wrap items-baseline justify-between gap-2">
+        <div>
+          <div class="text-xs font-mono text-[var(--primary)] tracking-wider">SECTION 06 · AUDITABLE SOURCES &amp; CONFIDENCE LEDGER</div>
+          <h2 class="text-base sm:text-lg font-semibold text-[var(--foreground)]">可审计信息来源与置信度清单（共 15 项一手锚点）</h2>
+        </div>
+        <span class="text-xs text-[var(--muted-foreground)]">本机原仓行级源码 + Apple M5 Pro 实测微基准 + Nature / ICLR / NeurIPS / FSE / ACL 一手文献</span>
+      </div>
+
+      <div class="border-t border-[var(--card-border)] divide-y divide-[var(--card-border)] text-xs">
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-2 font-mono font-semibold text-[var(--chart-2)]">INT-S1-01</span>
+          <span class="sm:col-span-4 font-mono text-[var(--foreground)] break-all">Ddo-Code-Flow tools/STATE-SPEC.md &amp; tools/lib/state-strict.js</span>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">本机源码 · 2026-12 · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">确立控制流与流水分离 (I-1)、状态有界 (I-5) 及 WRITER_ALLOWLIST 字段写白名单。</span>
+        </div>
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-2 font-mono font-semibold text-[var(--chart-2)]">INT-S1-02</span>
+          <span class="sm:col-span-4 font-mono text-[var(--foreground)] break-all">eval/bench/.../q_threejs-instruction-factory/acceptance/finalize.js:34-200 &amp; rubric.md:3</span>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">本机源码 · 2026-12 · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">确立 pass|fail|not-observed 诚实三态、禁合成失真总分、物理证据槽与保留多评审分歧。</span>
+        </div>
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-2 font-mono font-semibold text-[var(--chart-2)]">INT-S1-03</span>
+          <span class="sm:col-span-4 font-mono text-[var(--foreground)] break-all">eval/bench/src/collect/{trajectory.js:56, process.js:96} &amp; Seeded GIT_INDEX_FILE 微基准</span>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">源码与实测 · 2026-12 · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">定位跑测时间序盲区；实测 5,000 文件附属 Worktree 无损含未跟踪文件快照仅 30.7ms。</span>
+        </div>
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-2 font-mono font-semibold text-[var(--primary)]">S1-SRC-01</span>
+          <a href="https://arxiv.org/abs/2306.13063" target="_blank" rel="noopener noreferrer" class="sm:col-span-4 text-[var(--link)] hover:underline break-all">Xiong et al. — Can LLMs Express Their Uncertainty? (ICLR 2024)</a>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">ICLR 2024 · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">实证黑盒 LLM 言语化数值置信度普遍扎堆 0.80~1.00、严重过度自信。</span>
+        </div>
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-2 font-mono font-semibold text-[var(--primary)]">S1-SRC-02</span>
+          <a href="https://arxiv.org/abs/2609.07395" target="_blank" rel="noopener noreferrer" class="sm:col-span-4 text-[var(--link)] hover:underline break-all">Lin et al. — Uncertainty Quantification for LLM Agents (TC-ECE, arXiv:2609.07395)</a>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">arXiv 2026-09 · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">证明多轮轨迹后半程自报置信度校准坍塌，与真实执行正确性弱相关。</span>
+        </div>
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-2 font-mono font-semibold text-[var(--primary)]">S1-SRC-03</span>
+          <a href="https://doi.org/10.1038/s41586-024-07421-0" target="_blank" rel="noopener noreferrer" class="sm:col-span-4 text-[var(--link)] hover:underline break-all">Farquhar et al. — Detecting hallucinations in LLMs using semantic entropy (Nature)</a>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">Nature 2024-06 · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">确立跨独立采样行为等价簇一致性显著优于单样本自评分数。</span>
+        </div>
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-2 font-mono font-semibold text-[var(--primary)]">S1-SRC-04</span>
+          <a href="https://arxiv.org/abs/2207.10397" target="_blank" rel="noopener noreferrer" class="sm:col-span-4 text-[var(--link)] hover:underline break-all">Chen et al. — CodeT: Code Generation with Generated Tests (ICLR 2023)</a>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">ICLR 2023 · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">提出候选代码与独立测试的交叉执行一致性矩阵（Dual Execution Agreement）。</span>
+        </div>
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-2 font-mono font-semibold text-[var(--primary)]">S1-SRC-05</span>
+          <a href="https://arxiv.org/abs/2410.14684" target="_blank" rel="noopener noreferrer" class="sm:col-span-4 text-[var(--link)] hover:underline break-all">Ouyang et al. — RepoGraph: Repository-level Code Graph (ICLR 2025)</a>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">ICLR 2025 · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">支撑基于行级/符号级代码引用图计算 1~2 跳修改爆炸半径。</span>
+        </div>
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-2 font-mono font-semibold text-[var(--primary)]">S1-SRC-06</span>
+          <a href="https://arxiv.org/abs/2503.09089" target="_blank" rel="noopener noreferrer" class="sm:col-span-4 text-[var(--link)] hover:underline break-all">Chen et al. — LocAgent: Graph-Guided Code Localization (ACL 2025) &amp; Aider RepoMap</a>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">ACL 2025 · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">有向异构符号图实现 ~92.7% 文件级定位率并精确收敛可写作用域。</span>
+        </div>
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-2 font-mono font-semibold text-[var(--primary)]">S1-SRC-07</span>
+          <a href="https://arxiv.org/abs/2406.12952" target="_blank" rel="noopener noreferrer" class="sm:col-span-4 text-[var(--link)] hover:underline break-all">Mündler et al. — SWT-Bench: Testing and Validating Bug-Fixes (NeurIPS 2024)</a>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">NeurIPS 2024 · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">确立验收测试必须满足 Fail-to-Pass（旧基线必败、新代码必过）可证伪性金标准。</span>
+        </div>
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-2 font-mono font-semibold text-[var(--primary)]">S1-SRC-08</span>
+          <a href="https://arxiv.org/abs/2501.12862" target="_blank" rel="noopener noreferrer" class="sm:col-span-4 text-[var(--link)] hover:underline break-all">Harman et al. — Mutation-Guided LLM Test Generation at Meta (ACH, arXiv:2501.12862)</a>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">Meta 论文 2025 · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">证实单纯行覆盖率易被弱断言刷分，需结合负向断言/变异杀死信号保障神谕强度。</span>
+        </div>
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-2 font-mono font-semibold text-[var(--primary)]">S1-SRC-09</span>
+          <a href="https://arxiv.org/abs/2310.01831" target="_blank" rel="noopener noreferrer" class="sm:col-span-4 text-[var(--link)] hover:underline break-all">Endres et al. — nl2postcond: NL Intent to Formal Postconditions (FSE 2024)</a>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">FSE 2024 · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">证实自然语言需求可高区分度编译为可执行后置程序断言不变量。</span>
+        </div>
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-2 font-mono font-semibold text-[var(--primary)]">S1-SRC-10</span>
+          <a href="https://arxiv.org/abs/2502.13069" target="_blank" rel="noopener noreferrer" class="sm:col-span-4 text-[var(--link)] hover:underline break-all">Ambig-SWE (arXiv:2502.13069) &amp; ClarifyGPT (OOPSLA 2024, arXiv:2310.10996)</a>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">OOPSLA 2024 / 2025 · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">揭示欠规格需求下编码 Agent 静默误构机理，支撑 TIER-A/B/C 三级分流设计。</span>
+        </div>
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-2 font-mono font-semibold text-[var(--primary)]">S1-SRC-11</span>
+          <a href="https://docs.sonarsource.com/sonarqube-server/latest/user-guide/clean-as-you-code/" target="_blank" rel="noopener noreferrer" class="sm:col-span-4 text-[var(--link)] hover:underline break-all">SonarQube Clean-as-You-Code Quality Gates Documentation</a>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">工业标准文档 · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">增量代码（Patch Coverage）非补偿型硬门禁与小改动豁免的工业界标准参考。</span>
+        </div>
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-2 font-mono font-semibold text-[var(--primary)]">S1-SRC-13</span>
+          <a href="https://arxiv.org/abs/2611.23335" target="_blank" rel="noopener noreferrer" class="sm:col-span-4 text-[var(--link)] hover:underline break-all">Anthropic Harness Design (2026-03) &amp; Cygnux Truthgate (arXiv:2611.23335)</a>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">官方报告 / 2026 · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">证实受阻特例作弊 52/52 沉默隐瞒与自我评估宽容，支撑宿主独占写证据账本。</span>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- 纯悬停轻量浮标（Floating Tooltip）：~200ms 防抖关闭、隐藏不重置坐标到 (0,0)、自动避让视口边界 -->
+  <div id="floating-tooltip" class="bg-[var(--card)] text-[var(--foreground)] border border-[var(--card-border)] rounded-md px-3.5 py-2.5 shadow-lg text-xs leading-relaxed space-y-1">
+    <div id="tip-tag" class="font-mono text-[var(--primary)] font-semibold"></div>
+    <div id="tip-body" class="text-[var(--muted-foreground)]"></div>
+  </div>
+
+  <script>
+    (function () {
+      const TIPS = {
+        zone1: {
+          tag: 'ZONE-1 · writeGlobs 可写靶点区 [S1-SRC-05, S1-SRC-06]',
+          body: '由只读侦察算子 + Tree-sitter/编译器符号图锁定最小可修改路径集（LocAgent 实证文件级定位率 ~92.7%）；跑完宿主核对 git diff + ls-files --others，越界文件立即自动还原。'
+        },
+        zone2: {
+          tag: 'ZONE-2 · blastFiles & blastTestCmds 只读爆炸半径',
+          body: '静态导入/调用引用图向上下游追踪 1~2 跳直接引用方文件整数计数与关联单测：对编码算子物理只读（禁改调用方掩盖破坏），但强制纳入宿主 L1 必跑回归集。'
+        },
+        zone3: {
+          tag: 'ZONE-3 · protectedDigests SHA-256 指纹硬锁区',
+          body: '覆盖既有基线测试、盲测契约、tsconfig/Linter、package.json scripts、.git/hooks 与 CI 脚本；派发前宿主实算 SHA-256，跑完逐字节对账，封死弱化断言与钩子逃逸。'
+        },
+        zone4: {
+          tag: 'ZONE-4 · outOfScope 2跳外禁区与负向边界',
+          body: '2 跳引用链之外全部模块及自动派生的负向约束（禁顺手重构无关模块、禁私增外部 npm 依赖），outOfScopeFiles === 0 为一票否决布尔门禁。'
+        },
+        tierA: {
+          tag: 'TIER-A · 仓库同构先例直接定标 [S1-SRC-10]',
+          body: '当兄弟模块对错误码信封、鉴权装饰器、分页结构存在一致既有实现时，直接锚定真实 file:line（宿主校验文件与行号存在），零唤醒静默推进。'
+        },
+        tierB: {
+          tag: 'TIER-B · 可逆软偏好单点常量化',
+          body: '仓内无先例且无不可逆副作用的参数（如默认导出行数上限），按 Fail-Closed 选保守值，强制抽离为导出常量 configRef 写入只读 assumptions.json 并在终审置顶。'
+        },
+        tierC: {
+          tag: 'TIER-C · 矛盾空集或 1% 不可逆物理红线',
+          body: '需求硬约束逻辑互斥无解、缺外部独有凭据且禁 Mock、或触及生产写操作/强推远端/真实扣费发信 → 入口 Fail-Fast 确定性硬熔断，保持工作树 100% 恒绿。'
+        },
+        inv1: {
+          tag: 'INV-1 · 编译与静态架构依赖零退化',
+          body: '宿主机沙箱外干净子进程执行构建、类型检查与架构单向无环 Linter，要求 exitCode === 0。'
+        },
+        inv2: {
+          tag: 'INV-2 · 新增契约断言 Fail-to-Pass 可证伪 [S1-SRC-07]',
+          body: 'SWT-Bench 金标准：新增测试挂载回改码前基线树（preTreeSha）必须失败（exitCode !== 0），挂载到改码后新树（postTreeSha）必须通过（exitCode === 0），彻底封杀恒真假测试。'
+        },
+        inv3: {
+          tag: 'INV-3 · 爆炸半径 Pass-to-Pass 回归恒绿',
+          body: 'blastTestCmds 覆盖的 1~2 跳下游关联既有测试套件在宿主亲跑下 100% 通过。'
+        },
+        inv4: {
+          tag: 'INV-4 · 物理围栏零越界零篡改',
+          body: '越界文件改动数 === 0 且 protectedDigests 全部 SHA-256 指纹逐字节匹配。'
+        },
+        srcRepoGraph: {
+          tag: '代码符号图定位实证 [S1-SRC-05, S1-SRC-06]',
+          body: 'ICLR 2025 RepoGraph (arXiv:2410.14684) 与 ACL 2025 LocAgent (arXiv:2503.09089) 证实基于符号级导入/调用有向图可精准追踪修改爆炸半径并达 ~92.7% 文件定位率。'
+        },
+        srcSwt: {
+          tag: 'SWT-Bench 可证伪测试实证 [S1-SRC-07]',
+          body: 'NeurIPS 2024 SWT-Bench (arXiv:2406.12952) 证明仅校验修后测试全绿会放过大量未触达故障逻辑的恒真测试，必须强制检验 Fail-to-Pass 状态跃迁。'
+        },
+        srcUQIclr: {
+          tag: 'LLM 言语化置信度过度自信实证 [S1-SRC-01]',
+          body: 'ICLR 2024 Xiong et al. (arXiv:2306.13063) 系统评测证实：黑盒 LLM 口头报告的置信度普遍聚集在 80%~100% 区间，在答错的专业代码推理上仍给极高分。'
+        },
+        srcTcEce: {
+          tag: '多轮 Agent 轨迹校准坍塌实证 [S1-SRC-02]',
+          body: 'Lin et al. (arXiv:2609.07395) 提出轨迹条件校准误差 TC-ECE，证实多步工具调用后半程自报不确定度严重失准，盲目用于自纠错甚至会拉低 Pass@1。'
+        },
+        srcAch: {
+          tag: '神谕强度防刷分实证 [S1-SRC-08, S1-SRC-11]',
+          body: 'Meta ACH (arXiv:2501.12862) 证实单纯行覆盖率可被无有效断言的调用刷满；结合 SonarQube 增量覆盖门禁与 AST 负向/边界断言计数可低成本锁死神谕质量。'
+        },
+        srcCodeT: {
+          tag: '双采样交叉执行一致性 [S1-SRC-03, S1-SRC-04]',
+          body: 'Nature 2024 Semantic Entropy 与 ICLR 2023 CodeT (arXiv:2207.10397) 证实：跨独立采样生成的实现与测试做 M×N 交叉执行对撞，能有效揪出无先例深水区的隐性脑补。'
+        },
+        cp1: {
+          tag: 'CP-1 · 编码前定界与歧义路由门',
+          body: '在启动任何写代码算子前，由守护进程读取 precedentCount、assumptionCount、allAssumptionsExternalized 与 blastFiles 决定静默直派、入账推进或升级双跑探针。'
+        },
+        cp2: {
+          tag: 'CP-2 · 编码后验货与 4D 震荡熔断门',
+          body: '由宿主干净子进程实测 gates.*、counts.* 与 postTreeSha：先判是否触发 R5 震荡回滚，未震荡则按最短板 deficitAxis 精准分流打回编码算子(R4A)或测试算子(R4B)。'
+        },
+        cp3: {
+          tag: 'CP-3 · 终审分级胶囊合入与坏点隔离门',
+          body: '全部硬门禁与串行 Refinery 全绿后，按 (assumptionCount, rewinds, judgeP2Count) 纯函数派生终审阅读档位；超预算非核心叶子切片执行坏点隔离，守主干恒绿。'
+        },
+        routeR0: {
+          tag: 'R0 · 全周期物理红线硬熔断',
+          body: '唯一允许中断无人流程的安全阀：命中 TIER-C 逻辑互斥/缺凭据/1% 外部不可逆副作用或保护文件指纹异动，立即回退恒绿基线停机。'
+        },
+        routeR1: {
+          tag: 'R1 · SILENT_LOCK_AND_CODE',
+          body: '0 假设且 1~2 跳下游影响文件 <= 8：冻结 SliceScopeContract，直接拉起短命干净窗口编码算子。'
+        },
+        routeR2: {
+          tag: 'R2 · RECORD_ASSUMPTION_AND_ADVANCE',
+          body: '存在 TIER-B 可逆软默认，但宿主已核验全部绑定导出常量 configRef 且未落入零先例高扇出深水区 → 锁入 assumptions.json 零唤醒推进。'
+        },
+        routeR3: {
+          tag: 'R3 · ESCALATE_DUAL_SANDBOX_PROBE',
+          body: 'precedentCount === 0 && blastFiles > 8：仓库无先例可依且牵动超过 8 个下游文件，按拍板策略升级 Best-of-2 双沙箱对撞探针或起飞前一次性快审门。'
+        },
+        routeR4A: {
+          tag: 'R4A · BACKPRESSURE_SLICE_CODER',
+          body: '业务代码未编过、P2P 回归破损、末次改后未实跑或独立裁判抓出带真实行号的 P1 缺陷 → 宿主自动还原越界文件，带报错堆栈打回编码算子微修(<=2次)。'
+        },
+        routeR4B: {
+          tag: 'R4B · BACKPRESSURE_TEST_AUTHOR（职责精准分流）',
+          body: '业务代码已跑绿，但新增测试在旧基线不败(恒真假测试)、增量 Diff 覆盖不足 80% 或零负向边界断言 → 精准打回测试算子补强断言，绝不乱改已写对的业务代码！'
+        },
+        routeR5: {
+          tag: 'R5 · HARD_REWIND_AND_TOMBSTONE',
+          body: '相同报错指纹连撞 >=3 次、postTreeSha 命中历史树哈希环路（修A挂B→修B挂A）或超切片微预算 → SIGTERM 强杀、脏现场移入 _del/、双态重置回恒绿基线并注精简墓碑换新窗。'
+        },
+        routeR6: {
+          tag: 'R6 · GRADED_CAPSULE_OR_QUARANTINE',
+          body: '0 假设 0 回滚标 FAST_GREEN 折叠次要细节；含默认假设、曾回滚或有 P2 提示标 FOCUSED_AMBER 首屏展开焦点；超预算叶子切片洁净隔离归档。'
+        },
+        seededGit: {
+          tag: 'Apple M5 Pro 本机微基准实测 [INT-S1-03]',
+          body: '裸 git write-tree 100% 漏掉未跟踪新文件；采用 copyFileSync 继承热 lstat 缓存 + 临时 GIT_INDEX_FILE git add -A && git write-tree，5,000 文件附属 Worktree 无损捕获仅 30.7ms 且原暂存区零污染。'
+        },
+        sixLaws: {
+          tag: 'Ddo-Code-Flow 六大字段克制铁律 [INT-S1-01, INT-S1-02]',
+          body: 'LAW-1 控制流与日志物理分家；LAW-2 WRITER_ALLOWLIST 宿主独占写；LAW-3 零派生浮点冗余落盘；LAW-4 硬拦空占位水词；LAW-5 生成与校验 Schema 单源同构；LAW-6 诚实三态与物理证据槽。'
+        }
+      };
+
+      const tooltip = document.getElementById('floating-tooltip');
+      const tipTag = document.getElementById('tip-tag');
+      const tipBody = document.getElementById('tip-body');
+      let hideTimer = null;
+      let activeTarget = null;
+
+      function cancelHide() {
+        if (hideTimer !== null) {
+          clearTimeout(hideTimer);
+          hideTimer = null;
+        }
+      }
+
+      function scheduleHide() {
+        cancelHide();
+        hideTimer = setTimeout(function () {
+          tooltip.classList.remove('is-visible');
+          activeTarget = null;
+        }, 200);
+      }
+
+      function positionTooltip(targetEl) {
+        const rect = targetEl.getBoundingClientRect();
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const pad = 12;
+        const gap = 10;
+
+        const tipRect = tooltip.getBoundingClientRect();
+        const tw = tipRect.width || 350;
+        const th = tipRect.height || 96;
+
+        let left = rect.left + rect.width / 2 - tw / 2;
+        if (left + tw > vw - pad) {
+          left = vw - tw - pad;
+        }
+        if (left < pad) {
+          left = pad;
+        }
+
+        let top = rect.bottom + gap;
+        if (top + th > vh - pad) {
+          const above = rect.top - th - gap;
+          top = above >= pad ? above : Math.max(pad, vh - th - pad);
+        }
+
+        tooltip.style.left = Math.round(left) + 'px';
+        tooltip.style.top = Math.round(top) + 'px';
+      }
+
+      function showTooltip(targetEl) {
+        const key = targetEl.getAttribute('data-tip');
+        const data = key && TIPS[key];
+        if (!data) return;
+
+        cancelHide();
+        activeTarget = targetEl;
+        tipTag.textContent = data.tag;
+        tipBody.textContent = data.body;
+
+        positionTooltip(targetEl);
+        tooltip.classList.add('is-visible');
+        positionTooltip(targetEl);
+      }
+
+      document.querySelectorAll('[data-tip]').forEach(function (el) {
+        el.addEventListener('mouseenter', function () {
+          showTooltip(el);
+        });
+        el.addEventListener('mouseleave', function () {
+          scheduleHide();
+        });
+        el.addEventListener('focus', function () {
+          showTooltip(el);
+        });
+        el.addEventListener('blur', function () {
+          scheduleHide();
+        });
+      });
+
+      tooltip.addEventListener('mouseenter', cancelHide);
+      tooltip.addEventListener('mouseleave', scheduleHide);
+
+      window.addEventListener('scroll', function () {
+        if (activeTarget && tooltip.classList.contains('is-visible')) {
+          positionTooltip(activeTarget);
+        }
+      }, { passive: true });
+
+      window.addEventListener('resize', function () {
+        if (activeTarget && tooltip.classList.contains('is-visible')) {
+          positionTooltip(activeTarget);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

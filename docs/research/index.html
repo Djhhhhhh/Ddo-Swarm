@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ddo-Swarm · 调研与架构设计文档索引</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0">
+  <div class="max-w-4xl mx-auto px-4 sm:px-8 py-8 sm:py-12 space-y-8 min-w-0">
+    <header class="space-y-3 border-b border-[var(--card-border)] pb-5">
+      <div class="text-xs font-mono text-[var(--primary)] tracking-wider">DDO-SWARM · RESEARCH &amp; ARCHITECTURE ARCHIVE</div>
+      <h1 class="text-2xl sm:text-3xl font-semibold tracking-tight">Ddo-Swarm 调研与架构设计文档总览</h1>
+      <p class="text-sm text-[var(--muted-foreground)] leading-relaxed">
+        按演进顺序归档了从前期行业对标、核心机制深挖，到控制台 UI 原型、集群自动组队沟通、全链路五层大架构以及三道需求对齐防线的全部 7 份独立交互式图解。
+      </p>
+    </header>
+
+    <main class="divide-y divide-[var(--card-border)] border-b border-[var(--card-border)] text-sm">
+      <a href="./01-wave1-positioning.html" class="block py-4 group">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <span class="font-semibold text-[var(--link)] group-hover:underline">01 · 全局定位、原仓边界审计与行业对标</span>
+          <span class="text-xs font-mono text-[var(--muted-foreground)]">01-wave1-positioning.html</span>
+        </div>
+        <p class="text-xs text-[var(--muted-foreground)] mt-1">双仓物理分治边界、原仓 Ddo-Code-Flow 源码只读核验、业界四大范式定位与 20 项初始设想事实核查。</p>
+      </a>
+
+      <a href="./02-study1-confidence-autonomy.html" class="block py-4 group">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <span class="font-semibold text-[var(--link)] group-hover:underline">02 · 自我划界、置信度硬量化与自主决策机调研</span>
+          <span class="text-xs font-mono text-[var(--muted-foreground)]">02-study1-confidence-autonomy.html</span>
+        </div>
+        <p class="text-xs text-[var(--muted-foreground)] mt-1">抛弃 AI 口头打分，用客观实测指标量化置信度，并定义零废字段的数据结构边界。</p>
+      </a>
+
+      <a href="./03-study2-dag-matrix-tuning.html" class="block py-4 group">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <span class="font-semibold text-[var(--link)] group-hover:underline">03 · 根因染色流、二维健康点阵与 0.03 秒无损快照调优底座</span>
+          <span class="text-xs font-mono text-[var(--muted-foreground)]">03-study2-dag-matrix-tuning.html</span>
+        </div>
+        <p class="text-xs text-[var(--muted-foreground)] mt-1">确定性根因归因、本机 Apple M5 Pro 5,000 文件 30.7ms 无损代码快照实测与单点回放调优机制。</p>
+      </a>
+
+      <a href="./04-ui-storyline.html" class="block py-4 group">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <span class="font-semibold text-[var(--link)] group-hover:underline">04 · 单主线控制台 UI 原型（三层望远镜）</span>
+          <span class="text-xs font-mono text-[var(--muted-foreground)]">04-ui-storyline.html</span>
+        </div>
+        <p class="text-xs text-[var(--muted-foreground)] mt-1">以 #20 订单导出主线贯通「永久原始日志底账 → 宏观二维问题分布双点阵 → 单次染色流与一键改默认项 → 5 行报错抽屉」。</p>
+      </a>
+
+      <a href="./05-cluster-bootstrap-comm.html" class="block py-4 group">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <span class="font-semibold text-[var(--link)] group-hover:underline">05 · 一句话自动拉起集群 &amp; 4 种零废话工单协同图解</span>
+          <span class="text-xs font-mono text-[var(--muted-foreground)]">05-cluster-bootstrap-comm.html</span>
+        </div>
+        <p class="text-xs text-[var(--muted-foreground)] mt-1">4 步看菜下碟自动组队、防打架独立隔间四件套、禁拉微信群聊、总控管家星型工单流与红色接口变更铃。</p>
+      </a>
+
+      <a href="./06-full-architecture.html" class="block py-4 group">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <span class="font-semibold text-[var(--link)] group-hover:underline">06 · 全链路五横层 + 双纵贯护栏整体大架构图 &amp; 4 组 A/B 对比图</span>
+          <span class="text-xs font-mono text-[var(--muted-foreground)]">06-full-architecture.html</span>
+        </div>
+        <p class="text-xs text-[var(--muted-foreground)] mt-1">完整打通 L5 → L1 全链路 24 个核心模块与左右双护栏，并用 4 组并排 A/B 拓扑对比图供审定架构方向。</p>
+      </a>
+
+      <a href="./07-requirement-alignment.html" class="block py-4 group">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <span class="font-semibold text-[var(--link)] group-hover:underline">07 · 全链路需求对齐与多隔间防跑偏三道防线、双联 UI &amp; 3 组 A/B 对比图</span>
+          <span class="text-xs font-mono text-[var(--muted-foreground)]">07-requirement-alignment.html</span>
+        </div>
+        <p class="text-xs text-[var(--muted-foreground)] mt-1">起飞前 1 屏 20 秒对表卡、施工中只读总契约原件直挂全隔间与需求分叉挂起铃、交卷前 30 秒超市小票对账单与盲审回译。</p>
+      </a>
+    </main>
+  </div>
+</body>
+</html>

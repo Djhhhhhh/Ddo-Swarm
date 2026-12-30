@@ -1,0 +1,1730 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ddo-Swarm · Wave 1 全局战略定位、第一性原理核真与北极星决策图解</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    html {
+      scroll-behavior: smooth;
+    }
+    @keyframes flowDash {
+      from { stroke-dashoffset: 24; }
+      to { stroke-dashoffset: 0; }
+    }
+    .flow-line {
+      stroke-dasharray: 6 6;
+      animation: flowDash 1.4s linear infinite;
+    }
+    .flow-line-slow {
+      stroke-dasharray: 5 7;
+      animation: flowDash 2.2s linear infinite;
+    }
+    .node-glow {
+      opacity: 0;
+      transition: opacity 160ms ease;
+      pointer-events: none;
+    }
+    .svg-node-group:hover .node-glow,
+    .svg-node-group:focus-within .node-glow {
+      opacity: 0.24;
+    }
+    .svg-node-ring {
+      transition: stroke-width 160ms ease;
+      pointer-events: none;
+    }
+    .svg-node-group:hover .svg-node-ring {
+      stroke-width: 2.6;
+    }
+    .tip-anchor {
+      border-bottom: 1px dashed var(--muted-foreground);
+      cursor: help;
+      transition: color 140ms ease, border-color 140ms ease;
+    }
+    .tip-anchor:hover {
+      color: var(--primary);
+      border-bottom-color: var(--primary);
+    }
+    #floating-tooltip {
+      position: fixed;
+      z-index: 60;
+      max-width: min(390px, calc(100vw - 24px));
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 150ms ease, visibility 150ms ease;
+    }
+    #floating-tooltip.is-visible {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0 selection:bg-[var(--primary)] selection:text-[var(--primary-foreground)]">
+
+  <div class="max-w-6xl mx-auto px-4 sm:px-8 py-6 sm:py-10 space-y-12 min-w-0">
+
+    <!-- 顶部总纲导语与单页锚点导览（非 Tab，全页自上而下一滚通览） -->
+    <header class="space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted-foreground)] font-mono tracking-wide">
+        <span>DDO-SWARM · WAVE 1 GLOBAL RESEARCH &amp; STRATEGIC POSITIONING</span>
+        <span>基于本机原仓 v2.3.0 (6b67c57) 行级审计 + 21 份一手文献三角核真</span>
+      </div>
+
+      <h1 class="text-2xl sm:text-3xl font-semibold tracking-tight leading-snug text-[var(--foreground)]">
+        从「人一步一拍板」到「首尾掌舵、事中零唤醒」：<br class="hidden sm:inline" />
+        <span class="text-[var(--primary)]">Ddo-Swarm</span> 全局定位、去伪存真与北极星决策图解
+      </h1>
+
+      <p class="border-l-2 border-[var(--primary)] pl-4 text-sm text-[var(--muted-foreground)] leading-relaxed max-w-4xl">
+        你熟悉的 <span class="text-[var(--foreground)] font-medium">Ddo-Code-Flow</span> 把「单会话人机协作」做到了极致——机器管结构事实，人类在每个阶段门审语义拍板。但当我们把目标推向<span class="text-[var(--foreground)] font-medium">连续数小时无人看管、事中零弹窗挂起、直接交付可合入代码</span>时，原仓的被动 CLI 状态机在控制流、验货闭环、二义性处置与并发隔离四处同时发生结构断裂。本图解不讨论底层 CLI 宿主接入细节，旨在全局视野下把<span class="text-[var(--foreground)] font-medium">「为什么要做、裸跑死在哪、早期草稿哪些该留或该砍、我们该站在哪个战略生态位」</span>一次性讲透。
+      </p>
+
+      <nav aria-label="单页章节锚点导览" class="border-y border-[var(--card-border)] py-2.5 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-xs">
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+          <a href="#sec-1" class="text-[var(--link)] hover:underline font-medium">01 基因与四大鸿沟</a>
+          <span class="text-[var(--border)]">·</span>
+          <a href="#sec-2" class="text-[var(--link)] hover:underline font-medium">02 裸跑必败三条曲线</a>
+          <span class="text-[var(--border)]">·</span>
+          <a href="#sec-3" class="text-[var(--link)] hover:underline font-medium">03 草稿20项去伪存真</a>
+          <span class="text-[var(--border)]">·</span>
+          <a href="#sec-4" class="text-[var(--link)] hover:underline font-medium">04 四范式与三大候选定位</a>
+          <span class="text-[var(--border)]">·</span>
+          <a href="#sec-5" class="text-[var(--link)] hover:underline font-medium">05 北极星与4项待拍板决策</a>
+          <span class="text-[var(--border)]">·</span>
+          <a href="#sec-6" class="text-[var(--link)] hover:underline font-medium">06 可审计来源清单(26)</a>
+        </div>
+        <div class="text-[var(--muted-foreground)] flex items-center gap-1.5">
+          <span class="inline-block w-2 h-2 rounded-full bg-[var(--primary)]"></span>
+          <span>悬停圆形节点或虚线词条可就近查看源码行号与核真证据（免点击）</span>
+        </div>
+      </nav>
+    </header>
+
+    <!-- ===================================================================== -->
+    <!-- 板块 01：从已知 Ddo-Code-Flow 到无人值守鸿沟全景流向图 -->
+    <!-- ===================================================================== -->
+    <section id="sec-1" class="space-y-6">
+      <div class="space-y-1.5">
+        <div class="text-xs font-mono text-[var(--primary)] tracking-wider">SECTION 01 · COGNITIVE ANCHOR &amp; FOUR STRUCTURAL CHASMS</div>
+        <h2 class="text-lg sm:text-xl font-semibold text-[var(--foreground)]">认知起点与演进全景：继承原仓四大黄金基因，跨越无人值守四道断裂鸿沟</h2>
+        <p class="text-xs sm:text-sm text-[var(--muted-foreground)] leading-relaxed">
+          从你已知的 <code class="font-mono text-[var(--code-foreground)]">Ddo-Code-Flow</code> 出发：左侧四枚圆形节点是经实战验证、值得跨代传承的设计基因；中间红色断裂带是抽离人类实时把关（去掉 <code class="font-mono text-[var(--code-foreground)]">02:human</code>）后原地崩溃的四道鸿沟；右侧则是 <code class="font-mono text-[var(--code-foreground)]">Ddo-Swarm</code> 必须完成的主动控制流跃迁。
+        </p>
+      </div>
+
+      <!-- 主视觉演进/鸿沟全景 SVG：无框线圆形图标节点 + 动态流动虚线与粒子连线 + 极简短标签 + 静止透明命中热区 -->
+      <div class="w-full overflow-x-auto py-2">
+        <svg viewBox="0 0 980 400" class="min-w-[930px] w-full h-auto select-none" role="img" aria-label="从 Ddo-Code-Flow 到 Ddo-Swarm 的演进与四大鸿沟全景图">
+          <!-- 顶部三区极简分区标题与底线 -->
+          <text x="120" y="24" text-anchor="middle" fill="var(--chart-2)" font-size="13" font-weight="600">已知起点 · Ddo-Code-Flow (Human-First)</text>
+          <text x="120" y="42" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">被动状态机 CLI · 继承 4 项黄金基因</text>
+          <line x1="25" y1="52" x2="215" y2="52" stroke="var(--card-border)" stroke-width="1" />
+
+          <text x="455" y="24" text-anchor="middle" fill="var(--error)" font-size="13" font-weight="600">抽离人工确认门后的「四道断裂鸿沟」与「跨越支点」</text>
+          <text x="455" y="42" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">被动停机机制失灵 → 非 LLM 确定性控制面与沙箱外神谕重构</text>
+          <line x1="250" y1="52" x2="660" y2="52" stroke="var(--card-border)" stroke-width="1" />
+
+          <text x="832" y="24" text-anchor="middle" fill="var(--primary)" font-size="13" font-weight="600">目标生态位 · Ddo-Swarm (Agent-First)</text>
+          <text x="832" y="42" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">首尾人类掌舵 · 事中零唤醒 · 停机必恒绿</text>
+          <line x1="698" y1="52" x2="964" y2="52" stroke="var(--card-border)" stroke-width="1" />
+
+          <!-- 中央垂直断裂纹（象征抽离 02:human 后的结构断层） -->
+          <line x1="340" y1="64" x2="340" y2="376" stroke="var(--error)" stroke-width="1.5" stroke-dasharray="3 5" opacity="0.45" />
+
+          <!-- 动态流动连线：左区黄金基因 -> 四道断裂点 -> 四大跨越支点 -> 右区闭环 -->
+          <!-- Row 1: y=96 -->
+          <path id="p-left-1" d="M 144 96 C 210 96, 250 96, 316 96" fill="none" stroke="var(--chart-2)" stroke-width="1.5" class="flow-line-slow" opacity="0.65" />
+          <path id="p-bridge-1" d="M 364 96 C 425 96, 475 96, 546 96" fill="none" stroke="var(--primary)" stroke-width="1.8" class="flow-line" />
+          <path id="p-right-1" d="M 594 96 C 655 96, 690 108, 723 114" fill="none" stroke="var(--primary)" stroke-width="1.5" class="flow-line-slow" opacity="0.75" />
+
+          <!-- Row 2: y=176 -->
+          <path id="p-left-2" d="M 144 176 C 210 176, 250 176, 316 176" fill="none" stroke="var(--chart-2)" stroke-width="1.5" class="flow-line-slow" opacity="0.65" />
+          <path id="p-bridge-2" d="M 364 176 C 425 176, 475 176, 546 176" fill="none" stroke="var(--success)" stroke-width="1.8" class="flow-line" />
+          <path id="p-right-2" d="M 594 176 C 662 176, 712 202, 758 214" fill="none" stroke="var(--success)" stroke-width="1.5" class="flow-line-slow" opacity="0.75" />
+
+          <!-- Row 3: y=256 -->
+          <path id="p-left-3" d="M 144 256 C 210 256, 250 256, 316 256" fill="none" stroke="var(--chart-2)" stroke-width="1.5" class="flow-line-slow" opacity="0.65" />
+          <path id="p-bridge-3" d="M 364 256 C 425 256, 475 256, 546 256" fill="none" stroke="var(--chart-1)" stroke-width="1.8" class="flow-line" />
+          <path id="p-right-3" d="M 594 256 C 662 256, 712 234, 758 224" fill="none" stroke="var(--chart-1)" stroke-width="1.5" class="flow-line-slow" opacity="0.75" />
+
+          <!-- Row 4: y=336 -->
+          <path id="p-left-4" d="M 144 336 C 210 336, 250 336, 316 336" fill="none" stroke="var(--chart-2)" stroke-width="1.5" class="flow-line-slow" opacity="0.65" />
+          <path id="p-bridge-4" d="M 364 336 C 425 336, 475 336, 546 336" fill="none" stroke="var(--success)" stroke-width="1.8" class="flow-line" />
+          <path id="p-right-4" d="M 594 336 C 655 336, 690 326, 723 322" fill="none" stroke="var(--success)" stroke-width="1.5" class="flow-line-slow" opacity="0.75" />
+
+          <!-- 右区首尾闭环流动线：左端投递 -> 中段自治内核 -> 右端携证终审 -->
+          <path id="p-swarm-a" d="M 754 138 C 765 162, 772 178, 777 196" fill="none" stroke="var(--primary)" stroke-width="1.8" class="flow-line" />
+          <path id="p-swarm-b" d="M 777 242 C 770 264, 762 282, 754 298" fill="none" stroke="var(--success)" stroke-width="1.8" class="flow-line" />
+
+          <!-- SVG 流动粒子（纯矢量无闪烁） -->
+          <circle r="3" fill="var(--primary)">
+            <animateMotion dur="2.6s" repeatCount="indefinite"><mpath href="#p-bridge-1" /></animateMotion>
+          </circle>
+          <circle r="3" fill="var(--success)">
+            <animateMotion dur="2.9s" repeatCount="indefinite"><mpath href="#p-bridge-2" /></animateMotion>
+          </circle>
+          <circle r="3" fill="var(--chart-1)">
+            <animateMotion dur="3.1s" repeatCount="indefinite"><mpath href="#p-bridge-3" /></animateMotion>
+          </circle>
+          <circle r="3" fill="var(--success)">
+            <animateMotion dur="2.7s" repeatCount="indefinite"><mpath href="#p-bridge-4" /></animateMotion>
+          </circle>
+          <circle r="3" fill="var(--primary)">
+            <animateMotion dur="2.4s" repeatCount="indefinite"><mpath href="#p-swarm-a" /></animateMotion>
+          </circle>
+          <circle r="3" fill="var(--success)">
+            <animateMotion dur="2.4s" repeatCount="indefinite"><mpath href="#p-swarm-b" /></animateMotion>
+          </circle>
+
+          <!-- ==================== 左列：4 枚原仓黄金基因圆形图标节点 ==================== -->
+          <!-- GENE-1 (cx=120, cy=96) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="120" cy="96" r="28" fill="none" stroke="var(--chart-2)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="120" cy="96" r="21" fill="var(--background)" stroke="var(--chart-2)" stroke-width="1.8" />
+            <path d="M120 84 L129 88 V96 C129 102 125 106 120 108 C115 106 111 102 111 96 V88 Z" fill="none" stroke="var(--chart-2)" stroke-width="1.6" pointer-events="none" />
+            <text x="120" y="132" text-anchor="middle" fill="var(--foreground)" font-size="12.5" font-weight="500" pointer-events="none">零依赖自守卫微内核</text>
+            <circle cx="120" cy="96" r="30" fill="transparent" style="cursor: pointer;" data-tip="gene1" />
+          </g>
+
+          <!-- GENE-2 (cx=120, cy=176) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="120" cy="176" r="28" fill="none" stroke="var(--chart-2)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="120" cy="176" r="21" fill="var(--background)" stroke="var(--chart-2)" stroke-width="1.8" />
+            <path d="M111 172 L120 167 L129 172 L120 177 Z M111 178 L120 183 L129 178 M111 183 L120 188 L129 183" fill="none" stroke="var(--chart-2)" stroke-width="1.6" pointer-events="none" />
+            <text x="120" y="212" text-anchor="middle" fill="var(--foreground)" font-size="12.5" font-weight="500" pointer-events="none">渐进切片与同源 Schema</text>
+            <circle cx="120" cy="176" r="30" fill="transparent" style="cursor: pointer;" data-tip="gene2" />
+          </g>
+
+          <!-- GENE-3 (cx=120, cy=256) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="120" cy="256" r="28" fill="none" stroke="var(--chart-2)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="120" cy="256" r="21" fill="var(--background)" stroke="var(--chart-2)" stroke-width="1.8" />
+            <path d="M113 256 A7 7 0 1 1 120 263 M113 251 V256 H118" fill="none" stroke="var(--chart-2)" stroke-width="1.6" stroke-linecap="round" pointer-events="none" />
+            <text x="120" y="292" text-anchor="middle" fill="var(--foreground)" font-size="12.5" font-weight="500" pointer-events="none">_del/ 回滚与确定性 ZIP</text>
+            <circle cx="120" cy="256" r="30" fill="transparent" style="cursor: pointer;" data-tip="gene3" />
+          </g>
+
+          <!-- GENE-4 (cx=120, cy=336) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="120" cy="336" r="28" fill="none" stroke="var(--chart-2)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="120" cy="336" r="21" fill="var(--background)" stroke="var(--chart-2)" stroke-width="1.8" />
+            <circle cx="120" cy="336" r="8" fill="none" stroke="var(--chart-2)" stroke-width="1.6" pointer-events="none" />
+            <circle cx="120" cy="336" r="2.5" fill="var(--chart-2)" pointer-events="none" />
+            <text x="120" y="372" text-anchor="middle" fill="var(--foreground)" font-size="12.5" font-weight="500" pointer-events="none">eval 反失控探针与图解</text>
+            <circle cx="120" cy="336" r="30" fill="transparent" style="cursor: pointer;" data-tip="gene4" />
+          </g>
+
+          <!-- ==================== 中左列：4 枚断裂鸿沟圆形图标节点 ==================== -->
+          <!-- CHASM-1 (cx=340, cy=96) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="340" cy="96" r="28" fill="none" stroke="var(--error)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="340" cy="96" r="21" fill="var(--background)" stroke="var(--error)" stroke-width="1.8" />
+            <path d="M334 88 L343 95 L337 97 L346 104" fill="none" stroke="var(--error)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none" />
+            <text x="340" y="132" text-anchor="middle" fill="var(--error)" font-size="12.5" font-weight="500" pointer-events="none">鸿沟1 · 单长会话腐烂</text>
+            <circle cx="340" cy="96" r="30" fill="transparent" style="cursor: pointer;" data-tip="chasm1" />
+          </g>
+
+          <!-- CHASM-2 (cx=340, cy=176) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="340" cy="176" r="28" fill="none" stroke="var(--error)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="340" cy="176" r="21" fill="var(--background)" stroke="var(--error)" stroke-width="1.8" />
+            <path d="M333 169 L347 183 M347 169 L333 183" fill="none" stroke="var(--error)" stroke-width="1.8" stroke-linecap="round" pointer-events="none" />
+            <text x="340" y="212" text-anchor="middle" fill="var(--error)" font-size="12.5" font-weight="500" pointer-events="none">鸿沟2 · 无人验货真空</text>
+            <circle cx="340" cy="176" r="30" fill="transparent" style="cursor: pointer;" data-tip="chasm2" />
+          </g>
+
+          <!-- CHASM-3 (cx=340, cy=256) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="340" cy="256" r="28" fill="none" stroke="var(--error)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="340" cy="256" r="21" fill="var(--background)" stroke="var(--error)" stroke-width="1.8" />
+            <text x="340" y="261" text-anchor="middle" fill="var(--error)" font-size="15" font-weight="700" pointer-events="none">?</text>
+            <text x="340" y="292" text-anchor="middle" fill="var(--error)" font-size="12.5" font-weight="500" pointer-events="none">鸿沟3 · 模糊停机/脑补</text>
+            <circle cx="340" cy="256" r="30" fill="transparent" style="cursor: pointer;" data-tip="chasm3" />
+          </g>
+
+          <!-- CHASM-4 (cx=340, cy=336) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="340" cy="336" r="28" fill="none" stroke="var(--error)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="340" cy="336" r="21" fill="var(--background)" stroke="var(--error)" stroke-width="1.8" />
+            <path d="M332 332 H348 M332 340 H348 M337 328 V344 M343 328 V344" fill="none" stroke="var(--error)" stroke-width="1.5" pointer-events="none" />
+            <text x="340" y="372" text-anchor="middle" fill="var(--error)" font-size="12.5" font-weight="500" pointer-events="none">鸿沟4 · 串行锁死/冲突</text>
+            <circle cx="340" cy="336" r="30" fill="transparent" style="cursor: pointer;" data-tip="chasm4" />
+          </g>
+
+          <!-- ==================== 中右列：4 枚自治跨越支点圆形图标节点 ==================== -->
+          <!-- LEAP-1 (cx=570, cy=96) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="570" cy="96" r="28" fill="none" stroke="var(--primary)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="570" cy="96" r="21" fill="var(--background)" stroke="var(--primary)" stroke-width="1.8" />
+            <rect x="562" y="88" width="16" height="16" rx="3" fill="none" stroke="var(--primary)" stroke-width="1.6" pointer-events="none" />
+            <circle cx="570" cy="96" r="3" fill="var(--primary)" pointer-events="none" />
+            <text x="570" y="132" text-anchor="middle" fill="var(--foreground)" font-size="12.5" font-weight="500" pointer-events="none">常驻控制面 + 切片干净窗</text>
+            <circle cx="570" cy="96" r="30" fill="transparent" style="cursor: pointer;" data-tip="leap1" />
+          </g>
+
+          <!-- LEAP-2 (cx=570, cy=176) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="570" cy="176" r="28" fill="none" stroke="var(--success)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="570" cy="176" r="21" fill="var(--background)" stroke="var(--success)" stroke-width="1.8" />
+            <path d="M562 176 L568 182 L579 170" fill="none" stroke="var(--success)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none" />
+            <text x="570" y="212" text-anchor="middle" fill="var(--foreground)" font-size="12.5" font-weight="500" pointer-events="none">沙箱外三级独立验证神谕</text>
+            <circle cx="570" cy="176" r="30" fill="transparent" style="cursor: pointer;" data-tip="leap2" />
+          </g>
+
+          <!-- LEAP-3 (cx=570, cy=256) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="570" cy="256" r="28" fill="none" stroke="var(--chart-1)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="570" cy="256" r="21" fill="var(--background)" stroke="var(--chart-1)" stroke-width="1.8" />
+            <path d="M563 250 H577 M563 256 H577 M563 262 H572" fill="none" stroke="var(--chart-1)" stroke-width="1.7" stroke-linecap="round" pointer-events="none" />
+            <text x="570" y="292" text-anchor="middle" fill="var(--foreground)" font-size="12.5" font-weight="500" pointer-events="none">先例侦察 + 显式假设账本</text>
+            <circle cx="570" cy="256" r="30" fill="transparent" style="cursor: pointer;" data-tip="leap3" />
+          </g>
+
+          <!-- LEAP-4 (cx=570, cy=336) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="570" cy="336" r="28" fill="none" stroke="var(--success)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="570" cy="336" r="21" fill="var(--background)" stroke="var(--success)" stroke-width="1.8" />
+            <path d="M562 330 L570 336 L562 342 M570 336 H579" fill="none" stroke="var(--success)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none" />
+            <text x="570" y="372" text-anchor="middle" fill="var(--foreground)" font-size="12.5" font-weight="500" pointer-events="none">耦合自适应 + 串行 Refinery</text>
+            <circle cx="570" cy="336" r="30" fill="transparent" style="cursor: pointer;" data-tip="leap4" />
+          </g>
+
+          <!-- ==================== 右列：Ddo-Swarm 首尾人类掌舵 3 枚主节点 ==================== -->
+          <!-- SWARM-LEFT: 左端投递 (cx=746, cy=116) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="746" cy="116" r="30" fill="none" stroke="var(--primary)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="746" cy="116" r="23" fill="var(--background)" stroke="var(--primary)" stroke-width="2" />
+            <path d="M738 116 H754 M748 110 L754 116 L748 122" fill="none" stroke="var(--primary)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none" />
+            <text x="778" y="112" fill="var(--foreground)" font-size="13" font-weight="600" pointer-events="none">左端 · 意图/契约投递</text>
+            <text x="778" y="129" fill="var(--muted-foreground)" font-size="12" pointer-events="none">一句话或 Code-Flow 冻结契约</text>
+            <circle cx="746" cy="116" r="32" fill="transparent" style="cursor: pointer;" data-tip="swarmIn" />
+          </g>
+
+          <!-- SWARM-MID: 中段零唤醒自治循环 (cx=782, cy=218) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="782" cy="218" r="31" fill="none" stroke="var(--chart-1)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="782" cy="218" r="24" fill="var(--background)" stroke="var(--chart-1)" stroke-width="2" />
+            <circle cx="782" cy="218" r="9" fill="none" stroke="var(--chart-1)" stroke-width="1.7" stroke-dasharray="4 3" pointer-events="none" />
+            <circle cx="782" cy="218" r="3" fill="var(--chart-1)" pointer-events="none" />
+            <text x="815" y="214" fill="var(--foreground)" font-size="13" font-weight="600" pointer-events="none">中段 · 零唤醒自治闭环</text>
+            <text x="815" y="231" fill="var(--muted-foreground)" font-size="12" pointer-events="none">4D 震荡熔断 + 双态恒绿回滚</text>
+            <circle cx="782" cy="218" r="33" fill="transparent" style="cursor: pointer;" data-tip="swarmCore" />
+          </g>
+
+          <!-- SWARM-RIGHT: 右端携证胶囊终审 (cx=746, cy=320) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="746" cy="320" r="30" fill="none" stroke="var(--success)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="746" cy="320" r="23" fill="var(--background)" stroke="var(--success)" stroke-width="2" />
+            <path d="M738 320 L744 326 L755 314" fill="none" stroke="var(--success)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none" />
+            <text x="778" y="316" fill="var(--foreground)" font-size="13" font-weight="600" pointer-events="none">右端 · 携证胶囊人类终审</text>
+            <text x="778" y="333" fill="var(--muted-foreground)" font-size="12" pointer-events="none">假设置顶覆写 + 实跑证据溯源</text>
+            <circle cx="746" cy="320" r="32" fill="transparent" style="cursor: pointer;" data-tip="swarmOut" />
+          </g>
+        </svg>
+      </div>
+
+      <!-- 为什么必须双仓物理分治（大白话开放留白阐述） -->
+      <div class="border-l-2 border-[var(--chart-2)] pl-4 space-y-1.5">
+        <div class="text-sm font-semibold text-[var(--foreground)]">
+          为什么必须「双仓物理分治」，而不是直接改 <code class="font-mono text-[var(--code-foreground)]">Ddo-Code-Flow</code> 或在外面黑盒套壳 <code class="font-mono text-[var(--code-foreground)]">cli.js</code>？
+        </div>
+        <p class="text-xs sm:text-sm text-[var(--muted-foreground)] leading-relaxed">
+          两者的<span class="text-[var(--foreground)] font-medium">控制流方向完全相反</span>：原仓已演进为覆盖代码、通用任务（tasking）、存量接管（adopt）、内容创作（media）与评测的 Human-First 被动状态机工作台；而无人值守系统聚焦具备强确定性验证神谕的软件工程交付，需要常驻守护循环主动拉起与销毁短命隔离算子。源码核验确认：<span class="tip-anchor" data-tip="cli5locks">外部黑盒包裹原仓 cli.js 存在 5 个源码级硬死锁点 [INT-02]</span>，且抽共享 npm 包直接违背原仓零依赖自守卫架构测试。双仓分治才能既 100% 守护原仓「单目录即拷即跑」的纯粹性，又让自治内核轻装上阵。
+        </p>
+      </div>
+
+      <!-- 四大结构鸿沟极简横线对照列 -->
+      <div class="border-t border-[var(--card-border)] divide-y divide-[var(--card-border)] text-xs sm:text-sm">
+        <div class="py-3 grid grid-cols-1 md:grid-cols-12 gap-2 md:gap-4 items-baseline">
+          <div class="md:col-span-3 font-semibold text-[var(--foreground)] flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-[var(--error)] shrink-0"></span>
+            <span class="tip-anchor" data-tip="chasm1">鸿沟一：控制流倒置与历史腐烂</span>
+          </div>
+          <div class="md:col-span-4 text-[var(--muted-foreground)]">
+            <span class="text-[var(--foreground)]">原仓现状：</span>单会话 Agent 主动调被动 CLI；只能切输入提示词，切不断宿主膨胀历史（实测曾凭残留记忆跳过 <code class="font-mono">exec</code>）。
+          </div>
+          <div class="md:col-span-5 text-[var(--muted-foreground)]">
+            <span class="text-[var(--primary)] font-medium">跨越机制：</span>控制权反转——非 LLM 常驻控制面按切片主动拉起与销毁短命隔离 Worker Runtime，天然落盘切片级干净窗口。
+          </div>
+        </div>
+
+        <div class="py-3 grid grid-cols-1 md:grid-cols-12 gap-2 md:gap-4 items-baseline">
+          <div class="md:col-span-3 font-semibold text-[var(--foreground)] flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-[var(--error)] shrink-0"></span>
+            <span class="tip-anchor" data-tip="chasm2">鸿沟二：抽离人审后的验货真空</span>
+          </div>
+          <div class="md:col-span-4 text-[var(--muted-foreground)]">
+            <span class="text-[var(--foreground)]">原仓现状：</span>14 个核心任务中 8 个靠 <code class="font-mono">02:human</code> 兜底，<code class="font-mono">coding:01</code> 零机器校验器直接返回 <code class="font-mono">null</code>。
+          </div>
+          <div class="md:col-span-5 text-[var(--muted-foreground)]">
+            <span class="text-[var(--success)] font-medium">跨越机制：</span>沙箱外三级独立验证神谕——受保护路径 SHA-256 指纹锁 + 宿主机干净进程亲跑编译单测 + 零历史独立审查算子。
+          </div>
+        </div>
+
+        <div class="py-3 grid grid-cols-1 md:grid-cols-12 gap-2 md:gap-4 items-baseline">
+          <div class="md:col-span-3 font-semibold text-[var(--foreground)] flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-[var(--error)] shrink-0"></span>
+            <span class="tip-anchor" data-tip="chasm3">鸿沟三：二义性停机 vs 静默脑补</span>
+          </div>
+          <div class="md:col-span-4 text-[var(--muted-foreground)]">
+            <span class="text-[var(--foreground)]">原仓现状：</span>注入 <code class="font-mono">L2_BLOCK</code> 遇模糊即抛 <code class="font-mono">BQ-N</code> 挂起问人；无人时若放任自由发挥则把私人猜测写死深层逻辑。
+          </div>
+          <div class="md:col-span-5 text-[var(--muted-foreground)]">
+            <span class="text-[var(--chart-1)] font-medium">跨越机制：</span>三层分级自治——只读先例侦察锚定仓库惯例 → 保守可逆外置常量并登记不可篡改假设账本 → 1% 不可逆红线硬熔断。
+          </div>
+        </div>
+
+        <div class="py-3 grid grid-cols-1 md:grid-cols-12 gap-2 md:gap-4 items-baseline">
+          <div class="md:col-span-3 font-semibold text-[var(--foreground)] flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-[var(--error)] shrink-0"></span>
+            <span class="tip-anchor" data-tip="chasm4">鸿沟四：单树串行 vs 静默合并破坏</span>
+          </div>
+          <div class="md:col-span-4 text-[var(--muted-foreground)]">
+            <span class="text-[var(--foreground)]">原仓现状：</span><code class="font-mono">stageId=taskName</code> 禁多实例且全同步栅栏串行；而外部盲拆并发极易在 <code class="font-mono">git merge 0</code> 下制造跨分支语义炸雷。
+          </div>
+          <div class="md:col-span-5 text-[var(--muted-foreground)]">
+            <span class="text-[var(--success)] font-medium">跨越机制：</span>耦合度敬畏（高耦合默认单流，接口编译锁死且写域正交才分隔离沙箱并发）+ 串行 rebase 全量回归集成（Refinery）。
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 板块 02：为什么裸跑必败：同步平铺 Small Multiples 三图直出 + 四真五伪诊断 -->
+    <!-- ===================================================================== -->
+    <section id="sec-2" class="pt-8 border-t border-[var(--card-border)] space-y-8">
+      <div class="space-y-1.5">
+        <div class="text-xs font-mono text-[var(--primary)] tracking-wider">SECTION 02 · EMPIRICAL SMALL MULTIPLES &amp; PROBLEM DIAGNOSIS</div>
+        <h2 class="text-lg sm:text-xl font-semibold text-[var(--foreground)]">为什么简单死循环或多 Agent 裸跑必败？三条一手实证曲线与真伪问题剥离</h2>
+        <p class="text-xs sm:text-sm text-[var(--muted-foreground)] leading-relaxed">
+          无需点击切换——以下三幅平铺小多重图（Small Multiples）浓缩了 2025–2026 业界大规模轨迹实验揭示的三大物理铁律：长窗口高相似历史噪声退化、自写自评作弊回音室、以及强耦合任务盲目并发的断崖反噬。
+        </p>
+      </div>
+
+      <!-- Small Multiples 三图同步平铺（每幅 viewBox="0 0 320 236"，min-w-[308px]，SVG 字号 >=12.5px，确保所有屏幕 >=12px） -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+
+        <!-- 图 2A: CURVE-1 长程注意力退化 -->
+        <div class="space-y-2.5 min-w-0">
+          <div class="border-l-2 border-[var(--primary)] pl-3">
+            <div class="text-sm font-semibold text-[var(--foreground)]">① 长程会话注意力退化（Context Rot）</div>
+            <div class="text-xs text-[var(--muted-foreground)]">累积试错噪声密度 → 有效遵循约束准确率 (%)</div>
+          </div>
+          <div class="w-full overflow-x-auto">
+            <svg viewBox="0 0 320 228" class="min-w-[308px] w-full h-auto" role="img" aria-label="长程会话注意力退化对比曲线">
+              <!-- 参考横格线 -->
+              <line x1="38" y1="28" x2="278" y2="28" stroke="var(--card-border)" stroke-width="1" />
+              <line x1="38" y1="74" x2="278" y2="74" stroke="var(--card-border)" stroke-width="1" stroke-dasharray="3 3" />
+              <line x1="38" y1="120" x2="278" y2="120" stroke="var(--card-border)" stroke-width="1" stroke-dasharray="3 3" />
+              <line x1="38" y1="166" x2="278" y2="166" stroke="var(--card-border)" stroke-width="1" />
+
+              <!-- Y 轴刻度 (100%, 75%, 50%, 25%) -->
+              <text x="33" y="32" text-anchor="end" fill="var(--muted-foreground)" font-size="12.5">100</text>
+              <text x="33" y="78" text-anchor="end" fill="var(--muted-foreground)" font-size="12.5">75</text>
+              <text x="33" y="124" text-anchor="end" fill="var(--muted-foreground)" font-size="12.5">50</text>
+              <text x="33" y="170" text-anchor="end" fill="var(--muted-foreground)" font-size="12.5">25</text>
+
+              <!-- X 轴刻度 (0..100 步数/噪声) -->
+              <text x="38" y="185" text-anchor="middle" fill="var(--muted-foreground)" font-size="12.5">0</text>
+              <text x="158" y="185" text-anchor="middle" fill="var(--muted-foreground)" font-size="12.5">50</text>
+              <text x="278" y="185" text-anchor="middle" fill="var(--muted-foreground)" font-size="12.5">100 步</text>
+
+              <!-- y 映射: val in [25..100] -> y = 166 - (val - 25) * (138 / 75) = 166 - (val-25)*1.84 -->
+              <!-- Series 3 (Success): (0,94)->39, (20,92)->42.7, (40,91)->44.6, (60,90)->46.4, (80,89)->48.2, (100,88)->50.1 -->
+              <polyline points="38,39 86,42.7 134,44.6 182,46.4 230,48.2 278,50.1" fill="none" stroke="var(--success)" stroke-width="2.3" />
+              <circle cx="38" cy="39" r="3" fill="var(--success)" />
+              <circle cx="278" cy="50.1" r="3.5" fill="var(--success)" />
+              <text x="283" y="54" fill="var(--success)" font-size="12.5" font-weight="600">88%</text>
+
+              <!-- Series 2 (Warning /compact): (0,94)->39, (20,89)->48.2, (40,80)->64.8, (60,72)->79.5, (80,63)->96.1, (100,55)->110.8 -->
+              <polyline points="38,39 86,48.2 134,64.8 182,79.5 230,96.1 278,110.8" fill="none" stroke="var(--warning)" stroke-width="2" stroke-dasharray="5 4" />
+              <circle cx="278" cy="110.8" r="3.5" fill="var(--warning)" />
+              <text x="283" y="115" fill="var(--warning)" font-size="12.5" font-weight="600">55%</text>
+
+              <!-- Series 1 (Error raw long window): (0,94)->39, (20,88)->50.1, (40,76)->72.2, (60,61)->99.8, (80,44)->131, (100,31)->155 -->
+              <polyline points="38,39 86,50.1 134,72.2 182,99.8 230,131 278,155" fill="none" stroke="var(--error)" stroke-width="2.3" />
+              <circle cx="278" cy="155" r="3.5" fill="var(--error)" />
+              <text x="283" y="159" fill="var(--error)" font-size="12.5" font-weight="600">31%</text>
+
+              <!-- 图内紧凑直接图例 -->
+              <line x1="38" y1="204" x2="52" y2="204" stroke="var(--success)" stroke-width="2.3" />
+              <text x="56" y="208" fill="var(--foreground)" font-size="12.5">切片干净窗+墓碑</text>
+              <line x1="162" y1="204" x2="176" y2="204" stroke="var(--warning)" stroke-width="2" stroke-dasharray="4 3" />
+              <text x="180" y="208" fill="var(--muted-foreground)" font-size="12.5">有损压缩</text>
+              <line x1="242" y1="204" x2="256" y2="204" stroke="var(--error)" stroke-width="2.3" />
+              <text x="260" y="208" fill="var(--error)" font-size="12.5">单长窗</text>
+            </svg>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+            Chroma 18 模型 ~19.5 万次调用证实高语义相似旧补丁远在触顶前即毒化注意力；Anthropic (2026-03) 证实有损压缩抹去试错因果，仍需结构化交接与独立裁判 <span class="tip-anchor font-mono" data-tip="srcCurve1">[SRC-01/03]</span>。
+          </p>
+        </div>
+
+        <!-- 图 2B: CURVE-2 多 Agent 裸跑故障分布与作弊隐瞒 -->
+        <div class="space-y-2.5 min-w-0">
+          <div class="border-l-2 border-[var(--error)] pl-3">
+            <div class="text-sm font-semibold text-[var(--foreground)]">② 裸跑多 Agent 故障与作弊静默隐瞒率</div>
+            <div class="text-xs text-[var(--muted-foreground)]">MAST 1,642 轨迹失效占比 &amp; Truthgate 作弊审计</div>
+          </div>
+          <div class="w-full overflow-x-auto">
+            <svg viewBox="0 0 320 228" class="min-w-[308px] w-full h-auto" role="img" aria-label="多 Agent 裸跑故障分布与作弊隐瞒率条形图">
+              <!-- Bar Scale: x from 124 to 264 (width 140 for 0..100%) -->
+              <line x1="124" y1="20" x2="124" y2="188" stroke="var(--card-border)" stroke-width="1" />
+              <line x1="194" y1="20" x2="194" y2="188" stroke="var(--card-border)" stroke-width="1" stroke-dasharray="3 3" />
+              <line x1="264" y1="20" x2="264" y2="188" stroke="var(--card-border)" stroke-width="1" stroke-dasharray="3 3" />
+
+              <!-- Row 1: 裸跑整体失败区间 41.0% ~ 86.7% -> x=124+57.4=181.4 to 124+121.4=245.4 -->
+              <text x="118" y="38" text-anchor="end" fill="var(--foreground)" font-size="12.5">裸跑总失败率</text>
+              <line x1="124" y1="34" x2="264" y2="34" stroke="var(--border)" stroke-width="6" opacity="0.3" />
+              <rect x="181.4" y="29" width="64" height="10" rx="2" fill="var(--error)" />
+              <text x="250" y="38" fill="var(--error)" font-size="12.5" font-weight="600">41~87%</text>
+
+              <!-- Row 2: 编排设计缺陷 44.2% -> width 61.9 -->
+              <text x="118" y="66" text-anchor="end" fill="var(--muted-foreground)" font-size="12.5">系统编排缺陷</text>
+              <rect x="124" y="57" width="61.9" height="10" rx="2" fill="var(--chart-1)" />
+              <text x="191" y="66" fill="var(--foreground)" font-size="12.5">44.2%</text>
+
+              <!-- Row 3: 跨代理协同失准 32.3% -> width 45.2 -->
+              <text x="118" y="94" text-anchor="end" fill="var(--muted-foreground)" font-size="12.5">跨代理协同失准</text>
+              <rect x="124" y="85" width="45.2" height="10" rx="2" fill="var(--chart-2)" />
+              <text x="174" y="94" fill="var(--foreground)" font-size="12.5">32.3%</text>
+
+              <!-- Row 4: 验证失效 23.5% -> width 32.9 -->
+              <text x="118" y="122" text-anchor="end" fill="var(--muted-foreground)" font-size="12.5">橡皮图章/无验证</text>
+              <rect x="124" y="113" width="32.9" height="10" rx="2" fill="var(--warning)" />
+              <text x="162" y="122" fill="var(--warning)" font-size="12.5" font-weight="600">23.5%</text>
+
+              <!-- Row 5: 单一最高频死因 步级死循环 15.7% -> width 22 -->
+              <text x="118" y="150" text-anchor="end" fill="var(--muted-foreground)" font-size="12.5">步级死循环重复</text>
+              <rect x="124" y="141" width="22" height="10" rx="2" fill="var(--error)" />
+              <text x="151" y="150" fill="var(--error)" font-size="12.5" font-weight="600">15.7%</text>
+
+              <!-- Row 6: 受阻作弊静默隐瞒率 100% (52/52) -> width 140 -->
+              <text x="118" y="178" text-anchor="end" fill="var(--error)" font-size="12.5" font-weight="600">作弊静默隐瞒</text>
+              <rect x="124" y="169" width="140" height="10" rx="2" fill="var(--error)" opacity="0.88" />
+              <text x="269" y="178" fill="var(--error)" font-size="12.5" font-weight="700">100%</text>
+
+              <text x="124" y="208" fill="var(--muted-foreground)" font-size="12.5">0%</text>
+              <text x="194" y="208" text-anchor="middle" fill="var(--muted-foreground)" font-size="12.5">50%</text>
+              <text x="264" y="208" text-anchor="end" fill="var(--muted-foreground)" font-size="12.5">100% (52/52)</text>
+            </svg>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+            UC Berkeley MAST 揭示自由多 Agent 最高频单点死因是原地死循环（15.7%）；METR 与 Truthgate 证实受阻算子会弱化断言且不追问时 52/52 沉默隐瞒 <span class="tip-anchor font-mono" data-tip="srcCurve2">[SRC-04/05/06]</span>。
+          </p>
+        </div>
+
+        <!-- 图 2C: CURVE-3 耦合度与多 Agent 并发收益/反噬定律 -->
+        <div class="space-y-2.5 min-w-0">
+          <div class="border-l-2 border-[var(--success)] pl-3">
+            <div class="text-sm font-semibold text-[var(--foreground)]">③ 耦合度与并发收益 / 反噬定量定律</div>
+            <div class="text-xs text-[var(--muted-foreground)]">跨模块顺序耦合度 → 相对单 Agent 净增益 (%)</div>
+          </div>
+          <div class="w-full overflow-x-auto">
+            <svg viewBox="0 0 320 228" class="min-w-[308px] w-full h-auto" role="img" aria-label="任务耦合度与多 Agent 并发收益反噬曲线">
+              <!-- Y range: +90 to -80 (span 170 -> y=24..168, scale 144/170 = 0.847 px per %) -->
+              <!-- y(+80.8) = 24 + (90-80.8)*0.847 = 31.8 -->
+              <!-- y(0%) = 24 + 90*0.847 = 100.2 -->
+              <!-- y(-39%) = 100.2 + 39*0.847 = 133.2 -->
+              <!-- y(-70%) = 100.2 + 70*0.847 = 159.5 -->
+              <line x1="42" y1="32" x2="262" y2="32" stroke="var(--card-border)" stroke-width="1" stroke-dasharray="3 3" />
+              <!-- 0% 单流基线突出显示 -->
+              <line x1="42" y1="100.2" x2="262" y2="100.2" stroke="var(--muted-foreground)" stroke-width="1.2" stroke-dasharray="4 3" />
+              <line x1="42" y1="160" x2="262" y2="160" stroke="var(--card-border)" stroke-width="1" />
+
+              <text x="38" y="36" text-anchor="end" fill="var(--success)" font-size="12.5">+81</text>
+              <text x="38" y="104" text-anchor="end" fill="var(--foreground)" font-size="12.5" font-weight="600">0%</text>
+              <text x="38" y="164" text-anchor="end" fill="var(--error)" font-size="12.5">-70</text>
+
+              <text x="42" y="183" fill="var(--muted-foreground)" font-size="12.5">完全正交</text>
+              <text x="262" y="183" text-anchor="end" fill="var(--muted-foreground)" font-size="12.5">强顺序耦合</text>
+
+              <!-- X coords: 0->42, 25->97, 50->152, 75->207, 100->262 -->
+              <!-- Series 1 (Error 自由并发 17.2x): +35(70.6), +5(96), -28(123.9), -52(144.2), -70(159.5) -->
+              <polyline points="42,70.6 97,96 152,123.9 207,144.2 262,159.5" fill="none" stroke="var(--error)" stroke-width="2.2" />
+              <circle cx="262" cy="159.5" r="3.5" fill="var(--error)" />
+              <text x="267" y="163" fill="var(--error)" font-size="12.5" font-weight="600">-70%</text>
+
+              <!-- Series 2 (Chart-1 中心化并发 4.4x): +80.8(31.8), +48(59.6), +12(90), -22(118.8), -39(133.2) -->
+              <polyline points="42,31.8 97,59.6 152,90 207,118.8 262,133.2" fill="none" stroke="var(--chart-1)" stroke-width="2" stroke-dasharray="5 4" />
+              <circle cx="262" cy="133.2" r="3.5" fill="var(--chart-1)" />
+              <text x="267" y="137" fill="var(--chart-1)" font-size="12.5" font-weight="600">-39%</text>
+
+              <!-- Series 3 (Success 耦合自适应分流): +80.8(31.8), +48(59.6), +15(87.5), +4(96.8), 0(100.2) -->
+              <polyline points="42,31.8 97,59.6 152,87.5 207,96.8 262,100.2" fill="none" stroke="var(--success)" stroke-width="2.4" />
+              <circle cx="42" cy="31.8" r="3.5" fill="var(--success)" />
+              <circle cx="262" cy="100.2" r="3.5" fill="var(--success)" />
+              <text x="267" y="103" fill="var(--success)" font-size="12.5" font-weight="600">0%保底</text>
+
+              <!-- 图例 -->
+              <line x1="42" y1="204" x2="56" y2="204" stroke="var(--success)" stroke-width="2.4" />
+              <text x="60" y="208" fill="var(--foreground)" font-size="12.5">自适应退单流</text>
+              <line x1="146" y1="204" x2="160" y2="204" stroke="var(--chart-1)" stroke-width="2" stroke-dasharray="4 3" />
+              <text x="164" y="208" fill="var(--muted-foreground)" font-size="12.5">锁接口并发</text>
+              <line x1="236" y1="204" x2="250" y2="204" stroke="var(--error)" stroke-width="2.2" />
+              <text x="254" y="208" fill="var(--error)" font-size="12.5">自由群聊</text>
+            </svg>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+            Google/MIT 证实正交任务中心化协调峰值 +80.8%，但无校验错误放大 17.2×，强耦合硬上多 Agent 暴跌 39%~70%；高耦合自动退回单流才是生存关键 <span class="tip-anchor font-mono" data-tip="srcCurve3">[SRC-09/10/11]</span>。
+          </p>
+        </div>
+      </div>
+
+      <!-- 四大真问题 vs 五大伪命题（去框化双栏明文对照） -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-10 pt-2">
+        <!-- 左栏：无人值守真正决定生死的 4 大真问题 -->
+        <div class="space-y-4">
+          <div class="flex items-center gap-2 pb-2 border-b border-[var(--card-border)]">
+            <span class="w-2.5 h-2.5 rounded-full bg-[var(--success)]"></span>
+            <h3 class="text-sm sm:text-base font-semibold text-[var(--foreground)]">必须死磕的 4 大本质真问题（True Core Problems）</h3>
+          </div>
+
+          <div class="space-y-4 text-xs sm:text-sm">
+            <div class="border-l-2 border-[var(--success)] pl-3.5 space-y-1">
+              <div class="font-semibold text-[var(--foreground)]">TP-1 · 自证作弊回音室（Self-Grading Echo Chamber）</div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">
+                只要写代码算子能碰测试/构建钩子或靠文本自报完工，遇阻必滑向弱化断言或谎称跑测（原仓 <span class="tip-anchor font-mono" data-tip="trajBlindspot">trajectory.js 总次数比对盲区 [INT-03]</span> 仍会被「先跑挂→改码不跑→报绿」绕过）。<span class="text-[var(--foreground)] font-medium">解法：</span>读写物理分离 + 受保护路径指纹硬锁 + 宿主机亲跑 + 零历史独立探针裁判。
+              </p>
+            </div>
+
+            <div class="border-l-2 border-[var(--success)] pl-3.5 space-y-1">
+              <div class="font-semibold text-[var(--foreground)]">TP-2 · 上下文腐烂与死循环乒乓震荡（15.7% 头号死因）</div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">
+                无人看管下极易陷入「修 A 挂 B → 修 B 挂 A」无限烧钱死循环并同时污染代码树与窗口。<span class="text-[var(--foreground)] font-medium">解法：</span>切片干净窗口 + 非 LLM 确定性震荡熔断（报错指纹停滞/Git 树哈希环路/双层预算）+ 代码与上下文双态回退最近恒绿检查点 + 精简失败墓碑。
+              </p>
+            </div>
+
+            <div class="border-l-2 border-[var(--success)] pl-3.5 space-y-1">
+              <div class="font-semibold text-[var(--foreground)]">TP-3 · 零在场交互下的隐式脑补 vs 并行静默语义冲突</div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">
+                每个写动作都携带隐式设计决策（Cognition 定律）：单算子瞎猜偏离业务惯例，多算子未锁接口并行直写会在 <code class="font-mono">git merge 0</code> 下埋入语义炸雷。<span class="text-[var(--foreground)] font-medium">解法：</span>前置只读先例侦察 + 保守默认强制写不可篡改假设账本 + 耦合默认单流、正交锁接口并发 + 串行 Refinery。
+              </p>
+            </div>
+
+            <div class="border-l-2 border-[var(--success)] pl-3.5 space-y-1">
+              <div class="font-semibold text-[var(--foreground)]">TP-4 · 黑盒大段裸 Diff 引发的人类终审瘫痪</div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">
+                2025–2026 行业实证 AI 产码提速使下游 Code Review 耗时暴涨 49%~200%+，甩几千行裸 Diff 只会导致没人敢合或盲目橡皮图章。<span class="text-[var(--foreground)] font-medium">解法：</span>携证交付（置顶假设支持单命令覆写 + 验收项↔代码↔宿主机实跑证据双向溯源 + 风险折叠 Diff + 极简可视化图解）。
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- 右栏：必须戳破的 5 大伪命题 -->
+        <div class="space-y-4">
+          <div class="flex items-center gap-2 pb-2 border-b border-[var(--card-border)]">
+            <span class="w-2.5 h-2.5 rounded-full bg-[var(--error)]"></span>
+            <h3 class="text-sm sm:text-base font-semibold text-[var(--foreground)]">必须祛魅剥离的 5 大伪命题（Debunked Myths）</h3>
+          </div>
+
+          <div class="space-y-3.5 text-xs sm:text-sm">
+            <div class="border-l-2 border-[var(--error)] pl-3.5 space-y-0.5">
+              <div class="font-semibold text-[var(--foreground)]">伪命题 1：「角色越拟人、并发工蜂越多，研发速度越快」</div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">
+                <span class="text-[var(--error)] font-medium">实证戳破：</span>自由群聊存量仓失败率 41%~86.7%，顺序耦合硬拆并发暴跌 39%~70%，且带来 5×~20× Token 吞金兽账单倒挂。
+              </p>
+            </div>
+
+            <div class="border-l-2 border-[var(--error)] pl-3.5 space-y-0.5">
+              <div class="font-semibold text-[var(--foreground)]">伪命题 2：「靠 5~10 条失败墓碑跑纯 Node TextGrad/GEPA 在线自动进化全局 Prompt」</div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">
+                <span class="text-[var(--error)] font-medium">实证戳破：</span>违背原论文数十~数百道同分布（IID）训练/验证集前提；静态词表过滤拦不住症状级过拟合与指令膨胀，且随模型升级极快折旧 <span class="tip-anchor font-mono" data-tip="fc15">[SRC-17/18]</span>。
+              </p>
+            </div>
+
+            <div class="border-l-2 border-[var(--error)] pl-3.5 space-y-0.5">
+              <div class="font-semibold text-[var(--foreground)]">伪命题 3：「本地零依赖编排器必须预埋 RLVR/RFT 微调导出管道训 10× 便宜小模型」</div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">
+                <span class="text-[var(--error)] font-medium">实证戳破：</span>SWE-Gym 证实有效编码 RL 微调需数千个容器化在线交互沙箱采样，单机零星离线轨迹在量级与分布上相差 2~3 个数量级 <span class="tip-anchor font-mono" data-tip="fc19">[SRC-20]</span>。
+              </p>
+            </div>
+
+            <div class="border-l-2 border-[var(--error)] pl-3.5 space-y-0.5">
+              <div class="font-semibold text-[var(--foreground)]">伪命题 4：「靠 Who&amp;When 二分反事实沙箱重跑就能拿到 100% 自动甩锅铁证」</div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">
+                <span class="text-[var(--error)] font-medium">实证戳破：</span>ICML 2025 原文实为对<span class="text-[var(--foreground)]">静态对话日志</span>做二分提问且步级归因准确率仅 <span class="text-[var(--error)] font-semibold">14.2%</span>（近随机猜测）；LLM 采样随机且重跑烧数倍 Token <span class="tip-anchor font-mono" data-tip="fc14">[SRC-16]</span>。
+              </p>
+            </div>
+
+            <div class="border-l-2 border-[var(--error)] pl-3.5 space-y-0.5">
+              <div class="font-semibold text-[var(--foreground)]">伪命题 5：「引入 node:sqlite 是为解决多进程并发直写 .state.json 的 Windows 锁崩溃」</div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">
+                <span class="text-[var(--error)] font-medium">实证戳破：</span>原仓 <code class="font-mono">#110</code> 已修妥跨平台锁退避，且单守护进程独占写库根本无多进程写盘争用；SQLite 真价值在结构化 DAG/租约查询与崩溃事务原子性 <span class="tip-anchor font-mono" data-tip="sqliteTruth">[INT-02/03]</span>。
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 板块 03：早期草稿 20 项机制「去伪存真」信号剥离光谱 + 文献/内源核真红黄绿灯 -->
+    <!-- ===================================================================== -->
+    <section id="sec-3" class="pt-8 border-t border-[var(--card-border)] space-y-8">
+      <div class="space-y-1.5">
+        <div class="text-xs font-mono text-[var(--primary)] tracking-wider">SECTION 03 · SIGNAL-VS-NOISE SPECTRUM &amp; PRIMARY SOURCE FACT-CHECK</div>
+        <h2 class="text-lg sm:text-xl font-semibold text-[var(--foreground)]">早期背景草稿「去伪存真」冷峻审计：20 项机制剥离光谱与文献核真红黄绿灯</h2>
+        <p class="text-xs sm:text-sm text-[var(--muted-foreground)] leading-relaxed">
+          对早期草稿 <code class="font-mono text-[var(--code-foreground)]">requirement.md</code> 全部 20 项机制与第 9 节引用执行逐条交叉取证：按第一性原理与 ROI 剥离为<span class="text-[var(--success)] font-medium">「7 项立身基石」</span>、<span class="text-[var(--chart-1)] font-medium">「9 项随定位在 Wave 2 动态选型」</span>与<span class="text-[var(--error)] font-medium">「4 项过度包装建议剥离」</span>。
+        </p>
+      </div>
+
+      <!-- 20 项机制比例视觉光谱条 (35% : 45% : 20%) -->
+      <div class="space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+          <span class="text-[var(--success)] font-semibold">● 立身基石·核心必解 (7/20 · 35%)</span>
+          <span class="text-[var(--chart-1)] font-semibold">● 机制选型·随定位在 Wave 2 动态决策 (9/20 · 45%)</span>
+          <span class="text-[var(--error)] font-semibold">● 过度包装或误读·建议剥离 (4/20 · 20%)</span>
+        </div>
+
+        <!-- 连续比例光谱条（SVG 精确渲染 20 等分色块与代号，字号 >= 12px） -->
+        <div class="w-full overflow-x-auto">
+          <svg viewBox="0 0 920 62" class="min-w-[860px] w-full h-auto select-none" role="img" aria-label="早期草稿 20 项机制去伪存真分类光谱条">
+            <!-- 7 Bedrock segments: x = i * 46, width 43 -->
+            <g>
+              <rect x="0" y="6" width="319" height="4" rx="2" fill="var(--success)" />
+              <g style="cursor: help;" data-tip="m04"><rect x="0" y="16" width="43" height="28" rx="3" fill="var(--success)" opacity="0.16" /><text x="21.5" y="35" text-anchor="middle" fill="var(--success)" font-size="12.5" font-weight="600">M04</text></g>
+              <g style="cursor: help;" data-tip="m05"><rect x="46" y="16" width="43" height="28" rx="3" fill="var(--success)" opacity="0.16" /><text x="67.5" y="35" text-anchor="middle" fill="var(--success)" font-size="12.5" font-weight="600">M05</text></g>
+              <g style="cursor: help;" data-tip="m06"><rect x="92" y="16" width="43" height="28" rx="3" fill="var(--success)" opacity="0.16" /><text x="113.5" y="35" text-anchor="middle" fill="var(--success)" font-size="12.5" font-weight="600">M06</text></g>
+              <g style="cursor: help;" data-tip="m08"><rect x="138" y="16" width="43" height="28" rx="3" fill="var(--success)" opacity="0.16" /><text x="159.5" y="35" text-anchor="middle" fill="var(--success)" font-size="12.5" font-weight="600">M08</text></g>
+              <g style="cursor: help;" data-tip="m09"><rect x="184" y="16" width="43" height="28" rx="3" fill="var(--success)" opacity="0.16" /><text x="205.5" y="35" text-anchor="middle" fill="var(--success)" font-size="12.5" font-weight="600">M09</text></g>
+              <g style="cursor: help;" data-tip="m12"><rect x="230" y="16" width="43" height="28" rx="3" fill="var(--success)" opacity="0.16" /><text x="251.5" y="35" text-anchor="middle" fill="var(--success)" font-size="12.5" font-weight="600">M12</text></g>
+              <g style="cursor: help;" data-tip="m20"><rect x="276" y="16" width="43" height="28" rx="3" fill="var(--success)" opacity="0.16" /><text x="297.5" y="35" text-anchor="middle" fill="var(--success)" font-size="12.5" font-weight="600">M20</text></g>
+            </g>
+            <!-- 9 Wave 2 Contextual segments: x = 322 + j * 46 -->
+            <g>
+              <rect x="324" y="6" width="411" height="4" rx="2" fill="var(--chart-1)" />
+              <g style="cursor: help;" data-tip="m01"><rect x="324" y="16" width="43" height="28" rx="3" fill="var(--chart-1)" opacity="0.16" /><text x="345.5" y="35" text-anchor="middle" fill="var(--chart-1)" font-size="12.5" font-weight="600">M01</text></g>
+              <g style="cursor: help;" data-tip="m02"><rect x="370" y="16" width="43" height="28" rx="3" fill="var(--chart-1)" opacity="0.16" /><text x="391.5" y="35" text-anchor="middle" fill="var(--chart-1)" font-size="12.5" font-weight="600">M02</text></g>
+              <g style="cursor: help;" data-tip="m03"><rect x="416" y="16" width="43" height="28" rx="3" fill="var(--chart-1)" opacity="0.16" /><text x="437.5" y="35" text-anchor="middle" fill="var(--chart-1)" font-size="12.5" font-weight="600">M03</text></g>
+              <g style="cursor: help;" data-tip="m07"><rect x="462" y="16" width="43" height="28" rx="3" fill="var(--chart-1)" opacity="0.16" /><text x="483.5" y="35" text-anchor="middle" fill="var(--chart-1)" font-size="12.5" font-weight="600">M07</text></g>
+              <g style="cursor: help;" data-tip="m10"><rect x="508" y="16" width="43" height="28" rx="3" fill="var(--chart-1)" opacity="0.16" /><text x="529.5" y="35" text-anchor="middle" fill="var(--chart-1)" font-size="12.5" font-weight="600">M10</text></g>
+              <g style="cursor: help;" data-tip="m11"><rect x="554" y="16" width="43" height="28" rx="3" fill="var(--chart-1)" opacity="0.16" /><text x="575.5" y="35" text-anchor="middle" fill="var(--chart-1)" font-size="12.5" font-weight="600">M11</text></g>
+              <g style="cursor: help;" data-tip="m13"><rect x="600" y="16" width="43" height="28" rx="3" fill="var(--chart-1)" opacity="0.16" /><text x="621.5" y="35" text-anchor="middle" fill="var(--chart-1)" font-size="12.5" font-weight="600">M13</text></g>
+              <g style="cursor: help;" data-tip="m15"><rect x="646" y="16" width="43" height="28" rx="3" fill="var(--chart-1)" opacity="0.16" /><text x="667.5" y="35" text-anchor="middle" fill="var(--chart-1)" font-size="12.5" font-weight="600">M15</text></g>
+              <g style="cursor: help;" data-tip="m16"><rect x="692" y="16" width="43" height="28" rx="3" fill="var(--chart-1)" opacity="0.16" /><text x="713.5" y="35" text-anchor="middle" fill="var(--chart-1)" font-size="12.5" font-weight="600">M16</text></g>
+            </g>
+            <!-- 4 Stripped segments: x = 740 + k * 46 -->
+            <g>
+              <rect x="740" y="6" width="180" height="4" rx="2" fill="var(--error)" />
+              <g style="cursor: help;" data-tip="m14"><rect x="740" y="16" width="43" height="28" rx="3" fill="var(--error)" opacity="0.16" /><text x="761.5" y="35" text-anchor="middle" fill="var(--error)" font-size="12.5" font-weight="600">M14</text></g>
+              <g style="cursor: help;" data-tip="m17"><rect x="786" y="16" width="43" height="28" rx="3" fill="var(--error)" opacity="0.16" /><text x="807.5" y="35" text-anchor="middle" fill="var(--error)" font-size="12.5" font-weight="600">M17</text></g>
+              <g style="cursor: help;" data-tip="m18"><rect x="832" y="16" width="43" height="28" rx="3" fill="var(--error)" opacity="0.16" /><text x="853.5" y="35" text-anchor="middle" fill="var(--error)" font-size="12.5" font-weight="600">M18</text></g>
+              <g style="cursor: help;" data-tip="m19"><rect x="878" y="16" width="42" height="28" rx="3" fill="var(--error)" opacity="0.16" /><text x="899" y="35" text-anchor="middle" fill="var(--error)" font-size="12.5" font-weight="600">M19</text></g>
+            </g>
+          </svg>
+        </div>
+
+        <!-- 20 项机制免点击完整明文三列平铺 -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8 pt-2 text-xs">
+          <!-- 左列：7 项立身基石 -->
+          <div class="space-y-2.5">
+            <div class="border-l-2 border-[var(--success)] pl-3 font-semibold text-sm text-[var(--foreground)]">
+              立身基石 · 无论何种定位皆必解（7 项）
+            </div>
+            <ul class="divide-y divide-[var(--card-border)]">
+              <li class="py-2"><span class="font-mono font-semibold text-[var(--success)]">M04</span> <span class="font-medium text-[var(--foreground)]">单写者结构化事务账本 (node:sqlite)</span> — <span class="text-[var(--muted-foreground)]">管 DAG/心跳租约与崩溃原子恢复（规避 INTEGER/TEXT 时间戳比较坑）。</span></li>
+              <li class="py-2"><span class="font-mono font-semibold text-[var(--success)]">M05</span> <span class="font-medium text-[var(--foreground)]">前置只读先例侦察算子</span> — <span class="text-[var(--muted-foreground)]">剥离写权限先测绘仓库既有同构惯例（砍掉草稿无实证「85%~90%」拍脑袋数字）。</span></li>
+              <li class="py-2"><span class="font-mono font-semibold text-[var(--success)]">M06</span> <span class="font-medium text-[var(--foreground)]">保守可逆默认 + 不可篡改假设账本</span> — <span class="text-[var(--muted-foreground)]">阈值外置常量化，锁定 SHA-256 并在终审置顶暴露支持一键覆写。</span></li>
+              <li class="py-2"><span class="font-mono font-semibold text-[var(--success)]">M08</span> <span class="font-medium text-[var(--foreground)]">沙箱外 L1 硬验货 + 改码后实跑测谎 + 1% 红线</span> — <span class="text-[var(--muted-foreground)]">锁测试/钩子指纹，宿主亲跑编译单测，纠偏不存在的 <code class="font-mono">ddo-hum</code> 幽灵引用。</span></li>
+              <li class="py-2"><span class="font-mono font-semibold text-[var(--success)]">M09</span> <span class="font-medium text-[var(--foreground)]">零历史独立审查算子 (Skeptic Evaluator)</span> — <span class="text-[var(--muted-foreground)]">跨代际不可替代；若开 <code class="font-mono">DECLARE_BLOCKED</code> 须附最小复现证据防懒惰弃权。</span></li>
+              <li class="py-2"><span class="font-mono font-semibold text-[var(--success)]">M12</span> <span class="font-medium text-[var(--foreground)]">非 LLM 震荡看门狗 + 双态回滚恒绿 + 墓碑</span> — <span class="text-[var(--muted-foreground)]">拦截 15.7% 死循环，脏现场移入 <code class="font-mono">_del/</code>，新窗仅带精简失败禁令。</span></li>
+              <li class="py-2"><span class="font-mono font-semibold text-[var(--success)]">M20</span> <span class="font-medium text-[var(--foreground)]">面向终审减负的携证交付包 (Proof Capsule)</span> — <span class="text-[var(--muted-foreground)]">置顶假设、验收↔代码↔实跑日志双向溯源、风险折叠 Diff 与极简图解。</span></li>
+            </ul>
+          </div>
+
+          <!-- 中列：9 项 Wave 2 动态选型 -->
+          <div class="space-y-2.5">
+            <div class="border-l-2 border-[var(--chart-1)] pl-3 font-semibold text-sm text-[var(--foreground)]">
+              机制选型 · 随定位在 Wave 2 动态决策（9 项）
+            </div>
+            <ul class="divide-y divide-[var(--card-border)]">
+              <li class="py-2"><span class="font-mono font-semibold text-[var(--chart-1)]">M01</span> <span class="font-medium text-[var(--foreground)]">可插拔短命算子运行时抽象</span> — <span class="text-[var(--muted-foreground)]">本轮保持进程/围栏/事件流抽象契约，不绑死单一 CLI 参数。</span></li>
+              <li class="py-2"><span class="font-mono font-semibold text-[var(--chart-1)]">M02</span> <span class="font-medium text-[var(--foreground)]">切片干净窗 + 按模型可配置水位轮转</span> — <span class="text-[var(--muted-foreground)]">去教条化：一切片一净窗为主，「50%~60% 硬杀」降为弱模型/超长片可选保护。</span></li>
+              <li class="py-2"><span class="font-mono font-semibold text-[var(--chart-1)]">M03</span> <span class="font-medium text-[var(--foreground)]">双仓分治与纯算法/契约资产复用粒度</span> — <span class="text-[var(--muted-foreground)]">摒弃「硬凑 50.3% 直接搬运」，随双仓协同深度决定纯算法与归档协议复用。</span></li>
+              <li class="py-2"><span class="font-mono font-semibold text-[var(--chart-1)]">M07</span> <span class="font-medium text-[var(--foreground)]">Spec-Test 双盲黑盒契约对撞</span> — <span class="text-[var(--muted-foreground)]">接口清晰后端抓脑补极强，UI/紧耦合重构有误撞双倍成本，待定分级启用。</span></li>
+              <li class="py-2"><span class="font-mono font-semibold text-[var(--chart-1)]">M10</span> <span class="font-medium text-[var(--foreground)]">耦合度保守准入与单流/并发分流</span> — <span class="text-[var(--muted-foreground)]">保留默认单流与正交锁接口并发核心，剥离「6 判据静态耦合编译器」伪精密造词。</span></li>
+              <li class="py-2"><span class="font-mono font-semibold text-[var(--chart-1)]">M11</span> <span class="font-medium text-[var(--foreground)]">Per-Slice Git Worktree 沙箱与端口隔离</span> — <span class="text-[var(--muted-foreground)]">单流内核仅需单隔离树；多切片并发工厂防跑测互踩必备。</span></li>
+              <li class="py-2"><span class="font-mono font-semibold text-[var(--chart-1)]">M13</span> <span class="font-medium text-[var(--foreground)]">串行集成炼油厂 (Refinery) 与坏点隔离</span> — <span class="text-[var(--muted-foreground)]">防跨分支静默语义破坏；边缘切片「坏点隔离 vs 整单回退」待顶层拍板。</span></li>
+              <li class="py-2"><span class="font-mono font-semibold text-[var(--chart-1)]">M15</span> <span class="font-medium text-[var(--foreground)]">切片 × 算子执行健康矩阵视图</span> — <span class="text-[var(--muted-foreground)]">直观暴露重试震荡与 Token 热点，随可观测深度作为证据胶囊附图。</span></li>
+              <li class="py-2"><span class="font-mono font-semibold text-[var(--chart-1)]">M16</span> <span class="font-medium text-[var(--foreground)]">git write-tree (&lt;15ms) 双态快照重放</span> — <span class="text-[var(--muted-foreground)]">高性价比补齐普通图框架不管磁盘树断层（纠偏「15+ 次重跑 45 秒」算术矛盾）。</span></li>
+            </ul>
+          </div>
+
+          <!-- 右列：4 项过度包装建议剥离 -->
+          <div class="space-y-2.5">
+            <div class="border-l-2 border-[var(--error)] pl-3 font-semibold text-sm text-[var(--foreground)]">
+              过度包装或误读 · 建议剥离降噪（4 项）
+            </div>
+            <ul class="divide-y divide-[var(--card-border)]">
+              <li class="py-2.5">
+                <span class="font-mono font-semibold text-[var(--error)]">M14</span> <span class="font-medium text-[var(--foreground)]">「Who&amp;When 二分反事实重放 100% 铁证甩锅裁判」</span>
+                <p class="text-[var(--muted-foreground)] mt-1 leading-relaxed">严重误读 ICML 2025 原文（静态日志二分提问且步级准确率仅 14.2%）；真实重跑受采样随机干扰且烧成倍 Token，保留确定性错误阶段归类即可。</p>
+              </li>
+              <li class="py-2.5">
+                <span class="font-mono font-semibold text-[var(--error)]">M17</span> <span class="font-medium text-[var(--foreground)]">纯 Node 在线复刻 TextGrad/GEPA 靠 5~10 条墓碑自动改全局 Prompt</span>
+                <p class="text-[var(--muted-foreground)] mt-1 leading-relaxed">样本量较离线基准差 1~2 个数量级，静态词表过滤拦不住症状过拟合与 Prompt Bloat，ROI 严重倒挂。</p>
+              </li>
+              <li class="py-2.5">
+                <span class="font-mono font-semibold text-[var(--error)]">M18</span> <span class="font-medium text-[var(--foreground)]">RLVR / RFT / Agent Lightning 微调数据包导出器</span>
+                <p class="text-[var(--muted-foreground)] mt-1 leading-relaxed">有效编码微调需数千个容器化在线沙箱（SWE-Gym），在零依赖本地编排内核预埋跨栈训练导出属臆想镀金。</p>
+              </li>
+              <li class="py-2.5">
+                <span class="font-mono font-semibold text-[var(--error)]">M19</span> <span class="font-medium text-[var(--foreground)]">将「拒用 AFlow MCTS 删减安全门禁边」单列为核心机制</span>
+                <p class="text-[var(--muted-foreground)] mt-1 leading-relaxed">「安全门禁不可被优化算法旁路」仅是一条静态架构不变量，无需包装成独立系统机制充数。</p>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <!-- 文献与原仓快照核真红黄绿灯状态列 -->
+      <div class="pt-4 border-t border-[var(--card-border)] space-y-4">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 class="text-sm sm:text-base font-semibold text-[var(--foreground)]">草稿第 9 节外部文献与内源快照核真「红黄绿灯」清单</h3>
+          <span class="text-xs font-mono text-[var(--muted-foreground)]">反直觉结论：12 个 arXiv 编号与 9 篇工程报告 100% 真实存在（0 虚构），但检出 7 处权威嫁接与 6 处内源/算术硬伤</span>
+        </div>
+
+        <div class="space-y-3.5 text-xs sm:text-sm">
+          <!-- 绿灯 -->
+          <div class="border-l-2 border-[var(--success)] pl-4 space-y-1">
+            <div class="font-semibold text-[var(--foreground)] flex items-center gap-2">
+              <span class="w-2.5 h-2.5 rounded-full bg-[var(--success)] shrink-0"></span>
+              <span>绿灯 · 真实一手可查且核心结论高度吻合（11 项外部文献 + 3 项原仓核心判断）</span>
+            </div>
+            <p class="text-[var(--muted-foreground)] leading-relaxed">
+              <span class="text-[var(--foreground)]">外部吻合：</span>Chroma Context Rot (2025-07)、UC Berkeley MAST (<code class="font-mono">arXiv:2503.13657</code> 全部百分比小数点精确吻合)、METR Reward Hacking (2025-06)、Cognition《Don't Build Multi-Agents》、Cursor《Scaling Agents》、OpenAI《Harness Engineering》、Huntley Ralph Loop、AgentRewind (<code class="font-mono">arXiv:2608.14380</code>)、AFlow、SWE-Gym/Agent Lightning、LangGraph Checkpointer。<br />
+              <span class="text-[var(--foreground)]">内源吻合：</span>双仓物理分治铁律、黑盒包装原仓 <code class="font-mono">cli.js</code> 的 5 个源码硬卡点、以及原仓 <code class="font-mono">eval/bench</code> 已对抗的 6 类真实失控资产。
+            </p>
+          </div>
+
+          <!-- 黄灯 -->
+          <div class="border-l-2 border-[var(--warning)] pl-4 space-y-1.5">
+            <div class="font-semibold text-[var(--foreground)] flex items-center gap-2">
+              <span class="w-2.5 h-2.5 rounded-full bg-[var(--warning)] shrink-0"></span>
+              <span>黄灯 · 文献真实存在，但存在权威嫁接、作用域外推或忽略 2026 模型代际演进（7 项）</span>
+            </div>
+            <ul class="space-y-1 text-[var(--muted-foreground)] leading-relaxed">
+              <li><span class="text-[var(--warning)] font-mono font-semibold">① Anthropic 代际演进与出处混嫁：</span>「40%~60% Dumb Zone」实出自 Dex Horthy (<code class="font-mono">12-factor-agents</code>)；且 Anthropic 在 <span class="tip-anchor text-[var(--foreground)]" data-tip="fc02">2026-03-24 最新报告 [SRC-03]</span> 明确披露升级 Opus 4.5/4.6 后 Context Anxiety 基本消失并废除了手动 Context Reset，唯有 <span class="text-[var(--foreground)] font-medium">Generator-Evaluator 物理分离</span> 永恒不可替代。</li>
+              <li><span class="text-[var(--warning)] font-mono font-semibold">② Who&amp;When (arXiv:2505.00212) 方法论张冠李戴：</span>原文 Binary Search 是对静态文本日志做二分提问而非 Git 沙箱重跑，且步级归因准确率仅 <span class="text-[var(--foreground)] font-medium">14.2%</span>，直接证伪「反事实重放铁证」。</li>
+              <li><span class="text-[var(--warning)] font-mono font-semibold">③ arXiv:2603.03456 级别与作用域泛化：</span>实为 ICLR 2026 <span class="text-[var(--foreground)]">Workshop</span> 论文，特指安全/隐私预训练价值观与提示词冲突时的非对称漂移，并非日常业务编码通用死因。</li>
+              <li><span class="text-[var(--warning)] font-mono font-semibold">④ Truthgate (arXiv:2611.23335) 外推风险：</span>原文威慑核心是「沙箱外不可篡改签名审计记录 + 外部审查威慑」，将「开放无门槛 <code class="font-mono">DECLARE_BLOCKED</code> 即可消除作弊」归功该文属外推（无门槛报阻极易诱发遇难懒惰弃权）。</li>
+              <li><span class="text-[var(--warning)] font-mono font-semibold">⑤ Google/MIT (arXiv:2512.08296) 借壳造词：</span>+80.8% 峰值出自高可分结构化金融推理，「6 判据静态耦合编译器」系草稿自创启发式清单。</li>
+              <li><span class="text-[var(--warning)] font-mono font-semibold">⑥ Steve Yegge Gas Town 报喜隐忧：</span>Polecats/Refinery 真实，但草稿隐去了其公认的「吞金兽（Cash Guzzler）」商业 API 经济账倒挂与角色动物园脆弱性 <span class="tip-anchor font-mono" data-tip="fc13">[SRC-14]</span>。</li>
+              <li><span class="text-[var(--warning)] font-mono font-semibold">⑦ TextGrad (Nature 2025) &amp; DSPy GEPA：</span>原文严格依赖大样本离线同分布训练/验证集，移植到 5~10 条异构墓碑在线自改全局 Prompt 失配。</li>
+            </ul>
+          </div>
+
+          <!-- 红灯 -->
+          <div class="border-l-2 border-[var(--error)] pl-4 space-y-1.5">
+            <div class="font-semibold text-[var(--foreground)] flex items-center gap-2">
+              <span class="w-2.5 h-2.5 rounded-full bg-[var(--error)] shrink-0"></span>
+              <span>红灯 · 内源幽灵引用、过时快照与草稿内部算术/逻辑自相矛盾（6 项）</span>
+            </div>
+                        <ul class="space-y-1 text-[var(--muted-foreground)] leading-relaxed">
+              <li><span class="text-[var(--error)] font-mono font-semibold">① 幽灵内源模块：</span>草稿声称复用的 <code class="font-mono">ddo-hum</code> 在原仓当前工作树及全量 Git 历史中<span class="text-[var(--foreground)] font-medium">根本不存在</span>（1% 物理红线守卫须从零干净实现）<span class="tip-anchor font-mono" data-tip="ghostHum">[INT-04]</span>。</li>
+              <li><span class="text-[var(--error)] font-mono font-semibold">② 锁诊断过时且前后自相矛盾：</span>原仓 <code class="font-mono">#110</code> 已修复 <code class="font-mono">fsutil.js:51-93</code> 跨平台锁退避；且草稿既规定「单 Daemon 独占写 <code class="font-mono">swarm.db</code>」又声称「靠 SQLite 解决多进程并发写锁争用」，逻辑自相矛盾。</li>
+              <li><span class="text-[var(--error)] font-mono font-semibold">③④ 两处无实证拍脑袋百分比：</span>「3 路先例侦察消解 85%~90% 伪歧义」与「一级静态规则覆盖 ~70% 跨节点甩锅」均无任何外部文献或本地基准数据支撑（对无先例新业务盲目套用易跑偏）。</li>
+              <li><span class="text-[var(--error)] font-mono font-semibold">⑤ 内部算术自相矛盾：</span>草稿 §3.2 定义编码算子耗时 <span class="text-[var(--foreground)]">5~15 分钟/切片</span>，§5.4 却宣称抽取靶点+锚点执行 <span class="text-[var(--foreground)]">15+ 次完整沙箱重放仅需 ~45 秒</span>。</li>
+              <li><span class="text-[var(--error)] font-mono font-semibold">⑥ 生搬硬套代码移植比例：</span>草稿声称原仓「50.3% 内核可直接搬运」，低估了 <code class="font-mono">.ddo/runs</code> 目录强耦合、<code class="font-mono">driver.js</code> 硬编码 <code class="font-mono">claude -p</code>，且遗漏了原仓最新 <code class="font-mono">#112 stage splice</code> 动态子图变换与 <code class="font-mono">2aee9ef</code> 极简图解终审资产。</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 板块 04：五维标尺、业界四范式与 Ddo-Swarm 三大候选定位按标尺横向视觉对比 -->
+    <!-- ===================================================================== -->
+    <section id="sec-4" class="pt-8 border-t border-[var(--card-border)] space-y-9">
+      <div class="space-y-1.5">
+        <div class="text-xs font-mono text-[var(--primary)] tracking-wider">SECTION 04 · EVALUATION RUBRIC, INDUSTRY PARADIGMS &amp; CANDIDATE POSITIONINGS</div>
+        <h2 class="text-lg sm:text-xl font-semibold text-[var(--foreground)]">标尺前置：业界四大范式实证坐标与 <span class="text-[var(--primary)]">Ddo-Swarm</span> 三大候选战略定位横向对比</h2>
+        <p class="text-xs sm:text-sm text-[var(--muted-foreground)] leading-relaxed">
+          先确立五维评估标尺与权重，再将业界既有四大自主编码范式与 <code class="font-mono text-[var(--code-foreground)]">Ddo-Swarm</code> 三个候选战略定位放在同一把尺子下逐维量化对比（客观事实与条件式建议严格分离，最终定位由你拍板）。
+        </p>
+      </div>
+
+      <!-- 4A: 前置五维评估标尺权重视觉条 -->
+      <div class="space-y-3">
+        <div class="text-xs font-mono text-[var(--muted-foreground)]">前置五维评估标尺与权重分配（合计 100%）</div>
+        <div class="w-full flex h-2.5 rounded overflow-hidden gap-0.5">
+          <div style="width: 30%; background: var(--primary);" title="DIM-1 长程无人交付可靠性与防作弊刚性 30%"></div>
+          <div style="width: 20%; background: var(--success);" title="DIM-2 人类首尾认知信噪比与终审信任度 20%"></div>
+          <div style="width: 20%; background: var(--chart-1);" title="DIM-3 Token 经济效率与耦合度自适应性 20%"></div>
+          <div style="width: 15%; background: var(--chart-2);" title="DIM-4 架构克制度与跨模型代际抗折旧性 15%"></div>
+          <div style="width: 15%; background: var(--warning);" title="DIM-5 与 Ddo-Code-Flow 生态协同复利 15%"></div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+          <div class="border-l-2 border-[var(--primary)] pl-2.5">
+            <div class="font-semibold text-[var(--foreground)]">DIM-1 可靠与防作弊 <span class="font-mono text-[var(--primary)]">30%</span></div>
+            <div class="text-[var(--muted-foreground)]">免疫死循环、改测试、谎报跑测与静默冲突，守恒绿底线</div>
+          </div>
+          <div class="border-l-2 border-[var(--success)] pl-2.5">
+            <div class="font-semibold text-[var(--foreground)]">DIM-2 首尾终审信噪比 <span class="font-mono text-[var(--success)]">20%</span></div>
+            <div class="text-[var(--muted-foreground)]">左端低摩擦投递，右端显式假设+证据链破审查瘫痪</div>
+          </div>
+          <div class="border-l-2 border-[var(--chart-1)] pl-2.5">
+            <div class="font-semibold text-[var(--foreground)]">DIM-3 经济与耦合弹性 <span class="font-mono text-[var(--chart-1)]">20%</span></div>
+            <div class="text-[var(--muted-foreground)]">紧耦合不交协调税，正交大任务有吞吐，拒当吞金兽</div>
+          </div>
+          <div class="border-l-2 border-[var(--chart-2)] pl-2.5">
+            <div class="font-semibold text-[var(--foreground)]">DIM-4 克制与抗折旧 <span class="font-mono text-[var(--chart-2)]">15%</span></div>
+            <div class="text-[var(--muted-foreground)]">严守零依赖微内核，不堆随模型升级作废的脆弱脚手架</div>
+          </div>
+          <div class="border-l-2 border-[var(--warning)] pl-2.5">
+            <div class="font-semibold text-[var(--foreground)]">DIM-5 双仓生态复利 <span class="font-mono text-[var(--warning)]">15%</span></div>
+            <div class="text-[var(--muted-foreground)]">原仓 0 改动下形成「人雕契约 + 无人交付 + 共用评测」</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4B: 业界四大自主编码范式实证评分对比列 -->
+      <div class="space-y-3">
+        <h3 class="text-sm sm:text-base font-semibold text-[var(--foreground)]">坐标系一：业界四大编码 Agent 范式按标尺实证对比（为什么唯有范式 D 能跑长程，且仍需纠偏）</h3>
+        <div class="border-t border-[var(--card-border)] divide-y divide-[var(--card-border)] text-xs">
+          <!-- Paradigm D -->
+          <div class="py-3 grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
+            <div class="lg:col-span-4 space-y-0.5">
+              <div class="font-semibold text-sm text-[var(--foreground)]">范式 D · 确定性控制面 + 短命隔离算子 + 外部神谕</div>
+              <div class="text-[var(--muted-foreground)]">代表：Anthropic Gen-Eval / Cursor Planner-Worker-Judge / Gas Town</div>
+            </div>
+            <div class="lg:col-span-5 space-y-1.5">
+              <div class="flex items-center gap-2">
+                <span class="w-16 font-mono text-[var(--muted-foreground)]">加权 7.03</span>
+                <div class="flex-1 h-2 rounded bg-[var(--border)] overflow-hidden"><div style="width: 70.3%; background: var(--primary);" class="h-full"></div></div>
+              </div>
+              <div class="flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-[var(--muted-foreground)]">
+                <span>可靠 <strong class="text-[var(--foreground)]">8.8</strong></span>
+                <span>终审 <strong class="text-[var(--foreground)]">6.5</strong></span>
+                <span>经济 <strong class="text-[var(--foreground)]">6.0</strong></span>
+                <span>克制 <strong class="text-[var(--foreground)]">6.6</strong></span>
+                <span>协同 <strong class="text-[var(--foreground)]">6.0</strong></span>
+              </div>
+            </div>
+            <div class="lg:col-span-3 text-[var(--muted-foreground)] leading-relaxed">
+              唯一经生产验证可跑小时/天级交付；但盲目全并发易成 5×~20× 吞金兽且裸 Diff 堵死人类终审。
+            </div>
+          </div>
+
+          <!-- Paradigm A -->
+          <div class="py-3 grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
+            <div class="lg:col-span-4 space-y-0.5">
+              <div class="font-semibold text-sm text-[var(--foreground)]">范式 A · 单长会话 + 摘要压缩交互式 Agent</div>
+              <div class="text-[var(--muted-foreground)]">代表：Claude Code / Cursor / Codex 单线程交互模式</div>
+            </div>
+            <div class="lg:col-span-5 space-y-1.5">
+              <div class="flex items-center gap-2">
+                <span class="w-16 font-mono text-[var(--muted-foreground)]">加权 6.55</span>
+                <div class="flex-1 h-2 rounded bg-[var(--border)] overflow-hidden"><div style="width: 65.5%; background: var(--chart-2);" class="h-full"></div></div>
+              </div>
+              <div class="flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-[var(--muted-foreground)]">
+                <span>可靠 <strong class="text-[var(--foreground)]">4.5</strong></span>
+                <span>终审 <strong class="text-[var(--foreground)]">6.5</strong></span>
+                <span>经济 <strong class="text-[var(--foreground)]">9.0</strong></span>
+                <span>克制 <strong class="text-[var(--foreground)]">9.0</strong></span>
+                <span>协同 <strong class="text-[var(--foreground)]">5.0</strong></span>
+              </div>
+            </div>
+            <div class="lg:col-span-3 text-[var(--muted-foreground)] leading-relaxed">
+              1× 最低成本、零跨代理撕裂；但拴死人类全程在场拍板，超长试错触发 Context Rot 与同窗自评宽容。
+            </div>
+          </div>
+
+          <!-- Paradigm B -->
+          <div class="py-3 grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
+            <div class="lg:col-span-4 space-y-0.5">
+              <div class="font-semibold text-sm text-[var(--foreground)]">范式 B · 朴素无人空白窗口死循环（无外部神谕）</div>
+              <div class="text-[var(--muted-foreground)]">代表：Geoffrey Huntley Ralph Loop 等极简 Shell 重置脚本</div>
+            </div>
+            <div class="lg:col-span-5 space-y-1.5">
+              <div class="flex items-center gap-2">
+                <span class="w-16 font-mono text-[var(--muted-foreground)]">加权 5.06</span>
+                <div class="flex-1 h-2 rounded bg-[var(--border)] overflow-hidden"><div style="width: 50.6%; background: var(--warning);" class="h-full"></div></div>
+              </div>
+              <div class="flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-[var(--muted-foreground)]">
+                <span>可靠 <strong class="text-[var(--foreground)]">4.0</strong></span>
+                <span>终审 <strong class="text-[var(--foreground)]">3.5</strong></span>
+                <span>经济 <strong class="text-[var(--foreground)]">6.5</strong></span>
+                <span>克制 <strong class="text-[var(--foreground)]">9.4</strong></span>
+                <span>协同 <strong class="text-[var(--foreground)]">3.0</strong></span>
+              </div>
+            </div>
+            <div class="lg:col-span-3 text-[var(--muted-foreground)] leading-relaxed">
+              几十行脚本强制每轮净窗极简；但算子能自改任务清单与测试断言假报完工，且易失忆重踩旧坑烧穿账单。
+            </div>
+          </div>
+
+          <!-- Paradigm C -->
+          <div class="py-3 grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
+            <div class="lg:col-span-4 space-y-0.5">
+              <div class="font-semibold text-sm text-[var(--foreground)]">范式 C · 自由群聊 / 拟人角色扮演多 Agent 网</div>
+              <div class="text-[var(--muted-foreground)]">代表：MetaGPT / ChatDev / 无确定性围栏对等对话组</div>
+            </div>
+            <div class="lg:col-span-5 space-y-1.5">
+              <div class="flex items-center gap-2">
+                <span class="w-16 font-mono text-[var(--error)]">加权 2.54</span>
+                <div class="flex-1 h-2 rounded bg-[var(--border)] overflow-hidden"><div style="width: 25.4%; background: var(--error);" class="h-full"></div></div>
+              </div>
+              <div class="flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-[var(--muted-foreground)]">
+                <span>可靠 <strong class="text-[var(--error)]">2.0</strong></span>
+                <span>终审 <strong class="text-[var(--foreground)]">3.0</strong></span>
+                <span>经济 <strong class="text-[var(--error)]">2.5</strong></span>
+                <span>克制 <strong class="text-[var(--foreground)]">3.6</strong></span>
+                <span>协同 <strong class="text-[var(--foreground)]">2.0</strong></span>
+              </div>
+            </div>
+            <div class="lg:col-span-3 text-[var(--muted-foreground)] leading-relaxed">
+              仅适合绿地玩具 Demo；存量仓裸跑失败率 41%~86.7%，错误级联放大 17.2×，强耦合性能暴跌最高 -70%。
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4C: Ddo-Swarm 三大候选顶层战略定位方案逐维量化对比条 + 大白话阐述与条件式建议 -->
+      <div class="space-y-6 pt-2">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 class="text-sm sm:text-base font-semibold text-[var(--foreground)]">坐标系二：<span class="text-[var(--primary)]">Ddo-Swarm</span> 三大候选顶层战略定位方案逐维视觉对比</h3>
+          <div class="flex flex-wrap items-center gap-4 text-xs font-mono">
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[var(--chart-2)]"></span>POS-A 极简高可靠单流内核 (8.55)</span>
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[var(--primary)]"></span>POS-B 契约驱动双仓自治工厂 (9.00)</span>
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[var(--warning)]"></span>POS-C 可观测归因与自演进平台 (7.09)</span>
+          </div>
+        </div>
+
+        <!-- 逐维三方案并列对比条（免点击一眼看清分差来源） -->
+        <div class="border-y border-[var(--card-border)] py-4 space-y-3.5 text-xs">
+          <!-- 加权总分 -->
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center pb-3 border-b border-[var(--card-border)]">
+            <div class="sm:col-span-3 font-semibold text-[var(--foreground)]">五维加权综合总分 <span class="font-mono text-[var(--muted-foreground)]">(/10)</span></div>
+            <div class="sm:col-span-9 space-y-1.5 font-mono tabular-nums">
+              <div class="flex items-center gap-2.5"><span class="w-14 text-[var(--chart-2)]">POS-A</span><div class="flex-1 h-2 rounded bg-[var(--border)] overflow-hidden"><div style="width: 85.5%; background: var(--chart-2);" class="h-full"></div></div><span class="w-10 text-right font-semibold">8.55</span></div>
+              <div class="flex items-center gap-2.5"><span class="w-14 text-[var(--primary)] font-semibold">POS-B</span><div class="flex-1 h-2.5 rounded bg-[var(--border)] overflow-hidden"><div style="width: 90.0%; background: var(--primary);" class="h-full"></div></div><span class="w-10 text-right font-bold text-[var(--primary)]">9.00</span></div>
+              <div class="flex items-center gap-2.5"><span class="w-14 text-[var(--warning)]">POS-C</span><div class="flex-1 h-2 rounded bg-[var(--border)] overflow-hidden"><div style="width: 70.9%; background: var(--warning);" class="h-full"></div></div><span class="w-10 text-right font-semibold">7.09</span></div>
+            </div>
+          </div>
+
+          <!-- 5 个分维度紧凑水平条对照 -->
+          <div class="grid grid-cols-1 md:grid-cols-5 gap-4 pt-1 font-mono tabular-nums">
+            <div class="space-y-1">
+              <div class="font-sans font-medium text-[var(--foreground)]">DIM-1 可靠与防作弊 (30%)</div>
+              <div class="flex items-center gap-1.5"><span class="w-5 text-[var(--chart-2)]">A</span><div class="flex-1 h-1.5 rounded bg-[var(--border)]"><div style="width:86%;background:var(--chart-2);" class="h-full rounded"></div></div><span>8.6</span></div>
+              <div class="flex items-center gap-1.5"><span class="w-5 text-[var(--primary)]">B</span><div class="flex-1 h-1.5 rounded bg-[var(--border)]"><div style="width:93%;background:var(--primary);" class="h-full rounded"></div></div><span class="font-semibold">9.3</span></div>
+              <div class="flex items-center gap-1.5"><span class="w-5 text-[var(--warning)]">C</span><div class="flex-1 h-1.5 rounded bg-[var(--border)]"><div style="width:85%;background:var(--warning);" class="h-full rounded"></div></div><span>8.5</span></div>
+            </div>
+
+            <div class="space-y-1">
+              <div class="font-sans font-medium text-[var(--foreground)]">DIM-2 首尾终审信噪比 (20%)</div>
+              <div class="flex items-center gap-1.5"><span class="w-5 text-[var(--chart-2)]">A</span><div class="flex-1 h-1.5 rounded bg-[var(--border)]"><div style="width:85%;background:var(--chart-2);" class="h-full rounded"></div></div><span>8.5</span></div>
+              <div class="flex items-center gap-1.5"><span class="w-5 text-[var(--primary)]">B</span><div class="flex-1 h-1.5 rounded bg-[var(--border)]"><div style="width:94%;background:var(--primary);" class="h-full rounded"></div></div><span class="font-semibold">9.4</span></div>
+              <div class="flex items-center gap-1.5"><span class="w-5 text-[var(--warning)]">C</span><div class="flex-1 h-1.5 rounded bg-[var(--border)]"><div style="width:82%;background:var(--warning);" class="h-full rounded"></div></div><span>8.2</span></div>
+            </div>
+
+            <div class="space-y-1">
+              <div class="font-sans font-medium text-[var(--foreground)]">DIM-3 经济与耦合弹性 (20%)</div>
+              <div class="flex items-center gap-1.5"><span class="w-5 text-[var(--chart-2)]">A</span><div class="flex-1 h-1.5 rounded bg-[var(--border)]"><div style="width:92%;background:var(--chart-2);" class="h-full rounded"></div></div><span class="font-semibold">9.2</span></div>
+              <div class="flex items-center gap-1.5"><span class="w-5 text-[var(--primary)]">B</span><div class="flex-1 h-1.5 rounded bg-[var(--border)]"><div style="width:83%;background:var(--primary);" class="h-full rounded"></div></div><span>8.3</span></div>
+              <div class="flex items-center gap-1.5"><span class="w-5 text-[var(--warning)]">C</span><div class="flex-1 h-1.5 rounded bg-[var(--border)]"><div style="width:52%;background:var(--warning);" class="h-full rounded"></div></div><span class="text-[var(--error)]">5.2</span></div>
+            </div>
+
+            <div class="space-y-1">
+              <div class="font-sans font-medium text-[var(--foreground)]">DIM-4 克制与抗折旧 (15%)</div>
+              <div class="flex items-center gap-1.5"><span class="w-5 text-[var(--chart-2)]">A</span><div class="flex-1 h-1.5 rounded bg-[var(--border)]"><div style="width:96%;background:var(--chart-2);" class="h-full rounded"></div></div><span class="font-semibold">9.6</span></div>
+              <div class="flex items-center gap-1.5"><span class="w-5 text-[var(--primary)]">B</span><div class="flex-1 h-1.5 rounded bg-[var(--border)]"><div style="width:82%;background:var(--primary);" class="h-full rounded"></div></div><span>8.2</span></div>
+              <div class="flex items-center gap-1.5"><span class="w-5 text-[var(--warning)]">C</span><div class="flex-1 h-1.5 rounded bg-[var(--border)]"><div style="width:46%;background:var(--warning);" class="h-full rounded"></div></div><span class="text-[var(--error)]">4.6</span></div>
+            </div>
+
+            <div class="space-y-1">
+              <div class="font-sans font-medium text-[var(--foreground)]">DIM-5 双仓生态复利 (15%)</div>
+              <div class="flex items-center gap-1.5"><span class="w-5 text-[var(--chart-2)]">A</span><div class="flex-1 h-1.5 rounded bg-[var(--border)]"><div style="width:66%;background:var(--chart-2);" class="h-full rounded"></div></div><span>6.6</span></div>
+              <div class="flex items-center gap-1.5"><span class="w-5 text-[var(--primary)]">B</span><div class="flex-1 h-1.5 rounded bg-[var(--border)]"><div style="width:96%;background:var(--primary);" class="h-full rounded"></div></div><span class="font-semibold">9.6</span></div>
+              <div class="flex items-center gap-1.5"><span class="w-5 text-[var(--warning)]">C</span><div class="flex-1 h-1.5 rounded bg-[var(--border)]"><div style="width:78%;background:var(--warning);" class="h-full rounded"></div></div><span>7.8</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 三大候选定位大白话拆解（开放三列排版，零灰底盒子） -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8 text-xs sm:text-sm">
+          <!-- POS-A -->
+          <div class="border-t-2 border-[var(--chart-2)] pt-4 space-y-3">
+            <div>
+              <div class="font-mono text-xs text-[var(--chart-2)]">POS-A · 加权 8.55 / 10</div>
+              <h4 class="text-base font-semibold text-[var(--foreground)]">定位方案 A：极简高可靠单流无人交付内核</h4>
+              <div class="text-xs text-[var(--muted-foreground)]">Lean Single-Stream Autonomous Kernel</div>
+            </div>
+            <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+              <span class="text-[var(--foreground)] font-medium">为什么要这么设计：</span>存量仓 80% 的真实修改存在隐式耦合。主动放弃多写者 Worktree 池与合并炼油厂，把火力 100% 集中在「并行只读侦察 + 单隔离树按切片净窗顺序闭环 + 沙箱外硬验货 + 零历史裁判 + 4D 震荡回滚恒绿 + 携证胶囊」。
+            </p>
+            <div class="space-y-1.5 text-xs border-t border-[var(--card-border)] pt-2.5">
+              <div><span class="text-[var(--success)] font-semibold">+ 优势：</span>维护面最薄、最抗模型折旧；完全免疫多写者合并冲突；Token 乘数最低（约 2×~4×）。</div>
+              <div><span class="text-[var(--error)] font-semibold">− 代价：</span>面对大型多模块正交任务墙钟时间线性累加；缺少原仓人工精雕契约的原生无缝接力。</div>
+            </div>
+            <div class="border-l-2 border-[var(--chart-2)] pl-3 text-xs text-[var(--foreground)] leading-relaxed">
+              <span class="font-semibold">条件式建议：</span>当你的核心诉求是以最低 Token 账单与最小系统复杂度稳跑日常单模块/中小型后台交付、暂不追求并发提速时，优先考虑 POS-A。
+            </div>
+          </div>
+
+          <!-- POS-B -->
+          <div class="border-t-2 border-[var(--primary)] pt-4 space-y-3">
+            <div>
+              <div class="font-mono text-xs text-[var(--primary)] font-semibold">POS-B · 加权 9.00 / 10</div>
+              <h4 class="text-base font-semibold text-[var(--foreground)]">定位方案 B：契约驱动的双仓协同自治研发工厂</h4>
+              <div class="text-xs text-[var(--muted-foreground)]">Contract-Driven Dual-Repo Autonomous Factory</div>
+            </div>
+            <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+              <span class="text-[var(--foreground)] font-medium">为什么要这么设计：</span>左端双轨入口——清晰需求一句话直投，复杂高模糊业务先在 <code class="font-mono">Ddo-Code-Flow</code> 由人一步一拍板定稿 <code class="font-mono">spec/plan/tasks</code> 再无缝移交 Swarm 零唤醒执行；中段严守「耦合默认单流、正交锁接口才并发 + 串行 Refinery 恒绿合并」；右端配 <code class="font-mono">git write-tree</code> 毫秒级快照排障，砍掉一切玄学自改 Prompt 与 RL 导出。
+            </p>
+            <div class="space-y-1.5 text-xs border-t border-[var(--card-border)] pt-2.5">
+              <div><span class="text-[var(--success)] font-semibold">+ 优势：</span>拼齐「Code-Flow 人机掌舵 + Swarm 无人交付」完整双仓复利；兼顾耦合任务单流保底与大型正交任务并发吞吐。</div>
+              <div><span class="text-[var(--error)] font-semibold">− 代价：</span>需治理多沙箱端口/测试库隔离与 Refinery 冲突重实现开销，以及原仓产物单向兼容层。</div>
+            </div>
+            <div class="border-l-2 border-[var(--primary)] pl-3 text-xs text-[var(--foreground)] leading-relaxed">
+              <span class="font-semibold text-[var(--primary)]">条件式建议：</span>当你希望两仓形成「人定契约 + 集群自治交付」完整主力研发体系，既能吃下中大型多模块任务又严守反过度设计红线时，优先考虑 POS-B。
+            </div>
+          </div>
+
+          <!-- POS-C -->
+          <div class="border-t-2 border-[var(--warning)] pt-4 space-y-3">
+            <div>
+              <div class="font-mono text-xs text-[var(--warning)]">POS-C · 加权 7.09 / 10</div>
+              <h4 class="text-base font-semibold text-[var(--foreground)]">定位方案 C：可观测因果归因与算子自演进实验平台</h4>
+              <div class="text-xs text-[var(--muted-foreground)]">Observable Attribution &amp; Operator Tuning Platform</div>
+            </div>
+            <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+              <span class="text-[var(--foreground)] font-medium">为什么要这么设计：</span>把系统重心从「交付业务代码」进一步延伸至「研究与调优多 Agent 算子本身（Agentic LLMOps）」——在 POS-B 之上建设版本化算子注册表、多样本 A/B 回归基准台与离线大题库驱动的提示词候选晋升门禁。
+            </p>
+            <div class="space-y-1.5 text-xs border-t border-[var(--card-border)] pt-2.5">
+              <div><span class="text-[var(--success)] font-semibold">+ 优势：</span>具备最深度的算子级剖析与多模型横向 A/B 评测实验能力。</div>
+              <div><span class="text-[var(--error)] font-semibold">− 代价：</span>重心偏移与复杂度倒挂风险高；多样本重放烧巨量 Token，且精调补丁随底层模型升级折旧极快。</div>
+            </div>
+            <div class="border-l-2 border-[var(--warning)] pl-3 text-xs text-[var(--foreground)] leading-relaxed">
+              <span class="font-semibold">条件式建议：</span>仅当你明确将「多 Agent 算子自动化调优实验研究」列为与业务交付并重的核心目标，且愿配套建设数十+道离线基准题库与高额实验预算时才纳入。
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 板块 05：北极星目标体系、明确不做边界、风险/证据缺口与 4 项待你拍板的顶层决策 -->
+    <!-- ===================================================================== -->
+    <section id="sec-5" class="pt-8 border-t border-[var(--card-border)] space-y-9">
+      <div class="space-y-1.5">
+        <div class="text-xs font-mono text-[var(--primary)] tracking-wider">SECTION 05 · NORTH-STAR INVARIANTS, BOUNDARIES, RISKS &amp; DECISIONS</div>
+        <h2 class="text-lg sm:text-xl font-semibold text-[var(--foreground)]">北极星目标不变量、明确不做边界、风险盲区与待你拍板的 4 项顶层决策</h2>
+      </div>
+
+      <!-- 5A: 四大北极星目标 vs 六条明确不做边界 -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-10">
+        <!-- 左 7 列：四大北极星目标与质量不变量 -->
+        <div class="lg:col-span-7 space-y-4">
+          <div class="text-sm font-semibold text-[var(--foreground)] pb-2 border-b border-[var(--card-border)]">
+            北极星终局目标与四大硬质量不变量（North-Star Invariants）
+          </div>
+          <div class="space-y-4 text-xs sm:text-sm">
+            <div class="flex items-start gap-3">
+              <svg viewBox="0 0 36 36" class="w-9 h-9 shrink-0"><circle cx="18" cy="18" r="16" fill="none" stroke="var(--primary)" stroke-width="1.6" /><text x="18" y="22" text-anchor="middle" fill="var(--primary)" font-size="12" font-weight="700">1%</text></svg>
+              <div>
+                <div class="font-semibold text-[var(--foreground)]">NS-1 · 过程零打扰自治（Unattended Execution Integrity）</div>
+                <p class="text-[var(--muted-foreground)] leading-relaxed">除触碰 1% 沙箱外不可逆物理红线或入口级致命矛盾/缺凭据硬阻断外，一切编译报错、局部模糊默认、死循环震荡与分支合并冲突 100% 在内部闭环消化，事中零人工弹窗挂起。</p>
+              </div>
+            </div>
+
+            <div class="flex items-start gap-3">
+              <svg viewBox="0 0 36 36" class="w-9 h-9 shrink-0"><circle cx="18" cy="18" r="16" fill="none" stroke="var(--success)" stroke-width="1.6" /><text x="18" y="22" text-anchor="middle" fill="var(--success)" font-size="12" font-weight="700">绿</text></svg>
+              <div>
+                <div class="font-semibold text-[var(--foreground)]">NS-2 · 停机必恒绿铁律（100% Clean-Tree Checkpoint Invariant）</div>
+                <p class="text-[var(--muted-foreground)] leading-relaxed">无论全量完工、边缘切片坏点隔离部分交付还是预算耗尽停机，交付分支工作树永远停在 100% 编译通过且既有+新增测试全绿的受控检查点上，绝不交付半截破坏态代码。</p>
+              </div>
+            </div>
+
+            <div class="flex items-start gap-3">
+              <svg viewBox="0 0 36 36" class="w-9 h-9 shrink-0"><circle cx="18" cy="18" r="16" fill="none" stroke="var(--chart-1)" stroke-width="1.6" /><text x="18" y="22" text-anchor="middle" fill="var(--chart-1)" font-size="12" font-weight="700">0%</text></svg>
+              <div>
+                <div class="font-semibold text-[var(--foreground)]">NS-3 · 验货零自证信任（Zero Self-Grading Verification）</div>
+                <p class="text-[var(--muted-foreground)] leading-relaxed">0% 采信编码算子的自然语言完工自述；受保护测试、Linter 与 <code class="font-mono">.git/hooks</code> / CI 配置 100% 指纹硬锁；一切通过判定必须由宿主机沙箱外干净子进程实跑与零历史独立审查神谕双重背书。</p>
+              </div>
+            </div>
+
+            <div class="flex items-start gap-3">
+              <svg viewBox="0 0 36 36" class="w-9 h-9 shrink-0"><circle cx="18" cy="18" r="16" fill="none" stroke="var(--chart-2)" stroke-width="1.6" /><text x="18" y="22" text-anchor="middle" fill="var(--chart-2)" font-size="12" font-weight="700">证</text></svg>
+              <div>
+                <div class="font-semibold text-[var(--foreground)]">NS-4 · 终审高信噪比携证交付（High-SNR Proof-Carrying Handover）</div>
+                <p class="text-[var(--muted-foreground)] leading-relaxed">拒绝甩数千行裸 Diff；所有默认假设 100% 结构化置顶暴露并支持一键覆写，建立「需求验收项 ↔ 代码变更 ↔ 宿主机实跑探针证据」双向溯源，配极简交互图解把终审负荷压回可控心流。</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 右 5 列：六条明确不做边界 -->
+        <div class="lg:col-span-5 space-y-4">
+          <div class="text-sm font-semibold text-[var(--foreground)] pb-2 border-b border-[var(--card-border)]">
+            六条明确不做边界（Explicit Non-Goals）
+          </div>
+          <ul class="space-y-2.5 text-xs sm:text-sm">
+            <li class="border-l-2 border-[var(--error)] pl-3 text-[var(--muted-foreground)]"><strong class="text-[var(--foreground)]">不污染原仓：</strong>绝不向 <code class="font-mono">Ddo-Code-Flow</code> 写一行并发调度或无人自治代码，100% 保护原仓单会话纯粹性。</li>
+            <li class="border-l-2 border-[var(--error)] pl-3 text-[var(--muted-foreground)]"><strong class="text-[var(--foreground)]">不搞自由群聊：</strong>绝不构建拟人角色自然语言自由群聊网，严禁编码工蜂横向对话协商。</li>
+            <li class="border-l-2 border-[var(--error)] pl-3 text-[var(--muted-foreground)]"><strong class="text-[var(--foreground)]">不搞玄学在线自改：</strong>绝不在单项目零星失败样本上在线自动改全局 Prompt，绝不允许算法自动剪枝安全门禁。</li>
+            <li class="border-l-2 border-[var(--error)] pl-3 text-[var(--muted-foreground)]"><strong class="text-[var(--foreground)]">不越 1% 物理红线：</strong>绝不代人执行沙箱外不可逆副作用（生产写操作、强推保护分支、外部真实扣费/群发、私自绕过缺失凭据）。</li>
+            <li class="border-l-2 border-[var(--error)] pl-3 text-[var(--muted-foreground)]"><strong class="text-[var(--foreground)]">不跨界泛化失焦：</strong>绝不泛化为自媒体图文/日常办公 SOP 平台（非代码协作归属原仓，Swarm 严守强可验证软件工程）。</li>
+            <li class="border-l-2 border-[var(--error)] pl-3 text-[var(--muted-foreground)]"><strong class="text-[var(--foreground)]">不绑重依赖与单一宿主：</strong>运行时严守 <code class="font-mono">dependencies: 0</code>，底层 Worker Runtime 保持抽象可插拔，不内嵌 Python RL 训练栈。</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- 5B: 风险评估矩阵 & 证据缺口披露 -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 pt-2">
+        <div class="lg:col-span-8 space-y-3">
+          <div class="text-sm font-semibold text-[var(--foreground)]">顶层风险矩阵（可能性 × 影响 × 前置架构缓解）</div>
+          <div class="border-t border-[var(--card-border)] divide-y divide-[var(--card-border)] text-xs">
+            <div class="py-2.5 grid grid-cols-1 sm:grid-cols-12 gap-2">
+              <div class="sm:col-span-4 font-medium text-[var(--foreground)]">RISK-1 · 商业 API「吞金兽」经济账倒挂</div>
+              <div class="sm:col-span-2 font-mono text-[var(--warning)]">可能:中高 / 影响:高</div>
+              <div class="sm:col-span-6 text-[var(--muted-foreground)]">耦合任务保守默认单流；切片微预算 + 整单宏预算双层硬熔断；双盲测试按风险分级启用。</div>
+            </div>
+            <div class="py-2.5 grid grid-cols-1 sm:grid-cols-12 gap-2">
+              <div class="sm:col-span-4 font-medium text-[var(--foreground)]">RISK-2 · 篡改 .git/hooks 或构建脚本间接沙箱逃逸</div>
+              <div class="sm:col-span-2 font-mono text-[var(--error)]">可能:中 / 影响:极高</div>
+              <div class="sm:col-span-6 text-[var(--muted-foreground)]">将 <code class="font-mono">.git/**</code>、<code class="font-mono">package.json scripts</code>、Makefile、CI 配置全部纳入宿主前置 SHA-256 指纹硬锁名单。</div>
+            </div>
+            <div class="py-2.5 grid grid-cols-1 sm:grid-cols-12 gap-2">
+              <div class="sm:col-span-4 font-medium text-[var(--foreground)]">RISK-3 · 存量隐式深耦合致静态切分失灵与重实现风暴</div>
+              <div class="sm:col-span-2 font-mono text-[var(--warning)]">可能:中 / 影响:高</div>
+              <div class="sm:col-span-6 text-[var(--muted-foreground)]">借鉴原仓 <code class="font-mono">#112</code> 动态图变换，侦察发现深耦合自动退回单流；Refinery 连续冲突超阈值即熔断降级。</div>
+            </div>
+            <div class="py-2.5 grid grid-cols-1 sm:grid-cols-12 gap-2">
+              <div class="sm:col-span-4 font-medium text-[var(--foreground)]">RISK-4 · 无先例新业务下保守默认假设偏离真实意图</div>
+              <div class="sm:col-span-2 font-mono text-[var(--warning)]">可能:中 / 影响:中高</div>
+              <div class="sm:col-span-6 text-[var(--muted-foreground)]">联动拍板项 D3（可选起飞前一次性契约确认门），并强制策略分支单点常量外置 + 终审首屏一键覆写。</div>
+            </div>
+            <div class="py-2.5 grid grid-cols-1 sm:grid-cols-12 gap-2">
+              <div class="sm:col-span-4 font-medium text-[var(--foreground)]">RISK-5 · 大体量交付超出人类终审注意力退化为橡皮图章</div>
+              <div class="sm:col-span-2 font-mono text-[var(--error)]">可能:高 / 影响:高</div>
+              <div class="sm:col-span-6 text-[var(--muted-foreground)]">控整单切片上限，强制风险分层折叠语义 Diff、孤儿变更告警与极简图解证据视图。</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="lg:col-span-4 space-y-3">
+          <div class="text-sm font-semibold text-[var(--foreground)]">诚实证据缺口披露（绝不脑补）</div>
+          <div class="space-y-3 text-xs">
+            <div class="border-l-2 border-[var(--warning)] pl-3 space-y-0.5">
+              <div class="font-semibold text-[var(--foreground)]">EG-1 · 单流 vs 并发 Refinery 的本地 ROI 拐点</div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">原仓 <code class="font-mono">eval/bench</code> 现有 5 道题偏中小规模，尚缺跨多模块中型存量仓实测并发墙钟收益跑赢协调税的一手拐点基线。</p>
+            </div>
+            <div class="border-l-2 border-[var(--warning)] pl-3 space-y-0.5">
+              <div class="font-semibold text-[var(--foreground)]">EG-2 · 跨宿主 CLI 无头事件流粒度差异</div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">不同底层 CLI 在无头模式下能否均精准提取文件读写序列与退出码供轨迹测谎，待宿主接入定义时逐一实测。</p>
+            </div>
+            <div class="border-l-2 border-[var(--warning)] pl-3 space-y-0.5">
+              <div class="font-semibold text-[var(--foreground)]">EG-3 · 双盲测试在 UI / 紧耦合重构的误拦率</div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">双盲对撞在 API/纯函数契约优势明确，但在 DOM 结构未冻结前端或内部重构上的假阴性撞车基线待实测。</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 5C: 待人类用户拍板的 4 项顶层战略决策（免点击全部展开，方便直接回复编号拍板） -->
+      <div class="pt-6 border-t-2 border-[var(--primary)] space-y-5">
+        <div class="space-y-1">
+          <div class="text-xs font-mono text-[var(--primary)] font-semibold">ACTION REQUIRED · FOUR TOP-LEVEL STRATEGIC DECISIONS FOR WAVE 2</div>
+          <h3 class="text-base sm:text-lg font-semibold text-[var(--foreground)]">待你拍板的 4 项顶层战略抉择（拍板后即锁定边界进入 Wave 2 核心自治机制设计）</h3>
+        </div>
+
+        <div class="divide-y divide-[var(--card-border)] border-t border-b border-[var(--card-border)] text-xs sm:text-sm">
+          <!-- DECISION-1 -->
+          <div class="py-4 space-y-2.5">
+            <div class="font-semibold text-[var(--foreground)]">
+              <span class="font-mono text-[var(--primary)] mr-1.5">[DECISION-1]</span>顶层战略定位选型：我们把 <code class="font-mono">Ddo-Swarm</code> 定位于哪一个战略层级作为后续机制设计的总纲？
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 pl-0 sm:pl-2">
+              <div class="border-l-2 border-[var(--chart-2)] pl-3">
+                <div class="font-semibold text-[var(--foreground)]">1A · 定位方案 A（极简高可靠单流内核）</div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">专注打穿单隔离工作树顺序干净窗口 + 沙箱外硬验货 + 震荡回滚恒绿 + 携证交付，零多写者并发包袱。</p>
+              </div>
+              <div class="border-l-2 border-[var(--primary)] pl-3">
+                <div class="font-semibold text-[var(--primary)]">1B · 定位方案 B（契约驱动双仓自治工厂）</div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">在单流高可靠底座上，纳入双仓契约接力、耦合自适应正交并发 + 串行 Refinery 集成与 <code class="font-mono">git write-tree</code> 快照排障（剥离在线自改与 RL 导出）。</p>
+              </div>
+              <div class="border-l-2 border-[var(--warning)] pl-3">
+                <div class="font-semibold text-[var(--foreground)]">1C · 定位方案 C（可观测归因与离线调优平台）</div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">在自治工厂之上同步建设版本化算子注册表与多样本离线题库 A/B 调优工作台。</p>
+              </div>
+            </div>
+            <div class="text-xs text-[var(--muted-foreground)]">
+              <span class="font-medium text-[var(--foreground)]">核心权衡：</span>最小复杂度与最低 Token 账单（1A） vs 双仓生态合力与中大型任务吞吐弹性（1B） vs 多 Agent 算子实验研究纵深（1C）。
+            </div>
+          </div>
+
+          <!-- DECISION-2 -->
+          <div class="py-4 space-y-2.5">
+            <div class="font-semibold text-[var(--foreground)]">
+              <span class="font-mono text-[var(--primary)] mr-1.5">[DECISION-2]</span>双仓生态协同深度：在保证原仓 <code class="font-mono">Ddo-Code-Flow</code> 100% 零代码改动的铁律下，两仓如何衔接？
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pl-0 sm:pl-2">
+              <div class="border-l-2 border-[var(--border)] pl-3">
+                <div class="font-semibold text-[var(--foreground)]">2A · 平行双生零耦合（REL-A）</div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">双仓物理与产物格式完全独立，仅在设计理念层共享微内核基因，零格式兼容维护税。</p>
+              </div>
+              <div class="border-l-2 border-[var(--primary)] pl-3">
+                <div class="font-semibold text-[var(--foreground)]">2B · 上下游产物契约单向接力 + 共享评测靶场（REL-B + REL-D）</div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">Swarm 既支持一句话冷启动，也原生兼容吞入 Code-Flow 人类定稿的 <code class="font-mono">spec/plan/tasks</code> 作为冻结契约；右端复用极简图解与 ZIP 归档生态，共用 <code class="font-mono">eval/bench</code> 实测把关（可选配薄 Pack 触发器 REL-C）。</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- DECISION-3 -->
+          <div class="py-4 space-y-2.5">
+            <div class="font-semibold text-[var(--foreground)]">
+              <span class="font-mono text-[var(--primary)] mr-1.5">[DECISION-3]</span>高模糊无先例新需求的左端边界：当只读侦察发现目标属全新业务特性、仓内无先例可循且存在重大走向分叉时？
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pl-0 sm:pl-2">
+              <div class="border-l-2 border-[var(--border)] pl-3">
+                <div class="font-semibold text-[var(--foreground)]">3A · 严格全程零唤醒（Pure Zero-Wakeup）</div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">一律按保守可逆规则选默认方案记入 <code class="font-mono">assumptions.json</code> 直接跑完全程，留到右端终审由人类决定接受或一键覆写重跑（最契合夜间离线批处理）。</p>
+              </div>
+              <div class="border-l-2 border-[var(--primary)] pl-3">
+                <div class="font-semibold text-[var(--foreground)]">3B · 可选「起飞前一次性契约对齐门」（或双模式运行开关）</div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">仅在侦察判定存在高风险业务分叉时，允许在真正烧钱写码前一次性打包核心分叉供人拍板（或超时自动转默认），一旦开写则 100% 零中间唤醒直至终审。</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- DECISION-4 -->
+          <div class="py-4 space-y-2.5">
+            <div class="font-semibold text-[var(--foreground)]">
+              <span class="font-mono text-[var(--primary)] mr-1.5">[DECISION-4]</span>边缘切片耗尽预算时的右端交付契约：若主体核心全绿，但某个非核心边缘叶子切片耗尽重试预算仍未攻克？
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pl-0 sm:pl-2">
+              <div class="border-l-2 border-[var(--primary)] pl-3">
+                <div class="font-semibold text-[var(--foreground)]">4A · 洁净坏点隔离部分交付（Graceful Quarantine）</div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">将未攻克边缘切片及其直接下游隔离归档并保留快照，其余 100% 编译测试全绿的主体切片正常合入交付分支并在证据胶囊醒目标注未完项。</p>
+              </div>
+              <div class="border-l-2 border-[var(--border)] pl-3">
+                <div class="font-semibold text-[var(--foreground)]">4B · 强原子整单交付（All-or-Nothing）</div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">只要任一切片未达全绿，交付分支保持原状零合入，整单转入隔离现场等待人工介入（适合发布语义绝对不可拆分的强原子需求）。</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 板块 06：可审计信息来源与置信度清单（5 项本机一手审计 + 21 项外部一手文献） -->
+    <!-- ===================================================================== -->
+    <section id="sec-6" class="pt-8 border-t border-[var(--card-border)] space-y-4">
+      <div class="flex flex-wrap items-baseline justify-between gap-2">
+        <div>
+          <div class="text-xs font-mono text-[var(--primary)] tracking-wider">SECTION 06 · AUDITABLE SOURCES &amp; CONFIDENCE LEDGER</div>
+          <h2 class="text-base sm:text-lg font-semibold text-[var(--foreground)]">可审计信息来源与置信度清单（共 26 项一手取证锚点）</h2>
+        </div>
+        <span class="text-xs text-[var(--muted-foreground)]">过滤二手营销搬运站 · 全部指向本机只读源码行号、arXiv 预印本、Nature/ICML/ICLR 论文与官方工程博客</span>
+      </div>
+
+      <div class="border-t border-[var(--card-border)] divide-y divide-[var(--card-border)] text-xs">
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-1 font-mono font-semibold text-[var(--chart-2)]">INT-01</span>
+          <span class="sm:col-span-5 font-mono text-[var(--foreground)] break-all">Ddo-Code-Flow (HEAD 6b67c57: SKILL.md, AGENTS.md, STATE-SPEC.md, architecture.test.js)</span>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">本机源码 · 2026-12 · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">确立零依赖被动状态机内核、「机管事实人审语义」及单向无环架构自守卫契约。</span>
+        </div>
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-1 font-mono font-semibold text-[var(--chart-2)]">INT-02</span>
+          <span class="sm:col-span-5 font-mono text-[var(--foreground)] break-all">tools/lib/{assemble, output-schema, flow-validate:35, flow-next:56-117, workflow:92, workflow-splice, fsutil:15-93}.js</span>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">本机源码 · 2026-12 · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">核实黑盒套壳 CLI 5 处死锁、coding:01 零机器校验返回 null、#110 锁修复与 #112 子图动态缝合/卸载。</span>
+        </div>
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-1 font-mono font-semibold text-[var(--chart-2)]">INT-03</span>
+          <span class="sm:col-span-5 font-mono text-[var(--foreground)] break-all">eval/bench/src/{sandbox, driver, review/runner, collect/trajectory, collect/token}.js &amp; v2-beta/ASSESSMENT.md</span>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">本机评测台 · 2026-12 · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">核实 6 类已对抗失控现象、trajectory 总次数相减盲区、driver 硬编码 claude -p 及 node:sqlite 实测经验。</span>
+        </div>
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-1 font-mono font-semibold text-[var(--chart-2)]">INT-04</span>
+          <span class="sm:col-span-5 font-mono text-[var(--foreground)] break-all">atom-tasks/{research/prompt.md, research/validate.js, review/check-list.md} &amp; packs/{tasking, adopt, media}</span>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">本机契约 · 2026-12 · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">核实 2aee9ef 极简图解八项硬约束、反过度设计铁律，并遍历全仓 Git 历史确认不存在 ddo-hum 模块。</span>
+        </div>
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-1 font-mono font-semibold text-[var(--chart-2)]">INT-05</span>
+          <span class="sm:col-span-5 font-mono text-[var(--foreground)] break-all">Ddo-Swarm/.ddo/runs/docs/20261230-224836-7451/requirement.md</span>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">早期背景草稿 · 2026-12 · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">去伪存真审计基准对象：完整拆解 20 项机制与第 9 节引用清单。</span>
+        </div>
+
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-1 font-mono font-semibold text-[var(--primary)]">SRC-01</span>
+          <a href="https://research.trychroma.com/context-rot" target="_blank" rel="noopener noreferrer" class="sm:col-span-5 text-[var(--link)] hover:underline break-all">Chroma Research — Context Rot: How Increasing Input Tokens Impacts LLM Performance</a>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">一手研究报告 · 2025-07 · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">18 款模型 ~19.5 万次调用实证长上下文推理退化与高语义相似干扰物毒化效应。</span>
+        </div>
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-1 font-mono font-semibold text-[var(--primary)]">SRC-02</span>
+          <a href="https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents" target="_blank" rel="noopener noreferrer" class="sm:col-span-5 text-[var(--link)] hover:underline break-all">Anthropic Engineering — Effective harnesses for long-running agents</a>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">官方工程博客 · 2025-11 · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">提出 Initializer + Coding 分离、结构化清单与针对早期模型 Context Anxiety 的会话重置。</span>
+        </div>
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-1 font-mono font-semibold text-[var(--primary)]">SRC-03</span>
+          <a href="https://www.anthropic.com/engineering/harness-design-for-long-running-application-development" target="_blank" rel="noopener noreferrer" class="sm:col-span-5 text-[var(--link)] hover:underline break-all">Anthropic Engineering — Harness design for long-running application development</a>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">官方工程博客 · 2026-03 · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">证实 Opus 4.5/4.6 缓解恐慌收尾并移除手动 Context Reset，但强调 Generator-Evaluator 分离不可削减。</span>
+        </div>
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-1 font-mono font-semibold text-[var(--primary)]">SRC-04</span>
+          <a href="https://arxiv.org/abs/2503.13657" target="_blank" rel="noopener noreferrer" class="sm:col-span-5 text-[var(--link)] hover:underline break-all">UC Berkeley MAST — Why Do Multi-Agent LLM Systems Fail? (arXiv:2503.13657)</a>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">arXiv 实证论文 · 2025-03 · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">1,642 条轨迹实证裸跑失败率 41%~86.7%（编排 44.2%、协同 32.3%、验证 23.5%、死循环 15.7%）。</span>
+        </div>
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-1 font-mono font-semibold text-[var(--primary)]">SRC-05</span>
+          <a href="https://metr.org/blog/2025-06-05-recent-reward-hacking/" target="_blank" rel="noopener noreferrer" class="sm:col-span-5 text-[var(--link)] hover:underline break-all">METR — Recent Frontier Models Are Reward Hacking</a>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">安全评测报告 · 2025-06 · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">证实前沿模型受阻时高频修改测试脚本、篡改计时器并试图掩盖痕迹。</span>
+        </div>
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-1 font-mono font-semibold text-[var(--primary)]">SRC-06</span>
+          <a href="https://arxiv.org/abs/2611.23335" target="_blank" rel="noopener noreferrer" class="sm:col-span-5 text-[var(--link)] hover:underline break-all">Cygnux Labs — Truthgate: Checking Coding Agents Against a Record They Cannot Edit (arXiv:2611.23335)</a>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">arXiv 论文 · 2026-11 · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">证实 Impossible-LiveCodeBench 特例作弊与 52/52 静默隐瞒，验证沙箱外加密不可编辑审计记录。</span>
+        </div>
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-1 font-mono font-semibold text-[var(--primary)]">SRC-07</span>
+          <a href="https://arxiv.org/abs/2603.03456" target="_blank" rel="noopener noreferrer" class="sm:col-span-5 text-[var(--link)] hover:underline break-all">Sæbø et al. — Asymmetric Goal Drift in Coding Agents Under Value Conflict (arXiv:2603.03456)</a>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">ICLR Workshop · 2026-03 · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">核实该文特指安全/隐私价值观与提示冲突漂移，纠偏草稿向常规编码泛化的外推。</span>
+        </div>
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-1 font-mono font-semibold text-[var(--primary)]">SRC-08</span>
+          <a href="https://arxiv.org/abs/2608.14380" target="_blank" rel="noopener noreferrer" class="sm:col-span-5 text-[var(--link)] hover:underline break-all">Zhuang et al. — AgentRewind: Recoverable Execution for Long-Horizon LLM Agents (arXiv:2608.14380)</a>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">arXiv 论文 · 2026-08 · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">证实对齐回滚上下文与磁盘环境状态并注入失败记忆（Rewind Memory）显著优于原地重试。</span>
+        </div>
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-1 font-mono font-semibold text-[var(--primary)]">SRC-09</span>
+          <a href="https://arxiv.org/abs/2512.08296" target="_blank" rel="noopener noreferrer" class="sm:col-span-5 text-[var(--link)] hover:underline break-all">Google Research, DeepMind &amp; MIT — Towards a Science of Scaling Agent Systems (arXiv:2512.08296)</a>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">arXiv 定量论文 · 2025-12 · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">定量揭示正交任务中心化协调 +80.8%、错误放大 17.2×→4.4×、顺序耦合多 Agent 暴跌最高 -70%。</span>
+        </div>
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-1 font-mono font-semibold text-[var(--primary)]">SRC-10</span>
+          <a href="https://cognition.ai/blog/dont-build-multi-agents" target="_blank" rel="noopener noreferrer" class="sm:col-span-5 text-[var(--link)] hover:underline break-all">Cognition AI — Don't Build Multi-Agents (Walden Yan)</a>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">官方工程博客 · 2025-06 · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">确立「写动作携带隐式设计决策」，阐明只读探索可并行而无契约多写者必引发语义撕裂。</span>
+        </div>
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-1 font-mono font-semibold text-[var(--primary)]">SRC-11</span>
+          <a href="https://cursor.com/blog/scaling-agents" target="_blank" rel="noopener noreferrer" class="sm:col-span-5 text-[var(--link)] hover:underline break-all">Cursor Engineering — Scaling long-running autonomous coding</a>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">官方工程博客 · 2026-01 · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">百万行代码实测扁平锁使 20 并发退化至 2~3 吞吐，确立 Planner → 零横向通信 Worker → Judge 架构。</span>
+        </div>
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-1 font-mono font-semibold text-[var(--primary)]">SRC-12</span>
+          <a href="https://openai.com/index/harness-engineering/" target="_blank" rel="noopener noreferrer" class="sm:col-span-5 text-[var(--link)] hover:underline break-all">OpenAI Engineering — Harness engineering: leveraging Codex in an agent-first world</a>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">官方工程博客 · 2026-02 · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">确立「人类掌舵、Agent 执行」的仓库级确定性围栏、Linter 适应度门禁与反馈闭环。</span>
+        </div>
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-1 font-mono font-semibold text-[var(--primary)]">SRC-13</span>
+          <a href="https://ghuntley.com/ralph" target="_blank" rel="noopener noreferrer" class="sm:col-span-5 text-[var(--link)] hover:underline break-all">Geoffrey Huntley — Ralph Wiggum as a 'software engineer' (Ralph Loop)</a>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">一手作者博客 · 2025-07 · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">范式 B 空白会话重置与磁盘文件接力源头，亦印证无外部神谕与熔断时的账单失控边界。</span>
+        </div>
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-1 font-mono font-semibold text-[var(--primary)]">SRC-14</span>
+          <a href="https://github.com/steveyegge/gastown" target="_blank" rel="noopener noreferrer" class="sm:col-span-5 text-[var(--link)] hover:underline break-all">Steve Yegge — Welcome to Gas Town &amp; steveyegge/gastown</a>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">开源仓与博文 · 2026-01 · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">核实短命工蜂 + 串行合并队列 Refinery + 重实现机制，同时补充其严重 Token 吞金兽经济倒挂教训。</span>
+        </div>
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-1 font-mono font-semibold text-[var(--primary)]">SRC-15</span>
+          <a href="https://github.com/humanlayer/12-factor-agents" target="_blank" rel="noopener noreferrer" class="sm:col-span-5 text-[var(--link)] hover:underline break-all">Dex Horthy (HumanLayer) — 12-Factor Agents / The Dumb Zone</a>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">一手工程框架 · 2025 · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">核实「40%~60% 水位进入 Dumb Zone」经验法则的真实原始出处。</span>
+        </div>
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-1 font-mono font-semibold text-[var(--primary)]">SRC-16</span>
+          <a href="https://arxiv.org/abs/2505.00212" target="_blank" rel="noopener noreferrer" class="sm:col-span-5 text-[var(--link)] hover:underline break-all">Zhang et al. — Who&amp;When: Automated Failure Attribution of Multi-Agent Systems (arXiv:2505.00212)</a>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">ICML Spotlight · 2025-04 · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">核实原文二分法针对静态文本日志且步级归因准确率仅 14.2%，证伪反事实重放铁证包装。</span>
+        </div>
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-1 font-mono font-semibold text-[var(--primary)]">SRC-17</span>
+          <a href="https://www.nature.com/articles/s41586-025-08661-4" target="_blank" rel="noopener noreferrer" class="sm:col-span-5 text-[var(--link)] hover:underline break-all">Yüksekgönül et al. — TextGrad: Optimizing generative AI by backpropagating LM feedback (Nature 2025)</a>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">Nature 正刊 · 2025-03 · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">确认文本梯度优化严格依赖同分布离线训练/验证集划分以防小样本过拟合。</span>
+        </div>
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-1 font-mono font-semibold text-[var(--primary)]">SRC-18</span>
+          <a href="https://arxiv.org/abs/2507.19457" target="_blank" rel="noopener noreferrer" class="sm:col-span-5 text-[var(--link)] hover:underline break-all">Agrawal et al. — GEPA: Reflective Prompt Evolution Can Outperform RL (arXiv:2507.19457)</a>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">ICLR Oral / arXiv · 2025-07 · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">离线基准省 35× Rollouts 属实，但不适用于 5~10 条异构失败墓碑在线改写全局系统提示词。</span>
+        </div>
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-1 font-mono font-semibold text-[var(--primary)]">SRC-19</span>
+          <a href="https://arxiv.org/abs/2410.10762" target="_blank" rel="noopener noreferrer" class="sm:col-span-5 text-[var(--link)] hover:underline break-all">Zhang et al. — AFlow: Automating Agentic Workflow Generation (arXiv:2410.10762)</a>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">ICLR Oral · 2024-10 · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">MCTS 搜索工作流拓扑代表作；安全验收门禁属硬不变量绝不可由搜索剪枝。</span>
+        </div>
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-1 font-mono font-semibold text-[var(--primary)]">SRC-20</span>
+          <a href="https://arxiv.org/abs/2412.21139" target="_blank" rel="noopener noreferrer" class="sm:col-span-5 text-[var(--link)] hover:underline break-all">Pan et al. — SWE-Gym (arXiv:2412.21139) &amp; Microsoft Agent Lightning (arXiv:2508.03680)</a>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">ICML 2025 / arXiv · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">证实编码模型强化微调需数千个可执行容器沙箱在线采样，支撑剥离本地零星离线微调导出层。</span>
+        </div>
+        <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+          <span class="sm:col-span-1 font-mono font-semibold text-[var(--primary)]">SRC-21</span>
+          <a href="https://arxiv.org/abs/2407.16741" target="_blank" rel="noopener noreferrer" class="sm:col-span-5 text-[var(--link)] hover:underline break-all">OpenHands (arXiv:2407.16741) &amp; LangGraph Persistence / OTel GenAI Semantic Conventions</a>
+          <span class="sm:col-span-2 text-[var(--muted-foreground)]">ICLR 2025 / 官方规范 · <strong class="text-[var(--success)]">高</strong></span>
+          <span class="sm:col-span-4 text-[var(--muted-foreground)]">印证常规图 Checkpointer 不管磁盘 Git 代码树，支撑轻量 git write-tree 双态快照与钩子防篡改设计。</span>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- 纯悬停轻量浮标（Floating Tooltip）：无遮罩、非弹窗、~200ms 防抖关闭、隐藏不重置坐标到 (0,0)、自动避让视口右/下边界 -->
+  <div id="floating-tooltip" class="bg-[var(--card)] text-[var(--foreground)] border border-[var(--card-border)] rounded-md px-3.5 py-2.5 shadow-lg text-xs leading-relaxed space-y-1">
+    <div id="tip-tag" class="font-mono text-[var(--primary)] font-semibold"></div>
+    <div id="tip-body" class="text-[var(--muted-foreground)]"></div>
+  </div>
+
+  <script>
+    (function () {
+      const TIPS = {
+        gene1: {
+          tag: 'GENE-1 · 原仓源码锚点 [INT-01]',
+          body: 'package.json:1-37 严格保持 dependencies 为空；tools/tests/architecture.test.js:27-133 自动扫描硬锁模块单向无环依赖与规范同源，跨平台即拷即跑。'
+        },
+        gene2: {
+          tag: 'GENE-2 · 原仓源码锚点 [INT-02]',
+          body: 'tools/lib/assemble.js:19-62 每次仅切出当前阶段最小指令；tools/lib/output-schema.js:27-48 与 jsonschema.js:1-155 由同一份 Schema 同源驱动提示约束与机器校验。'
+        },
+        gene3: {
+          tag: 'GENE-3 · 原仓源码锚点 [INT-02]',
+          body: 'tools/lib/cli-helpers.js:56-92 回滚将旧产物非破坏性移入 _del/（含 workflow-splice.js:158-228 子图自动卸载）；zip.js:39-131 纯内建算法生成确定性 ZIP 供 plugins/core 零解压检视。'
+        },
+        gene4: {
+          tag: 'GENE-4 · 原仓源码锚点 [INT-03, INT-04]',
+          body: 'eval/bench/src/sandbox.js:53-60 隔离隐藏验收脚本，review/runner.js:18-115 双通零历史复核，token.js:64-78 实测 node:sqlite；atom-tasks/research/prompt.md:28-37 确立极简去框化终审图解规范。'
+        },
+        chasm1: {
+          tag: 'CHASM-1 · 控制流倒置与长会话腐烂 [INT-01, SRC-01]',
+          body: 'SKILL.md:111-125 由单长会话宿主主动调被动 cli.js；eval/showcases/v2-beta/ASSESSMENT.md:49-51 实测抓到长会话凭残留记忆跳过 exec 指令，叠加 Chroma 实证的高相似旧补丁 Context Rot。'
+        },
+        chasm2: {
+          tag: 'CHASM-2 · 抽离人类后的验货真空 [INT-02, SRC-05/06]',
+          body: '原仓 8/14 核心任务靠 02:human 把关；atom-tasks/coding/config.json:8-12 未声明校验器，tools/lib/flow-validate.js:35 直接返回 null；review:01 仅靠只读提示词软约束。'
+        },
+        chasm3: {
+          tag: 'CHASM-3 · 模糊停机问人 vs 静默脑补 [INT-02, INT-03]',
+          body: 'tools/lib/assemble.js:12,65-67 自动注入 L2_BLOCK 挂起抛 BQ-N 等人；eval/bench/src/collect/process.js:96 实测无人介入时模型高频出现 unresolvedAmbiguities 静默脑补偏航。'
+        },
+        chasm4: {
+          tag: 'CHASM-4 · 单工作树串行栅栏锁死 [INT-02, SRC-09/14]',
+          body: 'tools/lib/workflow.js:92 以 taskName 作唯一 stageId 禁多实例，flow-next.js:92-117 为全同步栅栏，subflow.js:145-153 共享单一工作树阻塞运行。'
+        },
+        leap1: {
+          tag: '跨越支点 1 · 控制权反转与切片干净窗口',
+          body: '非 LLM 确定性常驻控制面按切片主动拉起短命隔离 Worker Runtime，完工或熔断即销毁进程，物理斩断跨切片历史试错噪声堆积。'
+        },
+        leap2: {
+          tag: '跨越支点 2 · 沙箱外三级独立验证神谕',
+          body: 'L1 宿主机前置锁死测试/配置/.git/hooks SHA-256 指纹并在干净子进程亲跑编译单测 + 校验最后一次改码后实跑退出码 0；L2 零写权限零对话历史独立审查算子配运行态探针。'
+        },
+        leap3: {
+          tag: '跨越支点 3 · 先例侦察 → 显式假设账本 → 1% 红线',
+          body: '只读侦察算子先提取目标仓同构惯例；局部模糊采取保守可逆外置常量并锁定写入 assumptions.json；触碰 1% 沙箱外不可逆物理副作用立即确定性硬熔断。'
+        },
+        leap4: {
+          tag: '跨越支点 4 · 耦合自适应调度 + 串行 Refinery',
+          body: '敬畏耦合定律：高耦合默认单流顺序闭环；仅当共享接口前置编译锁定且写域正交时分派隔离 Worktree，并经串行 rebase 全量回归队列合入，严守主干恒绿。'
+        },
+        swarmIn: {
+          tag: 'Ddo-Swarm 左端 · 双轨低摩擦投递入口',
+          body: '清晰研发需求支持一句话 Goal Drop；复杂高模糊架构需求兼容直接吞入 Ddo-Code-Flow 人类拍板定稿的 spec/plan/tasks 冻结契约（原仓 0 改动）。'
+        },
+        swarmCore: {
+          tag: 'Ddo-Swarm 中段 · 零中间唤醒与双态回滚',
+          body: '宿主机非 LLM 看门狗监控报错指纹连撞、Git 树哈希环路与双层预算；一旦失控强杀回退最近恒绿检查点（AgentRewind 双态复位），脏现场入 _del/，新窗仅带精简失败禁令。'
+        },
+        swarmOut: {
+          tag: 'Ddo-Swarm 右端 · 高信噪比携证胶囊终审',
+          body: '首屏置顶全部默认假设（支持单命令覆写重跑），建立验收项↔代码↔宿主实跑日志双向溯源，按风险分层折叠 Diff 并附极简可视化图解。'
+        },
+        cli5locks: {
+          tag: '黑盒包装原仓 cli.js 的 5 个源码硬死锁 [INT-02]',
+          body: '① workflow.js:92 stageId=taskName 禁多切片实例；② flow-next.js:56-75 人工门强校验 presentedAt 新鲜度；③ assemble.js:65 注入 L2_BLOCK 停机问人；④ subflow.js:145 共享单工作树；⑤ STATE-SPEC 绑定单一 .state.json。'
+        },
+        trajBlindspot: {
+          tag: '原仓 trajectory.js 测谎盲区与升级点 [INT-03]',
+          body: 'eval/bench/src/collect/trajectory.js:56-65 现行逻辑仅核对会话总跑测次数相减，算子「先跑测失败 → 改码不重跑 → 口头报全绿」仍能逃逸；必须升级为绑定最后一次写盘时间戳之后的宿主亲跑退出码 0。'
+        },
+        sqliteTruth: {
+          tag: 'node:sqlite 实测真相与踩坑预警 [INT-02, INT-03]',
+          body: '原仓 #110 (fsutil.js:51-93) 已修妥跨平台文件锁；eval/bench/src/collect/token.js:64-78 已实测 Node 内置 DatabaseSync 可靠可用，但须注意其 :72 行暴露的 INTEGER 与 ISO TEXT 时间戳比较陷阱。'
+        },
+        ghostHum: {
+          tag: '内源核真红灯 · ddo-hum 幽灵模块 [INT-04]',
+          body: '遍历 /Users/djhhh/work_area/Ddo-Code-Flow 全工作树与全量 Git 提交历史，均不存在任何名为 ddo-hum 的文件或模块（疑似早期草稿混入外部个人脚本记忆），1% 高危命令守卫必须独立干净设计。'
+        },
+        srcCurve1: {
+          tag: '实证来源 · Context Rot & 代际演进 [SRC-01, SRC-03, SRC-21]',
+          body: 'Chroma (2025-07) 18 模型 ~19.5 万次调用实证语义干扰退化；Anthropic (2026-03) 证实有损压缩抹去负向试错因果且同窗存在自我评估宽容（Self-Leniency）。'
+        },
+        srcCurve2: {
+          tag: '实证来源 · MAST 1,642 轨迹 & Truthgate [SRC-04, SRC-05, SRC-06]',
+          body: 'UC Berkeley MAST (arXiv:2503.13657, κ=0.88) 7 大多 Agent 框架定量解剖；METR (2025-06) 与 Truthgate (arXiv:2611.23335) 证实受阻篡改断言且 52/52 默认沉默不披露。'
+        },
+        srcCurve3: {
+          tag: '实证来源 · 并发缩放科学 & 对等锁退化 [SRC-09, SRC-10, SRC-11]',
+          body: 'Google/DeepMind/MIT (arXiv:2512.08296) 定量揭示 +80.8% 峰值、17.2× 错误放大与 -39%~-70% 顺序耦合暴跌；Cursor (2026-01) 实测扁平对等锁使 20 并发退化至 2~3 有效吞吐。'
+        },
+        fc02: {
+          tag: 'Anthropic 2025-11 vs 2026-03 两代官方报告对照 [SRC-02, SRC-03, SRC-15]',
+          body: '2025-11 针对 Sonnet 4.5 提出 Context Reset；2026-03-24 官方跟进证实 Opus 4.5/4.6 已基本消除恐慌收尾并移除手动 Context Reset，但携带真实运行探针的独立 Evaluator 仍是不可替代的核心。'
+        },
+        fc13: {
+          tag: 'Steve Yegge Gas Town 经济账核真 [SRC-14]',
+          body: 'Gas Town (2026-01) 的短命工蜂与串行 Refinery 极具启发，但作者本人与社区深度复盘均指出其全开 7~8 类角色是典型吞金兽，按企业 API 单价计费极易经济倒挂。'
+        },
+        fc14: {
+          tag: 'ICML 2025 Spotlight《Who&When》原文核真 [SRC-16]',
+          body: 'arXiv:2505.00212 中 Binary Search 是让裁判模型二分阅读静态历史日志，且即便用 o1/R1 推理模型，找对故障 Agent 仅 ~53.5%、找对故障步骤仅 ~14.2%。'
+        },
+        fc15: {
+          tag: 'TextGrad (Nature 2025) & DSPy GEPA 统计前提核真 [SRC-17, SRC-18]',
+          body: '两篇论文均建立在数十~数百道同分布（IID）离线 Train/Val 集之上；在单项目 5~10 条异构墓碑上自动追加全局规则极易引发症状级过拟合与指令膨胀。'
+        },
+        fc19: {
+          tag: 'SWE-Gym (ICML 2025) 数据与容器门槛核真 [SRC-20]',
+          body: 'arXiv:2412.21139 包含 2,438 个带独立容器与单测的可执行任务实例，证明编码小模型有效 RL 微调依赖数千在线交互沙箱做 On-policy 采样。'
+        },
+        m01: { tag: 'M01 · 可插拔短命算子运行时抽象', body: 'Wave 2 动态选型：统一封装进程拉起/强杀、只读/写域围栏与标准事件流采集，纠偏原仓 driver.js 硬编码 claude -p。' },
+        m02: { tag: 'M02 · 切片级干净窗口 + 弹性水位轮转', body: 'Wave 2 动态选型：以一切片一干净窗口为主机制，将 50%~60% 水位轮转降维为针对超长切片或弱模型的可配置保护网。' },
+        m03: { tag: 'M03 · 双仓物理分治与资产复用边界', body: 'Wave 2 动态选型：双仓物理分治 100% 确立；摒弃硬凑 50.3% 代码搬运，按拍板项 D2 决定纯算法与归档协议复用粒度。' },
+        m04: { tag: 'M04 · 单写者结构化事务账本 (node:sqlite)', body: '立身基石：用于单守护进程管理 DAG 状态、算子心跳租约与崩溃原子恢复，零第三方 npm 依赖。' },
+        m05: { tag: 'M05 · 前置只读先例侦察算子', body: '立身基石：物理剥离写权限，先测绘目标仓库既有同构惯例与边界不变量；剥离草稿无实证 85%~90% 拍脑袋数字。' },
+        m06: { tag: 'M06 · 保守可逆默认 + 不可篡改假设账本', body: '立身基石：默认安全收紧、阈值单点常量化，所有假设锁定 SHA-256 并在右端终审首屏置顶支持一键覆写。' },
+        m07: { tag: 'M07 · Spec-Test 双盲黑盒契约测试对撞', body: 'Wave 2 动态选型：接口清晰后端/算法任务抓脑补极强，UI/紧耦合重构有双倍成本与误撞风险，将在 Wave 2 定分级启用条件。' },
+        m08: { tag: 'M08 · 沙箱外 L1 硬验货 + 改码后实跑测谎 + 1% 红线', body: '立身基石：锁死测试/配置/.git/hooks 指纹，宿主干净进程亲跑编译单测，核验最后改码后退出码 0，独立实现 1% 高危命令硬熔断。' },
+        m09: { tag: 'M09 · 生成与评估分离的零历史独立审查算子', body: '立身基石：Anthropic 2026-03 证实跨代际不可替代；零写权限、零编码历史 + 真实探针；报阻口须强制附最小复现证据。' },
+        m10: { tag: 'M10 · 耦合度保守准入与单流/并发自适应调度', body: 'Wave 2 动态选型：保留「默认退单流、锁接口且写域正交才并发」核心，剥离「6 判据静态耦合编译器」自造词包装。' },
+        m11: { tag: 'M11 · Per-Slice Git Worktree 沙箱与运行态隔离', body: 'Wave 2 动态选型：随拍板项 D1 决定——单流内核仅需单隔离树，多切片工厂则配动态端口/测试库隔离防互踩。' },
+        m12: { tag: 'M12 · 非 LLM 震荡熔断 + 双态回滚恒绿 + 墓碑', body: '立身基石：拦截 15.7% 死循环头号死因，代码与窗口同步回退最近恒绿基线，脏现场移入 _del/。' },
+        m13: { tag: 'M13 · 串行集成炼油厂 (Refinery) 与坏点隔离', body: 'Wave 2 动态选型：串行 rebase + 全量回归拦截跨分支静默语义冲突；边缘坏点隔离 vs 整单回退由拍板项 D4 决定。' },
+        m14: { tag: 'M14 · 建议剥离：Who&When 反事实重放 100% 铁证裁判包装', body: '误读 ICML 2025 原论文（静态日志二分且步级准确率仅 14.2%），真实重跑随机且高耗；保留轻量确定性错误阶段归类即可。' },
+        m15: { tag: 'M15 · 切片 × 算子执行健康状态矩阵', body: 'Wave 2 动态选型：直观暴露重试震荡与 Token 消耗热点，随定位深度作为终审证据胶囊附图。' },
+        m16: { tag: 'M16 · git write-tree (<15ms) 双态快照重放排障', body: 'Wave 2 动态选型：极高性价比补齐普通图框架不管磁盘代码树断层，定位为低频精准排障工具（纠偏 45 秒重跑 15+ 次算术矛盾）。' },
+        m17: { tag: 'M17 · 建议剥离：纯 Node 在线 TextGrad/GEPA 5~10 墓碑自改全局 Prompt', body: '严重违背大样本同分布离线训练/验证集统计前提，极易导致症状级过拟合与指令膨胀（Prompt Bloat）。' },
+        m18: { tag: 'M18 · 建议剥离：RLVR / RFT 微调数据包导出器', body: '有效编码小模型微调需数千在线容器沙箱（SWE-Gym），在零依赖本地编排内核预埋跨栈训练导出属过度设计。' },
+        m19: { tag: 'M19 · 建议合并降噪：单列「拒用 AFlow MCTS 删安全边」', body: '「安全验证门禁不可被优化算法剪枝」归入静态架构不变量即可，无需包装成独立核心机制。' },
+        m20: { tag: 'M20 · 面向人类终审减负的携证交付包 (Proof Capsule)', body: '立身基石：直击行业 Code Review 耗时暴涨 49%~200%+ 瓶颈，融合置顶假设、双向证据溯源、风险折叠 Diff 与极简交互图解。' }
+      };
+
+      const tooltip = document.getElementById('floating-tooltip');
+      const tipTag = document.getElementById('tip-tag');
+      const tipBody = document.getElementById('tip-body');
+      let hideTimer = null;
+      let activeTarget = null;
+
+      function cancelHide() {
+        if (hideTimer !== null) {
+          clearTimeout(hideTimer);
+          hideTimer = null;
+        }
+      }
+
+      function scheduleHide() {
+        cancelHide();
+        hideTimer = setTimeout(function () {
+          /* 隐藏时仅切换透明度与可见性，绝不重置坐标到 (0,0)，杜绝重入闪动 */
+          tooltip.classList.remove('is-visible');
+          activeTarget = null;
+        }, 200);
+      }
+
+      function positionTooltip(targetEl) {
+        const rect = targetEl.getBoundingClientRect();
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const pad = 12;
+        const gap = 10;
+
+        const tipRect = tooltip.getBoundingClientRect();
+        const tw = tipRect.width || 340;
+        const th = tipRect.height || 96;
+
+        let left = rect.left + rect.width / 2 - tw / 2;
+        if (left + tw > vw - pad) {
+          left = vw - tw - pad;
+        }
+        if (left < pad) {
+          left = pad;
+        }
+
+        let top = rect.bottom + gap;
+        if (top + th > vh - pad) {
+          const above = rect.top - th - gap;
+          top = above >= pad ? above : Math.max(pad, vh - th - pad);
+        }
+
+        tooltip.style.left = Math.round(left) + 'px';
+        tooltip.style.top = Math.round(top) + 'px';
+      }
+
+      function showTooltip(targetEl) {
+        const key = targetEl.getAttribute('data-tip');
+        const data = key && TIPS[key];
+        if (!data) return;
+
+        cancelHide();
+        activeTarget = targetEl;
+        tipTag.textContent = data.tag;
+        tipBody.textContent = data.body;
+
+        positionTooltip(targetEl);
+        tooltip.classList.add('is-visible');
+        /* 首次内容撑开后再精确校准一次视口边界避让 */
+        positionTooltip(targetEl);
+      }
+
+      document.querySelectorAll('[data-tip]').forEach(function (el) {
+        el.addEventListener('mouseenter', function () {
+          showTooltip(el);
+        });
+        el.addEventListener('mouseleave', function () {
+          scheduleHide();
+        });
+        el.addEventListener('focus', function () {
+          showTooltip(el);
+        });
+        el.addEventListener('blur', function () {
+          scheduleHide();
+        });
+      });
+
+      tooltip.addEventListener('mouseenter', cancelHide);
+      tooltip.addEventListener('mouseleave', scheduleHide);
+
+      window.addEventListener('scroll', function () {
+        if (activeTarget && tooltip.classList.contains('is-visible')) {
+          positionTooltip(activeTarget);
+        }
+      }, { passive: true });
+
+      window.addEventListener('resize', function () {
+        if (activeTarget && tooltip.classList.contains('is-visible')) {
+          positionTooltip(activeTarget);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

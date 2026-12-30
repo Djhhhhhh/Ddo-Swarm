@@ -1,0 +1,1117 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ddo-Swarm · 产品主线与「三层望远镜」真实 UI 交互原型</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    html {
+      scroll-behavior: smooth;
+    }
+    @keyframes flowDash {
+      from { stroke-dashoffset: 24; }
+      to { stroke-dashoffset: 0; }
+    }
+    .flow-line {
+      stroke-dasharray: 6 6;
+      animation: flowDash 1.4s linear infinite;
+    }
+    .flow-line-fast {
+      stroke-dasharray: 8 5;
+      animation: flowDash 1.05s linear infinite;
+    }
+    .node-glow {
+      opacity: 0;
+      transition: opacity 160ms ease;
+      pointer-events: none;
+    }
+    .svg-node-group:hover .node-glow,
+    .svg-node-group:focus-within .node-glow {
+      opacity: 0.25;
+    }
+    .svg-node-ring {
+      transition: stroke-width 160ms ease;
+      pointer-events: none;
+    }
+    .svg-node-group:hover .svg-node-ring {
+      stroke-width: 2.6;
+    }
+    .tip-anchor {
+      border-bottom: 1px dashed var(--muted-foreground);
+      cursor: help;
+      transition: color 140ms ease, border-color 140ms ease;
+    }
+    .tip-anchor:hover {
+      color: var(--primary);
+      border-bottom-color: var(--primary);
+    }
+    #floating-tooltip {
+      position: fixed;
+      z-index: 60;
+      max-width: min(400px, calc(100vw - 24px));
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 150ms ease, visibility 150ms ease;
+    }
+    #floating-tooltip.is-visible {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0 selection:bg-[var(--primary)] selection:text-[var(--primary-foreground)]">
+
+  <div class="max-w-6xl mx-auto px-4 sm:px-8 py-6 sm:py-10 space-y-14 min-w-0">
+
+    <!-- ===================================================================== -->
+    <!-- 顶部产品总纲与五幕单页导览（零生僻缩写 · 零分页折叠 · 一滚通览） -->
+    <!-- ===================================================================== -->
+    <header class="space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted-foreground)] font-mono tracking-wide">
+        <span>DDO-SWARM · PRODUCT STORYLINE &amp; THREE-TIER TELESCOPE UI PROTOTYPE</span>
+        <span>一条真实日常需求贯穿到底 · 零学术黑话 · 最终控制台 UI 真实长相</span>
+      </div>
+
+      <h1 class="text-2xl sm:text-3xl font-semibold tracking-tight leading-snug text-[var(--foreground)]">
+        一句话丢给后台，怎么放心让它自己干完？<br class="hidden sm:inline" />
+        <span class="text-[var(--primary)]">Ddo-Swarm</span> 产品主线与「三层望远镜」真实界面原型
+      </h1>
+
+      <p class="border-l-2 border-[var(--primary)] pl-4 text-sm text-[var(--muted-foreground)] leading-relaxed max-w-4xl">
+        抛开一切晦涩术语，我们直接拿一个每天都会遇到的真实需求——<span class="text-[var(--foreground)] font-medium">「给后台订单 CSV 导出接口加上单次 5 万行上限和每分钟限流保护（顺带发条企微群机器人提醒）」</span>走完一遍全流程。你将直接看到：后台怎么自己划地盘做体检、为什么<strong class="text-[var(--foreground)]">原始日志是唯一事实老根</strong>、以及从日志逐层浓缩出来的<strong class="text-[var(--foreground)]">「宏观二维问题分布点阵 → 单次染色进度流 → 单步报错日志与代码对比」</strong>三层产品界面到底长什么样。
+      </p>
+
+      <nav aria-label="五幕单页导览" class="border-y border-[var(--card-border)] py-2.5 flex flex-wrap items-center justify-between gap-x-5 gap-y-2 text-xs">
+        <div class="flex flex-wrap items-center gap-x-3.5 gap-y-1.5">
+          <a href="#act-1" class="text-[var(--link)] hover:underline font-medium">第一幕 · 10秒看懂后台自救闭环</a>
+          <span class="text-[var(--border)]">·</span>
+          <a href="#act-2" class="text-[var(--link)] hover:underline font-medium">第二幕 · 日志底账与四大行业典范</a>
+          <span class="text-[var(--border)]">·</span>
+          <a href="#act-3" class="text-[var(--link)] hover:underline font-medium">第三幕 · 三层望远镜真实 UI 原型</a>
+          <span class="text-[var(--border)]">·</span>
+          <a href="#act-4" class="text-[var(--link)] hover:underline font-medium">第四幕 · 3句话看懂极简小账本</a>
+          <span class="text-[var(--border)]">·</span>
+          <a href="#act-5" class="text-[var(--link)] hover:underline font-medium">第五幕 · 4个大白话拍板决定</a>
+        </div>
+        <div class="text-[var(--muted-foreground)] flex items-center gap-1.5">
+          <span class="inline-block w-2 h-2 rounded-full bg-[var(--primary)]"></span>
+          <span>鼠标悬停图中任意圆点或节点，即可就近浮出真实任务详情（免点击）</span>
+        </div>
+      </nav>
+    </header>
+
+    <!-- ===================================================================== -->
+    <!-- 第一幕：一个真实任务的 10 秒全流程（AI 怎么划地盘、怎么验血、怎么自己拿主意） -->
+    <!-- ===================================================================== -->
+    <section id="act-1" class="space-y-6">
+      <div class="space-y-1.5">
+        <div class="text-xs font-mono text-[var(--primary)] tracking-wider">ACT 01 · HOW IT WORKS ON ONE REAL DAILY TASK</div>
+        <h2 class="text-lg sm:text-xl font-semibold text-[var(--foreground)]">第一幕 · 一句话丢进去就关窗忙别的：后台靠哪三步保证「不瞎猜、不作弊、不卡死」？</h2>
+        <p class="text-xs sm:text-sm text-[var(--muted-foreground)] leading-relaxed">
+          你只输入一句话：<span class="text-[var(--foreground)] font-medium">「商户导出大订单常把数据库拖慢，给订单 CSV 导出加个单次最多 5 万行限制和每分钟限流保护，超限给清晰提示；顺带加个超限发企业微信群机器人提醒。」</span>随后后台自动按以下三步闭环运转：
+        </p>
+      </div>
+
+      <!-- 第一幕主视觉 SVG：无框线圆形图标节点 + 动态粒子连线 -->
+      <div class="w-full overflow-x-auto py-1">
+        <svg viewBox="0 0 990 284" class="min-w-[930px] w-full h-auto select-none" role="img" aria-label="订单导出任务后台三步自治闭环流向图">
+          <text x="136" y="22" text-anchor="middle" fill="var(--chart-2)" font-size="13" font-weight="600">第一步 · 先翻老代码划清地盘</text>
+          <text x="136" y="40" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">找现成样板 + 锁死不可碰边界</text>
+          <line x1="22" y1="50" x2="250" y2="50" stroke="var(--card-border)" stroke-width="1" />
+
+          <text x="448" y="22" text-anchor="middle" fill="var(--primary)" font-size="13" font-weight="600">第二步 · 医院验血单式 4 盏实测灯</text>
+          <text x="448" y="40" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">废除虚伪「AI 自评 92 分」· 只认后台亲手实测</text>
+          <line x1="288" y1="50" x2="608" y2="50" stroke="var(--card-border)" stroke-width="1" />
+
+          <text x="815" y="22" text-anchor="middle" fill="var(--success)" font-size="13" font-weight="600">第三步 · 哪盏灯亮就自动治哪处</text>
+          <text x="815" y="40" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">全程零弹窗打断 · 交付主干永远编译测试全绿</text>
+          <line x1="650" y1="50" x2="976" y2="50" stroke="var(--card-border)" stroke-width="1" />
+
+          <path id="act1-p1" d="M 164 136 L 312 136" fill="none" stroke="var(--chart-2)" stroke-width="2" class="flow-line" />
+          <path id="act1-r1" d="M 542 106 C 598 106, 628 84, 670 84" fill="none" stroke="var(--warning)" stroke-width="1.8" class="flow-line" />
+          <path id="act1-r2" d="M 542 126 C 598 126, 628 138, 670 138" fill="none" stroke="var(--chart-1)" stroke-width="1.8" class="flow-line" />
+          <path id="act1-r3" d="M 542 146 C 598 146, 628 194, 670 194" fill="none" stroke="var(--primary)" stroke-width="1.8" class="flow-line" />
+          <path id="act1-r4" d="M 542 166 C 598 166, 628 248, 670 248" fill="none" stroke="var(--error)" stroke-width="1.6" stroke-dasharray="4 4" />
+
+          <circle r="3.2" fill="var(--chart-2)">
+            <animateMotion dur="1.8s" repeatCount="indefinite"><mpath href="#act1-p1" /></animateMotion>
+          </circle>
+          <circle r="3" fill="var(--warning)">
+            <animateMotion dur="2.2s" repeatCount="indefinite"><mpath href="#act1-r1" /></animateMotion>
+          </circle>
+          <circle r="3" fill="var(--primary)">
+            <animateMotion dur="2.4s" repeatCount="indefinite"><mpath href="#act1-r3" /></animateMotion>
+          </circle>
+
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="136" cy="136" r="34" fill="none" stroke="var(--chart-2)" stroke-width="8" />
+            <circle class="svg-node-ring" cx="136" cy="136" r="26" fill="var(--background)" stroke="var(--chart-2)" stroke-width="2" />
+            <circle cx="134" cy="134" r="8" fill="none" stroke="var(--chart-2)" stroke-width="1.8" pointer-events="none" />
+            <line x1="140" y1="140" x2="146" y2="146" stroke="var(--chart-2)" stroke-width="2" stroke-linecap="round" pointer-events="none" />
+            <text x="136" y="184" text-anchor="middle" fill="var(--foreground)" font-size="12.5" font-weight="600" pointer-events="none">翻到账单导出老样板</text>
+            <text x="136" y="203" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" pointer-events="none">圈定只改 3 个文件 + 必跑下游报表</text>
+            <text x="136" y="221" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" pointer-events="none">老测试上锁 · 默认每分钟5次拎到明面</text>
+            <circle cx="136" cy="136" r="34" fill="transparent" style="cursor: pointer;" data-tip="a1_step1" />
+          </g>
+
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="338" cy="136" r="32" fill="none" stroke="var(--primary)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="338" cy="136" r="24" fill="var(--background)" stroke="var(--primary)" stroke-width="2" />
+            <path d="M327 136 H332 L335 127 L340 145 L343 136 H349" fill="none" stroke="var(--primary)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none" />
+            <circle cx="338" cy="136" r="32" fill="transparent" style="cursor: pointer;" data-tip="a1_step2" />
+          </g>
+
+          <g transform="translate(374, 86)">
+            <circle cx="6" cy="8" r="4.5" fill="var(--success)" />
+            <text x="17" y="12" fill="var(--foreground)" font-size="12.5">① 有老代码样板吗？(没样板须贴首页)</text>
+
+            <circle cx="6" cy="34" r="4.5" fill="var(--success)" />
+            <text x="17" y="38" fill="var(--foreground)" font-size="12.5">② 新测试放老代码上真能报错抓虫吗？</text>
+
+            <circle cx="6" cy="60" r="4.5" fill="var(--warning)" />
+            <text x="17" y="64" fill="var(--foreground)" font-size="12.5">③ 改完最后一下后台亲手跑通没？</text>
+
+            <circle cx="6" cy="86" r="4.5" fill="var(--success)" />
+            <text x="17" y="90" fill="var(--foreground)" font-size="12.5">④ 0 越界乱改、老测试一字未动？</text>
+
+            <text x="0" y="122" fill="var(--error)" font-size="12">✕ 绝不信 AI 自吹「信心 92%」或笼统平均分</text>
+          </g>
+
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="690" cy="84" r="22" fill="none" stroke="var(--warning)" stroke-width="5" />
+            <circle class="svg-node-ring" cx="690" cy="84" r="15" fill="var(--background)" stroke="var(--warning)" stroke-width="1.8" />
+            <path d="M685 84 A5 5 0 1 1 690 89 M685 80 V84 H689" fill="none" stroke="var(--warning)" stroke-width="1.5" pointer-events="none" />
+            <text x="714" y="81" fill="var(--foreground)" font-size="12.5" font-weight="600" pointer-events="none">代码报错 → 打回写代码原地补修</text>
+            <text x="714" y="97" fill="var(--muted-foreground)" font-size="12" pointer-events="none">本单第1次漏释放限流锁，第2次自动补上即通</text>
+            <circle cx="690" cy="84" r="23" fill="transparent" style="cursor: pointer;" data-tip="a1_route1" />
+          </g>
+
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="690" cy="138" r="22" fill="none" stroke="var(--chart-1)" stroke-width="5" />
+            <circle class="svg-node-ring" cx="690" cy="138" r="15" fill="var(--background)" stroke="var(--chart-1)" stroke-width="1.8" />
+            <path d="M685 138 L689 142 L696 134" fill="none" stroke="var(--chart-1)" stroke-width="1.7" pointer-events="none" />
+            <text x="714" y="135" fill="var(--foreground)" font-size="12.5" font-weight="600" pointer-events="none">测试抓不出虫 → 单独打回补严测试</text>
+            <text x="714" y="151" fill="var(--muted-foreground)" font-size="12" pointer-events="none">精准找写测试算账，不瞎改已写对的业务代码</text>
+            <circle cx="690" cy="138" r="23" fill="transparent" style="cursor: pointer;" data-tip="a1_route2" />
+          </g>
+
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="690" cy="194" r="22" fill="none" stroke="var(--primary)" stroke-width="5" />
+            <circle class="svg-node-ring" cx="690" cy="194" r="15" fill="var(--background)" stroke="var(--primary)" stroke-width="1.8" />
+            <path d="M684 194 H696 M684 194 L689 189 M684 194 L689 199" fill="none" stroke="var(--primary)" stroke-width="1.6" pointer-events="none" />
+            <text x="714" y="191" fill="var(--foreground)" font-size="12.5" font-weight="600" pointer-events="none">连卡 3 次 → 0.03秒撤回换脑或隔离支线</text>
+            <text x="714" y="207" fill="var(--muted-foreground)" font-size="12" pointer-events="none">企微支线缺密钥自动撤回挂起，不耽误主功能交卷</text>
+            <circle cx="690" cy="194" r="23" fill="transparent" style="cursor: pointer;" data-tip="a1_route3" />
+          </g>
+
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="690" cy="248" r="22" fill="none" stroke="var(--error)" stroke-width="5" />
+            <circle class="svg-node-ring" cx="690" cy="248" r="15" fill="var(--background)" stroke="var(--error)" stroke-width="1.8" />
+            <line x1="690" y1="241" x2="690" y2="249" stroke="var(--error)" stroke-width="2" stroke-linecap="round" pointer-events="none" />
+            <circle cx="690" cy="253" r="1.3" fill="var(--error)" pointer-events="none" />
+            <text x="714" y="245" fill="var(--error)" font-size="12.5" font-weight="600" pointer-events="none">碰删线上库/强推主干 → 唯一当场急刹找人</text>
+            <text x="714" y="261" fill="var(--muted-foreground)" font-size="12" pointer-events="none">不可逆物理危险动作绝不替人自作主张</text>
+            <circle cx="690" cy="248" r="23" fill="transparent" style="cursor: pointer;" data-tip="a1_route4" />
+          </g>
+        </svg>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 第二幕：成熟行业典范借鉴 —— 日志是唯一底账老根，三层望远镜各司其职 -->
+    <!-- ===================================================================== -->
+    <section id="act-2" class="pt-8 border-t border-[var(--card-border)] space-y-6">
+      <div class="space-y-1.5">
+        <div class="text-xs font-mono text-[var(--primary)] tracking-wider">ACT 02 · INDUSTRY EXEMPLARS &amp; THE THREE-TIER TELESCOPE</div>
+        <h2 class="text-lg sm:text-xl font-semibold text-[var(--foreground)]">第二幕 · 日志不是垃圾，是一切图表的唯一老根：为什么成熟工业界都用「三层望远镜」？</h2>
+        <p class="text-xs sm:text-sm text-[var(--muted-foreground)] leading-relaxed">
+          原始运行日志一字都不能丢，但也绝不能拿十万行流水账直接糊你脸。同时，<strong class="text-[var(--foreground)]">二维点阵绝不是把单次流程图换个画法再画一遍</strong>——每一层望远镜看的「时间跨度与颗粒度」完全不同：
+        </p>
+      </div>
+
+      <!-- 从原始日志底账向上逐层浓缩的三层望远镜 SVG 示意图 -->
+      <div class="w-full overflow-x-auto py-1">
+        <svg viewBox="0 0 960 198" class="min-w-[900px] w-full h-auto select-none" role="img" aria-label="从原始日志底账逐层浓缩出三层望远镜示意图">
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="84" cy="99" r="34" fill="none" stroke="var(--foreground)" stroke-width="6" />
+            <circle class="svg-node-ring" cx="84" cy="99" r="26" fill="var(--background)" stroke="var(--foreground)" stroke-width="2" />
+            <path d="M75 90 H93 M75 99 H93 M75 108 H87" stroke="var(--foreground)" stroke-width="1.8" stroke-linecap="round" pointer-events="none" />
+            <text x="84" y="144" text-anchor="middle" fill="var(--foreground)" font-size="13" font-weight="600" pointer-events="none">唯一事实底账老根</text>
+            <text x="84" y="162" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" pointer-events="none">完整运行日志 + 0.03秒代码快照</text>
+            <text x="84" y="179" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" pointer-events="none">(一字不丢，随时供翻案查证)</text>
+            <circle cx="84" cy="99" r="34" fill="transparent" style="cursor: pointer;" data-tip="a2_root" />
+          </g>
+
+          <path id="t-l1" d="M 112 88 C 195 52, 240 46, 304 46" fill="none" stroke="var(--primary)" stroke-width="2" class="flow-line" />
+          <path id="t-l2" d="M 112 99 L 304 99" fill="none" stroke="var(--chart-1)" stroke-width="2" class="flow-line" />
+          <path id="t-l3" d="M 112 110 C 195 146, 240 152, 304 152" fill="none" stroke="var(--success)" stroke-width="2" class="flow-line" />
+
+          <circle r="3" fill="var(--primary)"><animateMotion dur="2.1s" repeatCount="indefinite"><mpath href="#t-l1" /></animateMotion></circle>
+          <circle r="3" fill="var(--chart-1)"><animateMotion dur="1.9s" repeatCount="indefinite"><mpath href="#t-l2" /></animateMotion></circle>
+          <circle r="3" fill="var(--success)"><animateMotion dur="2.3s" repeatCount="indefinite"><mpath href="#t-l3" /></animateMotion></circle>
+
+          <circle cx="322" cy="46" r="14" fill="var(--background)" stroke="var(--primary)" stroke-width="2" />
+          <text x="322" y="50" text-anchor="middle" fill="var(--primary)" font-size="12.5" font-weight="700">1</text>
+          <text x="348" y="42" fill="var(--primary)" font-size="13" font-weight="600">第 1 层 · 广角望远镜（看几十次任务的全局规律）→ 宏观二维问题分布点阵</text>
+          <text x="348" y="60" fill="var(--muted-foreground)" font-size="12">就像看全国气象云图找台风扎堆在哪：3 秒看清「哪个环节老掉链子、哪类任务最爱翻车、改完规则见效没」</text>
+
+          <circle cx="322" cy="99" r="14" fill="var(--background)" stroke="var(--chart-1)" stroke-width="2" />
+          <text x="322" y="103" text-anchor="middle" fill="var(--chart-1)" font-size="12.5" font-weight="700">2</text>
+          <text x="348" y="95" fill="var(--foreground)" font-size="13" font-weight="600">第 2 层 · 中焦放大镜（只看今天这一单来龙去脉）→ 单次染色进度流 + 默认主意改值条</text>
+          <text x="348" y="113" fill="var(--muted-foreground)" font-size="12">就像放大看回家那条高架哪段撞车堵红了：30 秒看清「今天这单顺不顺、AI 替我拿了什么主意、卡在哪一步」</text>
+
+          <circle cx="322" cy="152" r="14" fill="var(--background)" stroke="var(--success)" stroke-width="2" />
+          <text x="322" y="156" text-anchor="middle" fill="var(--success)" font-size="12.5" font-weight="700">3</text>
+          <text x="348" y="148" fill="var(--foreground)" font-size="13" font-weight="600">第 3 层 · 贴脸显微镜（直查出事那一步的底账铁证）→ 核心 6 行报错原文 + 代码改动对照</text>
+          <text x="348" y="166" fill="var(--muted-foreground)" font-size="12">就像调出撞车路口那 10 秒监控录像：平时收起不烦人，点中红黄灯 1 秒摊开真报错与改码前后对比</text>
+        </svg>
+      </div>
+
+      <!-- 四大成熟行业视觉典范直接照抄点 -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 pt-2 border-t border-[var(--card-border)] text-xs">
+        <div class="border-l-2 border-[var(--error)] pl-3.5 space-y-1">
+          <div class="font-semibold text-sm text-[var(--foreground)]">借鉴 1 · 芯片厂「晶圆良率分布图」</div>
+          <p class="text-[var(--muted-foreground)] leading-relaxed">
+            几百颗芯片好坏往圆盘上一涂，红点挤在右下角就知道边缘喷头偏了。我们照抄做成<strong class="text-[var(--foreground)]">右下方风险空间扎堆点阵</strong>，一眼感受红黄点全部挤在「零参考样板 + 跨多文件」角落！
+          </p>
+        </div>
+
+        <div class="border-l-2 border-[var(--primary)] pl-3.5 space-y-1">
+          <div class="font-semibold text-sm text-[var(--foreground)]">借鉴 2 · 谷歌「TestGrid 历史网格」</div>
+          <p class="text-[var(--muted-foreground)] leading-relaxed">
+            横排是固定环节，竖列是近 20 次运行：横看一整排冒黄红就是环节通病；竖看单列红就是那天需求自相矛盾；改完规则插面小旗，右边变绿 1 秒验效！
+          </p>
+        </div>
+
+        <div class="border-l-2 border-[var(--warning)] pl-3.5 space-y-1">
+          <div class="font-semibold text-sm text-[var(--foreground)]">借鉴 3 · GitHub + 手机导航路况四色</div>
+          <p class="text-[var(--muted-foreground)] leading-relaxed">
+            零学习成本：实心绿=一次顺过；<strong class="text-[var(--foreground)]">黄圆套细环=折腾重修才过（圈数=折腾几回）</strong>；红靶心=真出事第一现场；浅灰虚线圆=前面封路压根没跑（绝不冤枉好人）。
+          </p>
+        </div>
+
+        <div class="border-l-2 border-[var(--success)] pl-3.5 space-y-1">
+          <div class="font-semibold text-sm text-[var(--foreground)]">借鉴 4 · Datadog 三层下钻 + 验血单</div>
+          <p class="text-[var(--muted-foreground)] leading-relaxed">
+            从宏观分布 → 单次链路 → 原文日志丝滑联动下钻；体检项逐条亮灯，绝不把血压、血糖算成「平均健康 88 分」掩盖大病。
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 第三幕（核心重头戏！）：最终产品真实 UI 样式三层全景原型 -->
+    <!-- ===================================================================== -->
+    <section id="act-3" class="pt-8 border-t border-[var(--card-border)] space-y-8">
+      <div class="space-y-1.5">
+        <div class="text-xs font-mono text-[var(--primary)] tracking-wider">ACT 03 · REAL PRODUCT CONSOLE UI PROTOTYPE (ALL THREE LAYERS UNROLLED)</div>
+        <h2 class="text-lg sm:text-xl font-semibold text-[var(--foreground)]">第三幕 · 这就是 <span class="text-[var(--primary)]">Ddo-Swarm</span> 控制台真正长什么样：三层望远镜上下贯通实景</h2>
+        <p class="text-xs sm:text-sm text-[var(--muted-foreground)] leading-relaxed">
+          下面不是抽象概念图，而是按真实产品界面比例画出的控制台三层联动画卷（为了让你免点击一眼看全，我们把三层自上而下全部摊开呈现）：
+        </p>
+      </div>
+
+      <!-- 【UI 第一层 · 广角望远镜】宏观二维问题分布双点阵台 -->
+      <div class="space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--card-border)]">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded text-xs font-mono font-semibold bg-[var(--primary)] text-[var(--primary-foreground)]">UI 第一层 · 广角望远镜</span>
+            <h3 class="text-sm sm:text-base font-semibold text-[var(--foreground)]">宏观二维问题分布台（看近几十次任务的真实问题分布，绝不与单次流程图重复）</h3>
+          </div>
+          <span class="text-xs text-[var(--muted-foreground)]">左看时间演变与调优疗效 · 右看哪类任务最爱扎堆翻车</span>
+        </div>
+
+        <div class="grid grid-cols-1 xl:grid-cols-12 gap-8 items-start">
+
+          <!-- 左图 (7列)：最近 20 次任务 (#01 -> #20) × 5 个环节 时间演变点阵 -->
+          <div class="xl:col-span-7 space-y-2 min-w-0">
+            <div class="border-l-2 border-[var(--primary)] pl-3">
+              <div class="text-sm font-semibold text-[var(--foreground)]">① 时间演变分布：最近 20 次任务 (<code class="font-mono">#01 → #20</code>) × 5 个工作环节</div>
+              <div class="text-xs text-[var(--muted-foreground)]">横扫第 3 排抓环节通病 · 竖看 <code class="font-mono">#09</code> 辨烂需求个案 · <code class="font-mono">#12</code> 后补 1 句规则右侧立刻变绿</div>
+            </div>
+
+            <div class="w-full overflow-x-auto">
+              <svg viewBox="0 0 584 304" class="min-w-[554px] w-full h-auto select-none" role="img" aria-label="最近20次任务乘5个环节时间演变二维点阵">
+                <line x1="394" y1="24" x2="394" y2="236" stroke="var(--primary)" stroke-width="1.6" stroke-dasharray="4 3" />
+                <text x="394" y="16" text-anchor="middle" fill="var(--primary)" font-size="12" font-weight="600">⚡ #12 后给写代码补1句「流结束必释放锁」→ 右侧立竿见影变绿</text>
+
+                <rect x="114" y="138" width="276" height="28" rx="4" fill="var(--warning)" opacity="0.09" />
+
+                <rect x="550" y="34" width="24" height="204" rx="4" fill="var(--primary)" opacity="0.11" stroke="var(--primary)" stroke-width="1.2" />
+
+                <text x="8" y="68" fill="var(--muted-foreground)" font-size="12">① 摸底划范围</text>
+                <text x="8" y="110" fill="var(--muted-foreground)" font-size="12">② 独立写测试</text>
+                <text x="8" y="156" fill="var(--foreground)" font-size="12" font-weight="600">③ 动手写代码</text>
+                <text x="8" y="196" fill="var(--muted-foreground)" font-size="12">④ 后台严验收</text>
+                <text x="8" y="232" fill="var(--muted-foreground)" font-size="12">⑤ 合并进主干</text>
+
+                <text x="128" y="46" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" font-family="monospace">01</text>
+                <text x="220" y="46" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" font-family="monospace">05</text>
+                <text x="312" y="46" text-anchor="middle" fill="var(--error)" font-size="12" font-family="monospace" font-weight="600">09</text>
+                <text x="381" y="46" text-anchor="middle" fill="var(--warning)" font-size="12" font-family="monospace" font-weight="600">12</text>
+                <text x="408" y="46" text-anchor="middle" fill="var(--success)" font-size="12" font-family="monospace" font-weight="600">13</text>
+                <text x="496" y="46" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" font-family="monospace">17</text>
+                <text x="562" y="46" text-anchor="middle" fill="var(--primary)" font-size="12" font-family="monospace" font-weight="700">20</text>
+
+                <g style="cursor:pointer;" data-tip="r01"><circle cx="128" cy="64" r="4.8" fill="var(--success)"/><circle cx="128" cy="106" r="4.8" fill="var(--success)"/><circle cx="128" cy="152" r="4.8" fill="var(--success)"/><circle cx="128" cy="192" r="4.8" fill="var(--success)"/><circle cx="128" cy="228" r="4.8" fill="var(--success)"/><rect x="118" y="52" width="20" height="190" fill="transparent"/></g>
+                <g style="cursor:pointer;" data-tip="r02"><circle cx="151" cy="64" r="4.8" fill="var(--success)"/><circle cx="151" cy="106" r="4.8" fill="var(--success)"/><circle cx="151" cy="152" r="7.5" fill="none" stroke="var(--warning)" stroke-width="1.3"/><circle cx="151" cy="152" r="4.8" fill="var(--warning)"/><circle cx="151" cy="192" r="4.8" fill="var(--success)"/><circle cx="151" cy="228" r="4.8" fill="var(--success)"/><rect x="141" y="52" width="20" height="190" fill="transparent"/></g>
+                <g style="cursor:pointer;" data-tip="r03"><circle cx="174" cy="64" r="4.8" fill="var(--success)"/><circle cx="174" cy="106" r="7.5" fill="none" stroke="var(--warning)" stroke-width="1.3"/><circle cx="174" cy="106" r="4.8" fill="var(--warning)"/><circle cx="174" cy="152" r="4.8" fill="var(--success)"/><circle cx="174" cy="192" r="4.8" fill="var(--success)"/><circle cx="174" cy="228" r="4.8" fill="var(--success)"/><rect x="164" y="52" width="20" height="190" fill="transparent"/></g>
+                <g style="cursor:pointer;" data-tip="r04"><circle cx="197" cy="64" r="4.8" fill="var(--success)"/><circle cx="197" cy="106" r="4.8" fill="var(--success)"/><circle cx="197" cy="152" r="4.8" fill="var(--success)"/><circle cx="197" cy="192" r="4.8" fill="var(--success)"/><circle cx="197" cy="228" r="4.8" fill="var(--success)"/><rect x="187" y="52" width="20" height="190" fill="transparent"/></g>
+                <g style="cursor:pointer;" data-tip="r05"><circle cx="220" cy="64" r="4.8" fill="var(--success)"/><circle cx="220" cy="106" r="4.8" fill="var(--success)"/><circle cx="220" cy="152" r="9.5" fill="none" stroke="var(--warning)" stroke-width="1.1"/><circle cx="220" cy="152" r="7" fill="none" stroke="var(--warning)" stroke-width="1.3"/><circle cx="220" cy="152" r="4.5" fill="var(--warning)"/><circle cx="220" cy="192" r="4.8" fill="var(--success)"/><circle cx="220" cy="228" r="4.8" fill="var(--success)"/><rect x="210" y="52" width="20" height="190" fill="transparent"/></g>
+                <g style="cursor:pointer;" data-tip="r06"><circle cx="243" cy="64" r="4.8" fill="var(--success)"/><circle cx="243" cy="106" r="4.8" fill="var(--success)"/><circle cx="243" cy="152" r="8" fill="none" stroke="var(--error)" stroke-width="1.5"/><circle cx="243" cy="152" r="4.5" fill="var(--error)"/><circle cx="243" cy="192" r="5" fill="none" stroke="var(--muted-foreground)" stroke-width="1.3" stroke-dasharray="2 2"/><circle cx="243" cy="228" r="5" fill="none" stroke="var(--muted-foreground)" stroke-width="1.3" stroke-dasharray="2 2"/><rect x="233" y="52" width="20" height="190" fill="transparent"/></g>
+                <g style="cursor:pointer;" data-tip="r07"><circle cx="266" cy="64" r="4.8" fill="var(--success)"/><circle cx="266" cy="106" r="4.8" fill="var(--success)"/><circle cx="266" cy="152" r="4.8" fill="var(--success)"/><circle cx="266" cy="192" r="4.8" fill="var(--success)"/><circle cx="266" cy="228" r="4.8" fill="var(--success)"/><rect x="256" y="52" width="20" height="190" fill="transparent"/></g>
+                <g style="cursor:pointer;" data-tip="r08"><circle cx="289" cy="64" r="4.8" fill="var(--success)"/><circle cx="289" cy="106" r="4.8" fill="var(--success)"/><circle cx="289" cy="152" r="9.5" fill="none" stroke="var(--warning)" stroke-width="1.1"/><circle cx="289" cy="152" r="7" fill="none" stroke="var(--warning)" stroke-width="1.3"/><circle cx="289" cy="152" r="4.5" fill="var(--warning)"/><circle cx="289" cy="192" r="4.8" fill="var(--success)"/><circle cx="289" cy="228" r="7.5" fill="none" stroke="var(--warning)" stroke-width="1.3"/><circle cx="289" cy="228" r="4.8" fill="var(--warning)"/><rect x="279" y="52" width="20" height="190" fill="transparent"/></g>
+                <g style="cursor:pointer;" data-tip="r09"><circle cx="312" cy="64" r="8" fill="none" stroke="var(--error)" stroke-width="1.5"/><circle cx="312" cy="64" r="4.5" fill="var(--error)"/><circle cx="312" cy="106" r="5" fill="none" stroke="var(--muted-foreground)" stroke-width="1.3" stroke-dasharray="2 2"/><circle cx="312" cy="152" r="5" fill="none" stroke="var(--muted-foreground)" stroke-width="1.3" stroke-dasharray="2 2"/><circle cx="312" cy="192" r="5" fill="none" stroke="var(--muted-foreground)" stroke-width="1.3" stroke-dasharray="2 2"/><circle cx="312" cy="228" r="5" fill="none" stroke="var(--muted-foreground)" stroke-width="1.3" stroke-dasharray="2 2"/><rect x="302" y="52" width="20" height="190" fill="transparent"/></g>
+                <g style="cursor:pointer;" data-tip="r10"><circle cx="335" cy="64" r="4.8" fill="var(--success)"/><circle cx="335" cy="106" r="4.8" fill="var(--success)"/><circle cx="335" cy="152" r="7.5" fill="none" stroke="var(--warning)" stroke-width="1.3"/><circle cx="335" cy="152" r="4.8" fill="var(--warning)"/><circle cx="335" cy="192" r="4.8" fill="var(--success)"/><circle cx="335" cy="228" r="4.8" fill="var(--success)"/><rect x="325" y="52" width="20" height="190" fill="transparent"/></g>
+                <g style="cursor:pointer;" data-tip="r11"><circle cx="358" cy="64" r="4.8" fill="var(--success)"/><circle cx="358" cy="106" r="4.8" fill="var(--success)"/><circle cx="358" cy="152" r="8" fill="none" stroke="var(--error)" stroke-width="1.5"/><circle cx="358" cy="152" r="4.5" fill="var(--error)"/><circle cx="358" cy="192" r="5" fill="none" stroke="var(--muted-foreground)" stroke-width="1.3" stroke-dasharray="2 2"/><circle cx="358" cy="228" r="5" fill="none" stroke="var(--muted-foreground)" stroke-width="1.3" stroke-dasharray="2 2"/><rect x="348" y="52" width="20" height="190" fill="transparent"/></g>
+                <g style="cursor:pointer;" data-tip="r12"><circle cx="381" cy="64" r="4.8" fill="var(--success)"/><circle cx="381" cy="106" r="4.8" fill="var(--success)"/><circle cx="381" cy="152" r="9.5" fill="none" stroke="var(--warning)" stroke-width="1.1"/><circle cx="381" cy="152" r="7" fill="none" stroke="var(--warning)" stroke-width="1.3"/><circle cx="381" cy="152" r="4.5" fill="var(--warning)"/><circle cx="381" cy="192" r="4.8" fill="var(--success)"/><circle cx="381" cy="228" r="4.8" fill="var(--success)"/><rect x="371" y="52" width="20" height="190" fill="transparent"/></g>
+
+                <g style="cursor:pointer;" data-tip="r13"><circle cx="408" cy="64" r="4.8" fill="var(--success)"/><circle cx="408" cy="106" r="4.8" fill="var(--success)"/><circle cx="408" cy="152" r="4.8" fill="var(--success)"/><circle cx="408" cy="192" r="4.8" fill="var(--success)"/><circle cx="408" cy="228" r="4.8" fill="var(--success)"/><rect x="398" y="52" width="20" height="190" fill="transparent"/></g>
+                <g style="cursor:pointer;" data-tip="r14"><circle cx="430" cy="64" r="4.8" fill="var(--success)"/><circle cx="430" cy="106" r="4.8" fill="var(--success)"/><circle cx="430" cy="152" r="4.8" fill="var(--success)"/><circle cx="430" cy="192" r="4.8" fill="var(--success)"/><circle cx="430" cy="228" r="4.8" fill="var(--success)"/><rect x="420" y="52" width="20" height="190" fill="transparent"/></g>
+                <g style="cursor:pointer;" data-tip="r15"><circle cx="452" cy="64" r="4.8" fill="var(--success)"/><circle cx="452" cy="106" r="7.5" fill="none" stroke="var(--warning)" stroke-width="1.3"/><circle cx="452" cy="106" r="4.8" fill="var(--warning)"/><circle cx="452" cy="152" r="4.8" fill="var(--success)"/><circle cx="452" cy="192" r="4.8" fill="var(--success)"/><circle cx="452" cy="228" r="4.8" fill="var(--success)"/><rect x="442" y="52" width="20" height="190" fill="transparent"/></g>
+                <g style="cursor:pointer;" data-tip="r16"><circle cx="474" cy="64" r="4.8" fill="var(--success)"/><circle cx="474" cy="106" r="4.8" fill="var(--success)"/><circle cx="474" cy="152" r="4.8" fill="var(--success)"/><circle cx="474" cy="192" r="4.8" fill="var(--success)"/><circle cx="474" cy="228" r="4.8" fill="var(--success)"/><rect x="464" y="52" width="20" height="190" fill="transparent"/></g>
+                <g style="cursor:pointer;" data-tip="r17"><circle cx="496" cy="64" r="4.8" fill="var(--success)"/><line x1="491" y1="106" x2="501" y2="106" stroke="var(--muted-foreground)" stroke-width="1.8"/><circle cx="496" cy="152" r="4.8" fill="var(--success)"/><circle cx="496" cy="192" r="4.8" fill="var(--success)"/><circle cx="496" cy="228" r="4.8" fill="var(--success)"/><rect x="486" y="52" width="20" height="190" fill="transparent"/></g>
+                <g style="cursor:pointer;" data-tip="r18"><circle cx="518" cy="64" r="4.8" fill="var(--success)"/><circle cx="518" cy="106" r="4.8" fill="var(--success)"/><circle cx="518" cy="152" r="4.8" fill="var(--success)"/><circle cx="518" cy="192" r="4.8" fill="var(--success)"/><circle cx="518" cy="228" r="4.8" fill="var(--success)"/><rect x="508" y="52" width="20" height="190" fill="transparent"/></g>
+                <g style="cursor:pointer;" data-tip="r19"><circle cx="540" cy="64" r="4.8" fill="var(--success)"/><circle cx="540" cy="106" r="4.8" fill="var(--success)"/><circle cx="540" cy="152" r="7.5" fill="none" stroke="var(--warning)" stroke-width="1.3"/><circle cx="540" cy="152" r="4.8" fill="var(--warning)"/><circle cx="540" cy="192" r="4.8" fill="var(--success)"/><circle cx="540" cy="228" r="4.8" fill="var(--success)"/><rect x="530" y="52" width="20" height="190" fill="transparent"/></g>
+                <g style="cursor:pointer;" data-tip="r20"><circle cx="562" cy="64" r="5.2" fill="var(--success)"/><circle cx="562" cy="106" r="5.2" fill="var(--success)"/><circle cx="562" cy="152" r="8" fill="none" stroke="var(--warning)" stroke-width="1.4"/><circle cx="562" cy="152" r="5" fill="var(--warning)"/><circle cx="562" cy="192" r="5.2" fill="var(--success)"/><circle cx="562" cy="228" r="5.2" fill="var(--success)"/><rect x="550" y="52" width="24" height="190" fill="transparent"/></g>
+
+                <line x1="8" y1="250" x2="574" y2="250" stroke="var(--card-border)" stroke-width="1" />
+
+                <circle cx="16" cy="268" r="4.8" fill="var(--success)" />
+                <text x="26" y="272" fill="var(--foreground)" font-size="12">一次顺过</text>
+
+                <circle cx="96" cy="268" r="7.2" fill="none" stroke="var(--warning)" stroke-width="1.3" />
+                <circle cx="96" cy="268" r="4.5" fill="var(--warning)" />
+                <text x="108" y="272" fill="var(--foreground)" font-size="12">重修过(圈数=次数)</text>
+
+                <circle cx="232" cy="268" r="7.2" fill="none" stroke="var(--error)" stroke-width="1.5" />
+                <circle cx="232" cy="268" r="4.2" fill="var(--error)" />
+                <text x="244" y="272" fill="var(--error)" font-size="12">真出事点</text>
+
+                <circle cx="314" cy="268" r="4.8" fill="none" stroke="var(--muted-foreground)" stroke-width="1.3" stroke-dasharray="2 2" />
+                <text x="324" y="272" fill="var(--muted-foreground)" font-size="12">前面堵住没跑</text>
+
+                <text x="420" y="272" fill="var(--primary)" font-size="12" font-weight="600">▼ 右端 #20 放大进入下方第二层</text>
+
+                <text x="8" y="294" fill="var(--muted-foreground)" font-size="12">悬停任意一列可查看该次真实任务名与表现（对比 #01~#12 与 #13~#20 一眼验收规则升级疗效）</text>
+              </svg>
+            </div>
+          </div>
+
+          <!-- 右图 (5列)：晶圆图式「改动跨文件数 × 仓库有无参考样板」风险空间扎堆分布图 -->
+          <div class="xl:col-span-5 space-y-2 min-w-0">
+            <div class="border-l-2 border-[var(--error)] pl-3">
+              <div class="text-sm font-semibold text-[var(--foreground)]">② 风险空间扎堆分布：改动跨文件数 × 仓内有无老样板</div>
+              <div class="text-xs text-[var(--muted-foreground)]">像看芯片晶圆图一样看 36 个历史模块：红黄坏点 85%+ 扎堆在右下角！</div>
+            </div>
+
+            <div class="w-full overflow-x-auto">
+              <svg viewBox="0 0 420 304" class="min-w-[400px] w-full h-auto select-none" role="img" aria-label="改动跨文件数乘仓库有无参考样板晶圆式问题空间扎堆分布图">
+                <text x="151" y="22" text-anchor="middle" fill="var(--foreground)" font-size="12">改 1~2 个文件</text>
+                <text x="249" y="22" text-anchor="middle" fill="var(--foreground)" font-size="12">跨 3~5 个文件</text>
+                <text x="347" y="22" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="600">跨 6+ 文件大改</text>
+
+                <text x="94" y="65" text-anchor="end" fill="var(--success)" font-size="12" font-weight="600">有现成样板</text>
+                <text x="94" y="81" text-anchor="end" fill="var(--muted-foreground)" font-size="12">可直接照抄</text>
+
+                <text x="94" y="135" text-anchor="end" fill="var(--foreground)" font-size="12">半类似代码</text>
+                <text x="94" y="151" text-anchor="end" fill="var(--muted-foreground)" font-size="12">可借一半</text>
+
+                <text x="94" y="205" text-anchor="end" fill="var(--error)" font-size="12" font-weight="600">零参考样板</text>
+                <text x="94" y="221" text-anchor="end" fill="var(--muted-foreground)" font-size="12">全新功能</text>
+
+                <rect x="102" y="34" width="294" height="210" rx="4" fill="none" stroke="var(--card-border)" stroke-width="1" />
+                <line x1="200" y1="34" x2="200" y2="244" stroke="var(--card-border)" stroke-width="1" stroke-dasharray="3 3" />
+                <line x1="298" y1="34" x2="298" y2="244" stroke="var(--card-border)" stroke-width="1" stroke-dasharray="3 3" />
+                <line x1="102" y1="104" x2="396" y2="104" stroke="var(--card-border)" stroke-width="1" stroke-dasharray="3 3" />
+                <line x1="102" y1="174" x2="396" y2="174" stroke="var(--card-border)" stroke-width="1" stroke-dasharray="3 3" />
+
+                <rect x="206" y="178" width="186" height="62" rx="6" fill="var(--error)" fill-opacity="0.07" stroke="var(--error)" stroke-width="1.5" stroke-dasharray="5 3" />
+
+                <g style="cursor:pointer;" data-tip="w_00">
+                  <circle cx="122" cy="52" r="5" fill="var(--success)" />
+                  <circle cx="142" cy="48" r="5" fill="var(--success)" />
+                  <circle cx="165" cy="55" r="5" fill="var(--success)" />
+                  <circle cx="182" cy="49" r="5" fill="var(--success)" />
+                  <circle cx="130" cy="70" r="5" fill="var(--success)" />
+                  <circle cx="152" cy="69" r="6" fill="var(--success)" stroke="var(--primary)" stroke-width="2" />
+                  <circle cx="174" cy="73" r="5" fill="var(--success)" />
+                  <circle cx="126" cy="88" r="5" fill="var(--success)" />
+                  <circle cx="160" cy="89" r="5" fill="var(--success)" />
+                  <rect x="102" y="34" width="98" height="70" fill="transparent" />
+                </g>
+
+                <g style="cursor:pointer;" data-tip="w_10">
+                  <circle cx="218" cy="50" r="5" fill="var(--success)" />
+                  <circle cx="242" cy="54" r="5" fill="var(--success)" />
+                  <circle cx="268" cy="49" r="5" fill="var(--success)" />
+                  <circle cx="282" cy="66" r="5" fill="var(--success)" />
+                  <circle cx="226" cy="74" r="5" fill="var(--success)" />
+                  <circle cx="250" cy="84" r="5" fill="var(--success)" />
+                  <circle cx="274" cy="86" r="7" fill="none" stroke="var(--warning)" stroke-width="1.2" /><circle cx="274" cy="86" r="4.5" fill="var(--warning)" />
+                  <rect x="200" y="34" width="98" height="70" fill="transparent" />
+                </g>
+
+                <g style="cursor:pointer;" data-tip="w_20">
+                  <circle cx="320" cy="54" r="5" fill="var(--success)" />
+                  <circle cx="354" cy="58" r="5" fill="var(--success)" />
+                  <circle cx="334" cy="82" r="5" fill="var(--success)" />
+                  <circle cx="370" cy="80" r="7" fill="none" stroke="var(--warning)" stroke-width="1.2" /><circle cx="370" cy="80" r="4.5" fill="var(--warning)" />
+                  <rect x="298" y="34" width="98" height="70" fill="transparent" />
+                </g>
+
+                <g style="cursor:pointer;" data-tip="w_01">
+                  <circle cx="124" cy="122" r="5" fill="var(--success)" />
+                  <circle cx="154" cy="120" r="5" fill="var(--success)" />
+                  <circle cx="178" cy="132" r="5" fill="var(--success)" />
+                  <circle cx="136" cy="152" r="5" fill="var(--success)" />
+                  <circle cx="166" cy="154" r="7.5" fill="none" stroke="var(--primary)" stroke-width="1.5" /><circle cx="166" cy="154" r="4.8" fill="var(--warning)" />
+                  <rect x="102" y="104" width="98" height="70" fill="transparent" />
+                </g>
+
+                <g style="cursor:pointer;" data-tip="w_11">
+                  <circle cx="222" cy="122" r="5" fill="var(--success)" />
+                  <circle cx="252" cy="126" r="5" fill="var(--success)" />
+                  <circle cx="232" cy="152" r="5" fill="var(--success)" />
+                  <circle cx="274" cy="124" r="7" fill="none" stroke="var(--warning)" stroke-width="1.2" /><circle cx="274" cy="124" r="4.5" fill="var(--warning)" />
+                  <circle cx="264" cy="154" r="7" fill="none" stroke="var(--warning)" stroke-width="1.2" /><circle cx="264" cy="154" r="4.5" fill="var(--warning)" />
+                  <rect x="200" y="104" width="98" height="70" fill="transparent" />
+                </g>
+
+                <g style="cursor:pointer;" data-tip="w_21">
+                  <circle cx="320" cy="122" r="5" fill="var(--success)" />
+                  <circle cx="352" cy="124" r="7" fill="none" stroke="var(--warning)" stroke-width="1.2" /><circle cx="352" cy="124" r="4.5" fill="var(--warning)" />
+                  <circle cx="332" cy="152" r="7" fill="none" stroke="var(--warning)" stroke-width="1.2" /><circle cx="332" cy="152" r="4.5" fill="var(--warning)" />
+                  <circle cx="372" cy="150" r="7.5" fill="none" stroke="var(--error)" stroke-width="1.5" /><circle cx="372" cy="150" r="4.5" fill="var(--error)" />
+                  <rect x="298" y="104" width="98" height="70" fill="transparent" />
+                </g>
+
+                <g style="cursor:pointer;" data-tip="w_02">
+                  <circle cx="126" cy="196" r="5" fill="var(--success)" />
+                  <circle cx="154" cy="218" r="7" fill="none" stroke="var(--warning)" stroke-width="1.2" /><circle cx="154" cy="218" r="4.5" fill="var(--warning)" />
+                  <circle cx="176" cy="198" r="8" fill="none" stroke="var(--error)" stroke-width="1.6" /><circle cx="176" cy="198" r="4.8" fill="var(--error)" />
+                  <rect x="102" y="174" width="98" height="70" fill="transparent" />
+                </g>
+
+                <g style="cursor:pointer;" data-tip="w_12">
+                  <circle cx="224" cy="196" r="7" fill="none" stroke="var(--warning)" stroke-width="1.2" /><circle cx="224" cy="196" r="4.5" fill="var(--warning)" />
+                  <circle cx="250" cy="222" r="7" fill="none" stroke="var(--warning)" stroke-width="1.2" /><circle cx="250" cy="222" r="4.5" fill="var(--warning)" />
+                  <circle cx="268" cy="195" r="7.5" fill="none" stroke="var(--error)" stroke-width="1.5" /><circle cx="268" cy="195" r="4.5" fill="var(--error)" />
+                  <circle cx="280" cy="220" r="7.5" fill="none" stroke="var(--error)" stroke-width="1.5" /><circle cx="280" cy="220" r="4.5" fill="var(--error)" />
+                  <rect x="200" y="174" width="98" height="70" fill="transparent" />
+                </g>
+
+                <g style="cursor:pointer;" data-tip="w_22">
+                  <circle cx="324" cy="196" r="7.5" fill="none" stroke="var(--warning)" stroke-width="1.3" /><circle cx="324" cy="196" r="4.5" fill="var(--warning)" />
+                  <circle cx="350" cy="194" r="8" fill="none" stroke="var(--error)" stroke-width="1.6" /><circle cx="350" cy="194" r="4.8" fill="var(--error)" />
+                  <circle cx="374" cy="202" r="8" fill="none" stroke="var(--error)" stroke-width="1.6" /><circle cx="374" cy="202" r="4.8" fill="var(--error)" />
+                  <circle cx="340" cy="220" r="8" fill="none" stroke="var(--error)" stroke-width="1.6" /><circle cx="340" cy="220" r="4.8" fill="var(--error)" />
+                  <circle cx="366" cy="224" r="8" fill="none" stroke="var(--error)" stroke-width="1.6" /><circle cx="366" cy="224" r="4.8" fill="var(--error)" />
+                  <rect x="298" y="174" width="98" height="70" fill="transparent" />
+                </g>
+
+                <text x="12" y="266" fill="var(--error)" font-size="12" font-weight="600">▲ 右下高翻车扎堆区：零参考样板 + 跨多文件（直指下方拍板 1）</text>
+                <text x="12" y="288" fill="var(--muted-foreground)" font-size="12">蓝色描边点 = 本单 #20 拆出的 3 个子模块各自空间落位</text>
+              </svg>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 第一层 → 第二层 望远镜下钻视觉引导线 -->
+      <div class="flex items-center gap-3 text-xs text-[var(--primary)] font-medium pl-2">
+        <span class="inline-block w-0.5 h-6 bg-[var(--primary)]"></span>
+        <span>▼ 从上方点阵点击最右列「#20 订单导出 5 万行与限流」，拉近进入单次任务验收台（30 秒审完合入）</span>
+      </div>
+
+      <!-- 【UI 第二层 · 中焦放大镜】#20 当前任务验收工作台 -->
+      <div class="space-y-5 pt-2">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--card-border)]">
+          <div class="flex flex-wrap items-center gap-2.5">
+            <span class="px-2 py-0.5 rounded text-xs font-mono font-semibold bg-[var(--chart-1)] text-[var(--primary-foreground)]">UI 第二层 · 中焦放大镜</span>
+            <h3 class="text-sm sm:text-base font-semibold text-[var(--foreground)]">任务 #20 · 给后台「订单 CSV 导出接口」加上单次 5 万行上限与每分钟频次限流保护</h3>
+          </div>
+          <div class="flex flex-wrap items-center gap-3 text-xs">
+            <span class="flex items-center gap-1.5 font-semibold text-[var(--success)]"><span class="w-2 h-2 rounded-full bg-[var(--success)]"></span>主功能全绿可合入 · 1 个小支线已干净隔离</span>
+            <span class="text-[var(--muted-foreground)] font-mono">总耗时 1分53秒 · 0 中途打扰</span>
+          </div>
+        </div>
+
+        <div class="border-l-2 border-[var(--primary)] pl-4 space-y-3">
+          <div class="text-xs font-semibold text-[var(--primary)]">
+            置顶透明交代 · AI 在干活时替你拿了 2 个保守默认主意（均已拎成顶层配置，不满意点一下即可改数字重测）：
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
+            <div class="space-y-1.5">
+              <div class="text-[var(--foreground)]">
+                <span class="font-semibold">默认主意 1（限流次数）：</span>你没写一分钟允许导几次 → 暂按安全值设为 <code class="font-mono text-[var(--code-foreground)]">每商户每分钟最多 5 次</code>（位于 <code class="font-mono">limits.ts</code>）
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="px-2.5 py-0.5 rounded-full border border-[var(--primary)] text-[var(--primary)] font-medium tip-anchor" data-tip="opt_keep5">✓ 保持 5 次/分</span>
+                <span class="px-2.5 py-0.5 rounded-full border border-[var(--card-border)] text-[var(--muted-foreground)] tip-anchor" data-tip="opt_chg10">一键改成 10 次并重测(4秒)</span>
+                <span class="px-2.5 py-0.5 rounded-full border border-[var(--card-border)] text-[var(--muted-foreground)] tip-anchor" data-tip="opt_chg20">一键改成 20 次并重测(4秒)</span>
+              </div>
+            </div>
+
+            <div class="space-y-1.5">
+              <div class="text-[var(--foreground)]">
+                <span class="font-semibold">默认主意 2（超 5 万行动作）：</span>照抄隔壁账单导出老规矩 <code class="font-mono text-[var(--code-foreground)]">直接返回 400 提示缩小日期范围</code>（防拿到半截残缺财务表不知情）
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="px-2.5 py-0.5 rounded-full border border-[var(--primary)] text-[var(--primary)] font-medium tip-anchor" data-tip="opt_reject">✓ 保持报错提示</span>
+                <span class="px-2.5 py-0.5 rounded-full border border-[var(--card-border)] text-[var(--muted-foreground)] tip-anchor" data-tip="opt_trunc">切换为静默截断前 5 万行</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 py-3 border-y border-[var(--card-border)] text-xs">
+          <div class="flex items-start gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-[var(--success)] mt-1 shrink-0"></span>
+            <div>
+              <div class="font-semibold text-[var(--foreground)]">老代码样板对齐</div>
+              <div class="text-[var(--muted-foreground)]">已照抄账单导出 <code class="font-mono">billing/export.ts:42</code></div>
+            </div>
+          </div>
+          <div class="flex items-start gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-[var(--success)] mt-1 shrink-0"></span>
+            <div>
+              <div class="font-semibold text-[var(--foreground)]">新测试真能抓虫</div>
+              <div class="text-[var(--muted-foreground)]">放老代码上跑必败 → 改新代码后全通</div>
+            </div>
+          </div>
+          <div class="flex items-start gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-[var(--warning)] mt-1 shrink-0"></span>
+            <div>
+              <div class="font-semibold text-[var(--foreground)]">后台最后亲手实测</div>
+              <div class="text-[var(--muted-foreground)]">主线+下游报表 18/18 全过（企微支线隔离）</div>
+            </div>
+          </div>
+          <div class="flex items-start gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-[var(--success)] mt-1 shrink-0"></span>
+            <div>
+              <div class="font-semibold text-[var(--foreground)]">改动地盘检查</div>
+              <div class="text-[var(--muted-foreground)]">只改 3 个目标文件 · 0 越界 · 老测试完好</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="w-full overflow-x-auto py-1">
+          <svg viewBox="0 0 940 236" class="min-w-[890px] w-full h-auto select-none" role="img" aria-label="任务20单次上下双路染色进度流图">
+            <text x="195" y="28" fill="var(--success)" font-size="12" font-weight="600">▲ 核心主线：订单导出 5 万行上限 + 频次限流（全部验证全绿，合入主干）</text>
+            <text x="195" y="224" fill="var(--muted-foreground)" font-size="12">▼ 顺带边缘小支线：企微群机器人提醒（缺外部签名密钥 → 自动撤回干净挂起，不拖累主功能交卷）</text>
+
+            <path id="s20-m1" d="M 106 112 C 155 88, 195 72, 236 72" fill="none" stroke="var(--success)" stroke-width="2.2" class="flow-line-fast" />
+            <path id="s20-m2" d="M 276 72 L 424 72" fill="none" stroke="var(--success)" stroke-width="2.2" class="flow-line-fast" />
+            <path id="s20-m3" d="M 468 72 L 616 72" fill="none" stroke="var(--success)" stroke-width="2.2" class="flow-line-fast" />
+            <path id="s20-m4" d="M 656 72 C 725 72, 765 96, 814 114" fill="none" stroke="var(--success)" stroke-width="2.2" class="flow-line-fast" />
+
+            <path d="M 106 128 C 155 152, 195 170, 236 170" fill="none" stroke="var(--border)" stroke-width="1.8" />
+            <path d="M 276 170 L 424 170" fill="none" stroke="var(--error)" stroke-width="1.8" />
+            <path d="M 468 170 L 616 170" fill="none" stroke="var(--muted-foreground)" stroke-width="1.5" stroke-dasharray="4 4" />
+
+            <circle r="3.2" fill="var(--success)"><animateMotion dur="1.6s" repeatCount="indefinite"><mpath href="#s20-m1" /></animateMotion></circle>
+            <circle r="3.2" fill="var(--success)"><animateMotion dur="1.6s" repeatCount="indefinite"><mpath href="#s20-m3" /></animateMotion></circle>
+            <circle r="3.2" fill="var(--success)"><animateMotion dur="1.6s" repeatCount="indefinite"><mpath href="#s20-m4" /></animateMotion></circle>
+
+            <g class="svg-node-group">
+              <circle class="node-glow" cx="86" cy="120" r="25" fill="none" stroke="var(--success)" stroke-width="6" />
+              <circle class="svg-node-ring" cx="86" cy="120" r="17" fill="var(--background)" stroke="var(--success)" stroke-width="2" />
+              <circle cx="86" cy="120" r="7" fill="var(--success)" pointer-events="none" />
+              <text x="86" y="153" text-anchor="middle" fill="var(--foreground)" font-size="12.5" font-weight="600" pointer-events="none">1. 摸底划范围</text>
+              <text x="86" y="169" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" pointer-events="none">一次顺过 · 14秒</text>
+              <circle cx="86" cy="120" r="26" fill="transparent" style="cursor:pointer;" data-tip="n1" />
+            </g>
+
+            <g class="svg-node-group">
+              <circle class="node-glow" cx="256" cy="72" r="24" fill="none" stroke="var(--success)" stroke-width="6" />
+              <circle class="svg-node-ring" cx="256" cy="72" r="16" fill="var(--background)" stroke="var(--success)" stroke-width="2" />
+              <circle cx="256" cy="72" r="6.5" fill="var(--success)" pointer-events="none" />
+              <text x="256" y="104" text-anchor="middle" fill="var(--foreground)" font-size="12.5" font-weight="600" pointer-events="none">2A. 独立写导出测试</text>
+              <text x="256" y="120" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" pointer-events="none">一次顺过 · 18秒</text>
+              <circle cx="256" cy="72" r="25" fill="transparent" style="cursor:pointer;" data-tip="n2a" />
+            </g>
+
+            <g class="svg-node-group">
+              <circle class="node-glow" cx="446" cy="72" r="27" fill="none" stroke="var(--warning)" stroke-width="7" />
+              <circle cx="446" cy="72" r="21" fill="none" stroke="var(--warning)" stroke-width="1.5" pointer-events="none" />
+              <circle class="svg-node-ring" cx="446" cy="72" r="15.5" fill="var(--background)" stroke="var(--warning)" stroke-width="2.2" />
+              <circle cx="446" cy="72" r="7" fill="var(--warning)" pointer-events="none" />
+              <text x="446" y="106" text-anchor="middle" fill="var(--warning)" font-size="12.5" font-weight="700" pointer-events="none">3A. 写导出与限流代码</text>
+              <text x="446" y="122" text-anchor="middle" fill="var(--foreground)" font-size="12" pointer-events="none">重修 1 次自愈 · 52秒 ▼查底账</text>
+              <circle cx="446" cy="72" r="27" fill="transparent" style="cursor:pointer;" data-tip="n3a" />
+            </g>
+
+            <g class="svg-node-group">
+              <circle class="node-glow" cx="636" cy="72" r="24" fill="none" stroke="var(--success)" stroke-width="6" />
+              <circle class="svg-node-ring" cx="636" cy="72" r="16" fill="var(--background)" stroke="var(--success)" stroke-width="2" />
+              <circle cx="636" cy="72" r="6.5" fill="var(--success)" pointer-events="none" />
+              <text x="636" y="104" text-anchor="middle" fill="var(--foreground)" font-size="12.5" font-weight="600" pointer-events="none">4A. 后台亲跑严验收</text>
+              <text x="636" y="120" text-anchor="middle" fill="var(--success)" font-size="12" pointer-events="none">18/18 全过 · 4秒</text>
+              <circle cx="636" cy="72" r="25" fill="transparent" style="cursor:pointer;" data-tip="n4a" />
+            </g>
+
+            <g class="svg-node-group">
+              <circle class="node-glow" cx="256" cy="170" r="23" fill="none" stroke="var(--success)" stroke-width="5" />
+              <circle class="svg-node-ring" cx="256" cy="170" r="15" fill="var(--background)" stroke="var(--success)" stroke-width="1.8" />
+              <circle cx="256" cy="170" r="6" fill="var(--success)" pointer-events="none" />
+              <text x="256" y="201" text-anchor="middle" fill="var(--foreground)" font-size="12" pointer-events="none">2B. 写告警测试 (15秒)</text>
+              <circle cx="256" cy="170" r="24" fill="transparent" style="cursor:pointer;" data-tip="n2b" />
+            </g>
+
+            <g class="svg-node-group">
+              <circle class="node-glow" cx="446" cy="170" r="26" fill="none" stroke="var(--error)" stroke-width="7" />
+              <circle cx="446" cy="170" r="20" fill="none" stroke="var(--error)" stroke-width="1.6" pointer-events="none" />
+              <circle class="svg-node-ring" cx="446" cy="170" r="14.5" fill="var(--background)" stroke="var(--error)" stroke-width="2.2" />
+              <circle cx="446" cy="170" r="6.5" fill="var(--error)" pointer-events="none" />
+              <text x="446" y="202" text-anchor="middle" fill="var(--error)" font-size="12.5" font-weight="700" pointer-events="none">3B. 写企微推送(缺密钥隔离) ▼</text>
+              <circle cx="446" cy="170" r="26" fill="transparent" style="cursor:pointer;" data-tip="n3b" />
+            </g>
+
+            <g class="svg-node-group">
+              <circle class="node-glow" cx="636" cy="170" r="22" fill="none" stroke="var(--muted-foreground)" stroke-width="5" />
+              <circle class="svg-node-ring" cx="636" cy="170" r="15" fill="var(--background)" stroke="var(--muted-foreground)" stroke-width="1.6" stroke-dasharray="3.5 3" />
+              <text x="636" y="201" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" pointer-events="none">4B. 堵住未跑 (0消耗)</text>
+              <circle cx="636" cy="170" r="24" fill="transparent" style="cursor:pointer;" data-tip="n4b" />
+            </g>
+
+            <g class="svg-node-group">
+              <circle class="node-glow" cx="836" cy="120" r="28" fill="none" stroke="var(--success)" stroke-width="7" />
+              <circle class="svg-node-ring" cx="836" cy="120" r="20" fill="var(--background)" stroke="var(--success)" stroke-width="2.4" />
+              <path d="M828 120 L834 126 L845 114" fill="none" stroke="var(--success)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" pointer-events="none" />
+              <text x="836" y="155" text-anchor="middle" fill="var(--success)" font-size="13" font-weight="700" pointer-events="none">5. 主干全绿交卷</text>
+              <text x="836" y="172" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" pointer-events="none">随时可合入上线</text>
+              <circle cx="836" cy="120" r="28" fill="transparent" style="cursor:pointer;" data-tip="n5" />
+            </g>
+          </svg>
+        </div>
+      </div>
+
+      <!-- 第二层 → 第三层 望远镜下钻视觉引导线 -->
+      <div class="flex items-center gap-3 text-xs text-[var(--primary)] font-medium pl-2">
+        <span class="inline-block w-0.5 h-6 bg-[var(--primary)]"></span>
+        <span>▼ 点中上方进度流里的「3A 黄灯」与「3B 红靶心」，直接在下方摊开对应的原始日志底账与代码对比（不用翻十万行文件）</span>
+      </div>
+
+      <!-- 【UI 第三层 · 贴脸显微镜】单步关键报错日志 & 代码改前改后对照 -->
+      <div class="space-y-4 pt-1">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--card-border)]">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded text-xs font-mono font-semibold bg-[var(--success)] text-[var(--primary-foreground)]">UI 第三层 · 贴脸显微镜</span>
+            <h3 class="text-sm sm:text-base font-semibold text-[var(--foreground)]">底账铁证直查：只摘出最关键的几行真报错日志与代码改动（印证日志是唯一事实老根）</h3>
+          </div>
+          <span class="text-xs font-mono text-[var(--link)] tip-anchor" data-tip="fullLogEntry">📄 查看本单完整原始日志 (run-20.events.jsonl · 1,420 行一字未删)</span>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 text-xs">
+          <div class="lg:col-span-7 space-y-3">
+            <div class="border-l-2 border-[var(--warning)] pl-3 font-semibold text-sm text-[var(--foreground)]">
+              下钻底账 1 · 为什么「3A. 写导出与限流代码」亮了黄灯又自己修好了？
+            </div>
+
+            <div class="font-mono leading-relaxed space-y-1 pl-3 border-l border-[var(--card-border)] text-[var(--muted-foreground)]">
+              <div>[01:42:11] 后台亲跑命令: <span class="text-[var(--foreground)]">node --test tests/orders/export.test.ts</span></div>
+              <div class="text-[var(--error)]">[01:42:12] ✖ 第 1 次未过: 商户中途取消下载流后，下一次正常导出被误判超频限流 (收到 429，期望 200)</div>
+              <div>[01:42:12]   定位: <span class="text-[var(--foreground)]">src/orders/export.ts:89</span> — 下载流断开时未执行 rateLimiter.release(merchantId)</div>
+              <div class="text-[var(--warning)]">[01:42:13] ↻ 后台自动拍板: 报错明确且仅失败 1 次 → 自动喂回报错让写代码环节原地补修，不打扰你</div>
+              <div class="text-[var(--success)] font-semibold">[01:42:48] ✔ 第 2 次后台亲跑: 18/18 项测试全部通过 (耗时 3.8 秒，代码快照号 8e41bc02)</div>
+            </div>
+
+            <div class="font-mono leading-relaxed space-y-0.5 pl-3 border-l-2 border-[var(--success)]">
+              <div class="text-[var(--muted-foreground)]">// src/orders/export.ts（第 1 次报错 → 第 2 次自动修好的真实代码对比）</div>
+              <div class="text-[var(--foreground)]">&nbsp;&nbsp;await rateLimiter.acquire(merchantId, ORDER_EXPORT_MAX_PER_MIN);</div>
+              <div class="text-[var(--success)] font-semibold">+ try {</div>
+              <div class="text-[var(--foreground)]">&nbsp;&nbsp;&nbsp;&nbsp;await pipeOrderRowsToCsv(res, query, { maxRows: 50_000 });</div>
+              <div class="text-[var(--success)] font-semibold">+ } finally {</div>
+              <div class="text-[var(--success)] font-semibold">+   rateLimiter.release(merchantId); // 正常导完或中途关网页均确保归还限流名额</div>
+              <div class="text-[var(--success)] font-semibold">+ }</div>
+            </div>
+          </div>
+
+          <div class="lg:col-span-5 space-y-3">
+            <div class="border-l-2 border-[var(--error)] pl-3 font-semibold text-sm text-[var(--foreground)]">
+              下钻底账 2 · 为什么「3B. 写企微告警推送」亮了红靶心并被单独隔离？
+            </div>
+
+            <div class="font-mono leading-relaxed space-y-1.5 pl-3 border-l border-[var(--card-border)] text-[var(--muted-foreground)]">
+              <div>[01:43:05] 后台亲跑命令: <span class="text-[var(--foreground)]">node --test tests/orders/notify-card.test.ts</span></div>
+              <div class="text-[var(--error)]">[01:43:06] ✖ 连续第 3 次失败: 缺少环境变量 WECHAT_BOT_SIGN_KEY（仓库内无企微机器人先例，且安全铁律严禁编造假密钥蒙混过关）</div>
+              <div class="text-[var(--primary)]">[01:43:06] ⛨ 后台自动拍板: 连续 3 次卡在同一外部密钥缺失 → 花 0.03 秒将该支线草稿彻底撤回干净，单独挂入「待补密钥续跑盒」，放行主导出功能先全绿交卷！</div>
+            </div>
+
+            <p class="text-xs text-[var(--muted-foreground)] leading-relaxed pt-1">
+              你看：既不需要你在 1,420 行原始日志里大海捞针，也绝没有把原始日志丢掉——三层望远镜让你 <strong class="text-[var(--foreground)]">3 秒看全局规律、30 秒审完今天这单、1 秒查清报错铁证</strong>。
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 第四幕：3 句话看懂底层极简小账本（不甩建表代码，只记上面界面真用得上的干货） -->
+    <!-- ===================================================================== -->
+    <section id="act-4" class="pt-8 border-t border-[var(--card-border)] space-y-6">
+      <div class="space-y-1.5">
+        <div class="text-xs font-mono text-[var(--primary)] tracking-wider">ACT 04 · ZERO-JUNK LEDGER PHILOSOPHY (INSPIRED BY DDO-CODE-FLOW)</div>
+        <h2 class="text-lg sm:text-xl font-semibold text-[var(--foreground)]">第四幕 · 3 句话看懂底层小账本：延续 <code class="font-mono">Ddo-Code-Flow</code> 品味，不存一个没用的花架子字段</h2>
+        <p class="text-xs sm:text-sm text-[var(--muted-foreground)] leading-relaxed">
+          你不需要关心底层数据库表怎么建，只需要确认我们的取舍原则：<strong class="text-[var(--foreground)]">每存一样东西，都必须直接驱动上面三层界面里的某一个画面或后台自救动作；凡是没人用、或者 AI 自吹自擂的水词，一律砍光。</strong>
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 text-xs sm:text-sm">
+        <div class="lg:col-span-7 space-y-3">
+          <div class="pb-2 border-b border-[var(--card-border)] font-semibold text-[var(--foreground)] flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-[var(--success)]"></span>
+            <span>小账本只记这 6 样真干货（每一项都在上面界面里干实事）</span>
+          </div>
+
+          <ul class="divide-y divide-[var(--card-border)] text-xs">
+            <li class="py-2.5"><strong class="text-[var(--foreground)]">1. 原始命令日志 + 0.03 秒代码目录快照号</strong> → <span class="text-[var(--muted-foreground)]">供 UI 第三层随时调出真报错原文；卡死时眨眼撤回干净代码或单步重测错题（实测 5,000 个文件的项目拍一次无损快照仅需 0.03 秒，新建文件也一个不漏）。</span></li>
+            <li class="py-2.5"><strong class="text-[var(--foreground)]">2. 任务号、步骤名、耗时与字数开销</strong> → <span class="text-[var(--muted-foreground)]">直接画出 UI 第二层每一步的耗时与账单成本。</span></li>
+            <li class="py-2.5"><strong class="text-[var(--foreground)]">3. 这一步折腾重修了几回</strong> → <span class="text-[var(--muted-foreground)]">直接决定黄灯外面套几圈细环，帮你一眼揪出「虽过但极费钱费劲」的隐性吃力点。</span></li>
+            <li class="py-2.5"><strong class="text-[var(--foreground)]">4. 后台亲手跑测试通没通 &amp; 卡在哪类错误</strong> → <span class="text-[var(--muted-foreground)]">直接决定亮绿灯还是红靶心，以及自动打回给写代码还是写测试环节。</span></li>
+            <li class="py-2.5"><strong class="text-[var(--foreground)]">5. 改动跨几个文件 &amp; 参考了几处老样板 / 设了几个默认项</strong> → <span class="text-[var(--muted-foreground)]">直接投出 UI 第一层右边那张「风险空间扎堆图」，并生成第二层顶部的默认项一键改值贴条。</span></li>
+            <li class="py-2.5"><strong class="text-[var(--foreground)]">6. 当时用的是哪一版规则指纹</strong> → <span class="text-[var(--muted-foreground)]">只要你改了一个字的提示规则，指纹自动变新，直接在 UI 第一层左边点阵画出「改规则前 vs 改规则后」的疗效分界线。</span></li>
+          </ul>
+        </div>
+
+        <div class="lg:col-span-5 space-y-3">
+          <div class="pb-2 border-b border-[var(--card-border)] font-semibold text-[var(--foreground)] flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-[var(--error)]"></span>
+            <span>坚决砍掉、一个字都不存的 4 类假大空废料</span>
+          </div>
+
+          <div class="space-y-3 text-xs">
+            <div class="border-l-2 border-[var(--error)] pl-3 space-y-0.5">
+              <div class="font-semibold text-[var(--foreground)]">✕ 砍掉 AI 自吹自擂的「信心分 0.92」</div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">AI 答错甚至偷偷删测试时照样敢填 0.95 高分，留着只会骗系统放走坏代码。</p>
+            </div>
+            <div class="border-l-2 border-[var(--error)] pl-3 space-y-0.5">
+              <div class="font-semibold text-[var(--foreground)]">✕ 砍掉和稀泥的「综合平均健康分 86 分」</div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">代码排版再漂亮，只要核心测试没过就不能上线；算平均分只会掩盖致命单项红灯。</p>
+            </div>
+            <div class="border-l-2 border-[var(--error)] pl-3 space-y-0.5">
+              <div class="font-semibold text-[var(--foreground)]">✕ 砍掉 AI 自我表扬或猜谁背锅的几百字小作文</div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">程序没法拿小作文做判断；谁被前面红灯堵住看流程图连线清清楚楚，根本不用 AI 瞎猜甩锅。</p>
+            </div>
+            <div class="border-l-2 border-[var(--error)] pl-3 space-y-0.5">
+              <div class="font-semibold text-[var(--foreground)]">✕ 砍掉用加减乘除随时能现算出来的重复汇总数字</div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">同一个数字存两遍早晚对不上账，打开界面瞬间现算最干净最准。</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 第五幕：4 个大白话产品拍板问题（全用日常使用体感对比，30 秒轻松拍板） -->
+    <!-- ===================================================================== -->
+    <section id="act-5" class="pt-8 border-t-2 border-[var(--primary)] space-y-6">
+      <div class="space-y-1">
+        <div class="text-xs font-mono text-[var(--primary)] font-semibold tracking-wider">ACT 05 · FOUR PLAIN-LANGUAGE PRODUCT DECISIONS</div>
+        <h2 class="text-lg sm:text-xl font-semibold text-[var(--foreground)]">第五幕 · 待你拍板的 4 个日常产品习惯（直接按你平时用起来最舒服的体感选 A 或 B）</h2>
+        <p class="text-xs sm:text-sm text-[var(--muted-foreground)]">
+          没有任何复杂概念——你只需告诉我们这 4 个日常场景你更喜欢哪种处理方式，产品主干就彻底定型了：
+        </p>
+      </div>
+
+      <div class="divide-y divide-[var(--card-border)] border-y border-[var(--card-border)] text-xs sm:text-sm">
+
+        <div class="py-5 space-y-3">
+          <div class="font-semibold text-[var(--foreground)]">
+            <span class="font-mono text-[var(--primary)] mr-1.5">[拍板 1]</span>遇到「仓库里完全没老代码可参考 + 又要跨一大片文件大改」（即第一层右图右下角红点扎堆区）的活儿时，怎么干？
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div class="border-l-2 border-[var(--primary)] pl-3.5 space-y-1">
+              <div class="font-semibold text-[var(--primary)]">选 A · 动工前先花 1 分钟跟你对一眼方案，开写后全程零打扰</div>
+              <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">平时常规活儿直接闷头干完；只有落进右下角高危扎堆区时，开写前先把打算改哪、设什么默认值列张清爽小卡片让你点个头，一旦开写绝不半路叫你——最省大方向跑偏的冤枉钱。</p>
+            </div>
+            <div class="border-l-2 border-[var(--border)] pl-3.5 space-y-1">
+              <div class="font-semibold text-[var(--foreground)]">选 B · 不管多大活儿一律全程不叫人，拿不准的先按保守方案干完再说</div>
+              <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">适合睡前丢进去挂机跑批，所有替你拿的主意都贴在交付单最顶上让你第二天改——省事到底，但全新大改万一猜错方向可能得重跑一趟。</p>
+            </div>
+          </div>
+          <div class="text-xs text-[var(--muted-foreground)]"><strong class="text-[var(--foreground)]">贴心提示：</strong>也可以做成顺手开关——白天在线用 A，睡前离线挂机用 B。</div>
+        </div>
+
+        <div class="py-5 space-y-3">
+          <div class="font-semibold text-[var(--foreground)]">
+            <span class="font-mono text-[var(--primary)] mr-1.5">[拍板 2]</span>像今天这单「核心主功能（导出限流）全做好了，但顺带的小支线（企微提醒）缺密钥卡住了」，最后怎么交给你？
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div class="border-l-2 border-[var(--primary)] pl-3.5 space-y-1">
+              <div class="font-semibold text-[var(--primary)]">选 A · 做好的主功能干干净净先交卷，卡住的边缘小支线单独打包挂起</div>
+              <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">保证交到你手上的主分支 100% 编译测试全绿，不耽误你先把正事合入上线；卡住的小支线留好报错原因，等你补好密钥点一下就能接着跑完。</p>
+            </div>
+            <div class="border-l-2 border-[var(--border)] pl-3.5 space-y-1">
+              <div class="font-semibold text-[var(--foreground)]">选 B · 要么百分之百全成，差一个小支线也整单先别合入</div>
+              <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">只要有任何一小块没通，主分支就一行不动，整单留在草稿沙箱等你处理——适合几个模块死死绑在一起、缺一不可的需求。</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="py-5 space-y-3">
+          <div class="font-semibold text-[var(--foreground)]">
+            <span class="font-mono text-[var(--primary)] mr-1.5">[拍板 3]</span>它跟咱们现有的 <code class="font-mono">Ddo-Code-Flow</code>（一步一确认精雕工具）平时怎么配合？
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div class="border-l-2 border-[var(--primary)] pl-3.5 space-y-1">
+              <div class="font-semibold text-[var(--primary)]">选 A · 左右手无缝接力（原仓库一行代码不改，但认识原仓库定好的方案文档）</div>
+              <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">清楚的活儿一句话直丢给 <code class="font-mono">Ddo-Swarm</code> 干完；遇到特别复杂的大新功能，先在 <code class="font-mono">Ddo-Code-Flow</code> 里跟 AI 聊透定好方案，再一键把方案接力丢给 <code class="font-mono">Ddo-Swarm</code> 后台自动写代码跑测试。</p>
+            </div>
+            <div class="border-l-2 border-[var(--border)] pl-3.5 space-y-1">
+              <div class="font-semibold text-[var(--foreground)]">选 B · 两个工具完全各过各的，互不打通文档</div>
+              <p class="text-xs text-[var(--muted-foreground)] leading-relaxed"><code class="font-mono">Ddo-Swarm</code> 只管自己从头接一句话需求，不专门去读 <code class="font-mono">Ddo-Code-Flow</code> 产出的方案文件。</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="py-5 space-y-3">
+          <div class="font-semibold text-[var(--foreground)]">
+            <span class="font-mono text-[var(--primary)] mr-1.5">[拍板 4]</span>当你从点阵上看出某个环节（比如「动手写代码」那一排）老犯同类毛病时，怎么给它升级规则？
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div class="border-l-2 border-[var(--primary)] pl-3.5 space-y-1">
+              <div class="font-semibold text-[var(--primary)]">选 A · 人看点阵手动补一句规则 + 机器自动拿「历史错题 + 老绿题」重跑验效</div>
+              <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">像第一层左图 #12 那样：你看着点阵找到通病，亲手补一句话，系统自动拿以前栽过跟头的错题和做对的老绿题对比重跑，确认「错题真修绿了、老绿题一个没改坏」才生效——永远干净可控。</p>
+            </div>
+            <div class="border-l-2 border-[var(--border)] pl-3.5 space-y-1">
+              <div class="font-semibold text-[var(--foreground)]">选 B · 等同类错题攒够 20 道以后，让系统自己起草一条规则补丁交给你点头</div>
+              <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">平时绝不乱改规则；等某类跟头栽够 20 次了，系统离线帮你拟好一句新规则并跑完新老题对比报告，让你决定采不采纳。</p>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- 底部轻量可审计行业典范与本机实测参考出处 -->
+      <footer class="pt-4 space-y-2 text-xs text-[var(--muted-foreground)]">
+        <div class="font-semibold text-[var(--foreground)]">本原型借鉴的成熟行业视觉典范与本机实测依据（均可点击查验）：</div>
+        <div class="flex flex-wrap gap-x-5 gap-y-1.5">
+          <a href="https://www.honeycomb.io/blog/bubbleup-anomaly-detection" target="_blank" rel="noopener noreferrer" class="text-[var(--link)] hover:underline">1. 半导体晶圆良率聚集分析 &amp; Honeycomb 异常分布框选</a>
+          <a href="https://github.com/GoogleCloudPlatform/testgrid" target="_blank" rel="noopener noreferrer" class="text-[var(--link)] hover:underline">2. Kubernetes TestGrid 跨批次历史健康点阵</a>
+          <a href="https://docs.github.com/en/actions/monitoring-and-troubleshooting-workflows/using-the-visualization-graph" target="_blank" rel="noopener noreferrer" class="text-[var(--link)] hover:underline">3. GitHub Actions 工作流状态染色图</a>
+          <a href="https://docs.datadoghq.com/tracing/other_telemetry/connect_logs_and_traces/" target="_blank" rel="noopener noreferrer" class="text-[var(--link)] hover:underline">4. Datadog 宏观分布→链路→原文日志三层联动</a>
+          <span>5. 本机 Ddo-Code-Flow 状态日志分家规范 &amp; 5,000 文件 0.03 秒无损代码快照实测</span>
+        </div>
+      </footer>
+    </section>
+
+  </div>
+
+  <!-- 纯悬停轻量浮标（Floating Tooltip）：无遮罩、非弹窗、200ms 防抖关闭、隐藏不重置坐标到 (0,0)、自动避让视口右/下边界 -->
+  <div id="floating-tooltip" class="bg-[var(--card)] text-[var(--foreground)] border border-[var(--card-border)] rounded-md px-3.5 py-2.5 shadow-lg text-xs leading-relaxed space-y-1">
+    <div id="tip-tag" class="font-semibold text-[var(--primary)]"></div>
+    <div id="tip-body" class="text-[var(--muted-foreground)] whitespace-pre-line"></div>
+  </div>
+
+  <script>
+    (function () {
+      const TIPS = {
+        a1_step1: {
+          tag: '第一步 · 先翻老代码划清地盘',
+          body: '• 找到参考样板：隔壁 billing/export.ts:42 账单流式导出与报错格式\n• 允许修改：src/orders/export.ts、notify-card.ts、config/limits.ts\n• 防误伤必跑测试：订单导出测试 + 下游每日定时报表测试\n• 上锁禁碰：老测试用例、数据库迁移与全局鉴权配置'
+        },
+        a1_step2: {
+          tag: '第二步 · 像医院验血单一样逐项实测',
+          body: '任何一盏灯没亮绿都不准糊弄上线：\n既不相信 AI 嘴上说「我测过了、92% 把握」，也不算笼统平均分掩盖单项漏测。'
+        },
+        a1_route1: {
+          tag: '自动自救 1 · 代码报错原地补修',
+          body: '本单第 1 次写完代码跑测试发现：下载流中途断开时没归还限流名额。后台自动把这行真报错喂回去补上 finally 释放锁，第 2 次直接全绿，全程无需叫醒你。'
+        },
+        a1_route2: {
+          tag: '自动自救 2 · 测试太水单独打回补测试',
+          body: '如果新写的测试放到没改的老代码上居然也能通过，说明是个走过场的假测试——系统只把写测试环节打回去重补，绝不乱改已经写对的业务代码。'
+        },
+        a1_route3: {
+          tag: '自动自救 3 · 连卡 3 次 0.03 秒撤回干净代码',
+          body: '防止原地死循环烧钱：连卡 3 次立刻用 0.03 秒撤回到上次全绿代码；若是像企微提醒这样缺外部密钥的小支线，就干净挂起隔离，放行主功能先交卷。'
+        },
+        a1_route4: {
+          tag: '安全底线 · 真危险动作当场急刹找人',
+          body: '碰到删线上数据、强推保护分支、真实外部扣费群发等不可逆危险操作时，100% 踩死刹车停手等你确认。'
+        },
+        a2_root: {
+          tag: '唯一事实老根 · 原始日志 + 0.03 秒代码快照',
+          body: '所有点阵和染色流程图都不是凭空捏造的，而是从这份完整日志底账里提炼出来的；点任何红黄点都能一键查回当时的原始命令输出与代码目录。'
+        },
+
+        r01: { tag: '任务 #01 · 登录加图形验证码', body: '5 个环节全部一次顺过（全绿），耗时 1 分 12 秒。' },
+        r02: { tag: '任务 #02 · 商品列表分页缓存', body: '③ 动手写代码重修 2 次通过（首次漏设缓存过期时间），其余一次顺过。' },
+        r03: { tag: '任务 #03 · 退款幂等状态校验', body: '② 独立写测试重修 2 次补齐边界断言，后续写代码一次顺过。' },
+        r04: { tag: '任务 #04 · 过期优惠券清理脚本', body: '有老批处理脚本样板可抄，5 步全部一次顺过。' },
+        r05: { tag: '任务 #05 · 月度大账单流式下载', body: '③ 动手写代码折腾 3 次才过（首次暴露出文件流关闭忘释放句柄的苗头）。' },
+        r06: { tag: '任务 #06 · 历史日志压缩归档流', body: '③ 动手写代码卡死在压缩流未关闭导致测试挂死（红靶心）；④⑤ 因前面封路未跑（灰虚线圆 0 消耗）。' },
+        r07: { tag: '任务 #07 · 收货地址手机号校验', body: '只改 1 个文件且有现成正则样板，全绿一次顺过。' },
+        r08: { tag: '任务 #08 · 长连接断线自动重连', body: '跨多文件且只有半类似参考：③ 写代码折腾 3 次、⑤ 合并处理小冲突折腾 2 次过关。' },
+        r09: { tag: '任务 #09 · 前后自相矛盾的权限单（竖看辨个案）', body: '① 摸底阶段即发现需求同时要求「全员免登可见」与「严验部门角色」，当场标红停机；前后任务全绿，一眼看出只是这单需求写错了，系统没坏！' },
+        r10: { tag: '任务 #10 · 库存预占超时锁释放', body: '③ 动手写代码重修 2 次通过（异常分支漏释放锁）。' },
+        r11: { tag: '任务 #11 · 银行对账单分块上传', body: '③ 动手写代码再次栽在上传流异常中断未释放连接锁（红靶心）——横看第 3 排确认这是高频通病！' },
+        r12: { tag: '任务 #12 · 连接池未释放句柄修复（调优前最后一单）', body: '③ 动手写代码又折腾 3 次才过。\n⚡ 随后你给写代码规则补了 1 句话：「凡打开流或占锁，必须配 finally 释放」，并拿 #05/#06/#11 错题与老绿题重测全过！' },
+        r13: { tag: '任务 #13 · 财务报表流导出（新规则首单见效！）', body: '同属流式导出任务，新规则生效后一次写对 finally 释放逻辑，5 步全绿一次顺过！' },
+        r14: { tag: '任务 #14 · 电子发票异步生成', body: '全绿一次顺过，耗时 1 分 25 秒。' },
+        r15: { tag: '任务 #15 · 多仓库存调拨单校验', body: '② 写测试自动补严 1 次反例测试，写代码与验收一次全绿。' },
+        r16: { tag: '任务 #16 · 会员积分到期批处理', body: '全绿一次顺过。' },
+        r17: { tag: '任务 #17 · 导入表头文案微调', body: '纯文案小改合法免跑 ② 独立写测试（标短横线 —），其余一次顺过。' },
+        r18: { tag: '任务 #18 · 支付回调签名核验', body: '照抄既有验签样板，全绿一次顺过。' },
+        r19: { tag: '任务 #19 · 审计日志按月分表', body: '跨 6 个文件分表改动，③ 写代码微调 1 次索引命名即全绿合入。' },
+        r20: { tag: '任务 #20 · 订单导出 5 万行与限流（当前正在验收这单）', body: '核心主功能（重修 1 次释放锁）已全绿可合入；顺带的企微提醒小支线因缺外部密钥已干净隔离挂起——详见下方 UI 第二层！' },
+
+        w_00: {
+          tag: '左上舒适区（改 1~2 个文件 + 有现成样板）· 9绿 0黄 0红',
+          body: '通过率 100% 且全是一次顺过！\n代表案例：本单 #20「订单导出 5 万行上限」（蓝色描边绿点，直接照抄隔壁账单导出样板）。'
+        },
+        w_10: {
+          tag: '上中稳健区（跨 3~5 个文件 + 有现成样板）· 6绿 1黄 0红',
+          body: '有老代码样板护航，即便跨几个文件依然极稳。\n代表案例：#15 多仓库存调拨单校验。'
+        },
+        w_20: {
+          tag: '右上体力区（跨 6+ 个文件 + 有现成样板）· 3绿 1黄 0红',
+          body: '改动面大但套路清晰。\n代表案例：#19 审计日志按月批量分表。'
+        },
+        w_01: {
+          tag: '中左安全区（改 1~2 个文件 + 半类似参考）· 4绿 1黄 0红',
+          body: '范围小、试错快。\n代表案例：本单 #20「每分钟频次限流锁」（蓝色描边黄点，重修 1 次自愈全绿）。'
+        },
+        w_11: {
+          tag: '中心过渡区（跨 3~5 个文件 + 半类似参考）· 3绿 2黄 0红',
+          body: '偶有 1~2 次自动重修，均能在后台内部自愈收口。\n代表案例：#10 库存预占超时锁释放。'
+        },
+        w_21: {
+          tag: '中右吃力区（跨 6+ 个文件 + 半类似参考）· 1绿 2黄 1红',
+          body: '跨文件多处状态联动开始吃力。\n代表案例：#08 长连接多端断线重连同步。'
+        },
+        w_02: {
+          tag: '左下盲猜区（改 1~2 个文件 + 零参考样板）· 1绿 1黄 1红',
+          body: '虽然只改一两个文件，但仓内无任何先例可循。\n代表案例：本单 #20「企微群机器人签名支线」（缺外部签名密钥约定，已自动隔离挂起）。'
+        },
+        w_12: {
+          tag: '下中泥潭区（跨 3~5 个文件 + 零参考样板）· 0绿 2黄 2红',
+          body: '无样板又要改多处接口，翻车率明显抬头。\n代表案例：全新跨境清关第三方报文对接。'
+        },
+        w_22: {
+          tag: '🚨 右下高危重灾扎堆区（跨 6+ 文件 + 零参考样板）· 0绿 1黄 4红',
+          body: '全系统 85% 以上的红灯都扎堆挤在这个角落！\n代表案例：零参考跨 8 个文件重写全新计费引擎。\n启示：落进这个角落的任务，动工前花 1 分钟跟人对一眼方案（或先用 Ddo-Code-Flow 定好方案再交接）最省冤枉钱！'
+        },
+
+        opt_keep5: { tag: '当前生效默认值：每分钟最多 5 次', body: '已集中写在 src/config/limits.ts 顶层常量 ORDER_EXPORT_MAX_PER_MIN = 5，没有散落在业务代码深处。' },
+        opt_chg10: { tag: '一键改值免重写', body: '点击后后台直接把 ORDER_EXPORT_MAX_PER_MIN 改为 10 并花 4 秒重跑一遍 18 项测试确认全绿，无需让 AI 重新写代码。' },
+        opt_chg20: { tag: '一键改值免重写', body: '点击后直接将限流阈值更新为 20 次/分并自动重跑测试验收。' },
+        opt_reject: { tag: '当前生效默认值：超 5 万行返回 400 明确提示', body: '对齐隔壁账单导出老规矩，防止财务人员拿到被静默截断的半截订单表算错账。' },
+        opt_trunc: { tag: '切换策略开关', body: '可将 EXPORT_OVERFLOW_MODE 切为截断导出前 5 万行并重跑对应测试。' },
+
+        n1: { tag: '1. 摸底划范围（一次顺过 · 14秒）', body: '翻阅 9 个相关文件，锁定账单导出参考样板与下游每日定时报表回归测试，登记顶部 2 条默认主意。' },
+        n2a: { tag: '2A. 独立写导出测试（一次顺过 · 18秒）', body: '不看实现代码，独立写好「超 5 万行返回 400」与「1 分钟连点第 6 次返回 429」测试，并确认在老代码上跑确实会报错。' },
+        n3a: { tag: '3A. 写导出与限流代码（黄圆套1圈 · 重修1次自愈 · 52秒）', body: '第 1 次漏写了下载流中途断开归还限流名额；后台自动喂回报错补上 try...finally，第 2 次全绿跑通（下方第三层已直接摊开这步的报错日志与代码对比）。' },
+        n4a: { tag: '4A. 后台亲跑严验收（18/18 全过 · 4秒）', body: '后台干净环境亲自重跑订单导出测试 + 下游每日定时报表测试，18 项全绿，0 越界改动。' },
+        n2b: { tag: '2B. 独立写告警卡片测试（一次顺过 · 15秒）', body: '写好超限触发企业微信群机器人卡片消息的格式测试。' },
+        n3b: { tag: '3B. 写企微告警推送（红靶心 · 缺外部密钥撤回隔离 · 45秒）', body: '真正出事第一现场：本地缺少 WECHAT_BOT_SIGN_KEY 且仓内零先例；试满 3 次后花 0.03 秒把草稿撤回干净单独挂起，绝不污染主分支！' },
+        n4b: { tag: '4B. 告警支线合入检查（灰虚线圆 · 被上游堵住未跑 · 0消耗）', body: '这步本身没有任何错，只是因为前面 3B 挂起了所以自动跳过没跑——不涂红冤枉好人，也没浪费一分钱算力。' },
+        n5: { tag: '5. 主干全绿打包交卷（5秒）', body: '导出限流主功能 100% 编译测试全绿可立即合入上线；企微提醒小支线留在待补密钥盒里，补好密钥点一下即可续跑完成。' },
+        fullLogEntry: { tag: '完整原始日志底账随时可查', body: '路径：<swarmDir>/runs/run-20.events.jsonl（共 1,420 行完整命令输出与时间戳，一字未删，随时可供深度审计翻案）。' }
+      };
+
+      const tooltip = document.getElementById('floating-tooltip');
+      const tipTag = document.getElementById('tip-tag');
+      const tipBody = document.getElementById('tip-body');
+      let hideTimer = null;
+      let activeTarget = null;
+
+      function cancelHide() {
+        if (hideTimer !== null) {
+          clearTimeout(hideTimer);
+          hideTimer = null;
+        }
+      }
+
+      function scheduleHide() {
+        cancelHide();
+        hideTimer = setTimeout(function () {
+          tooltip.classList.remove('is-visible');
+          activeTarget = null;
+        }, 200);
+      }
+
+      function positionTooltip(targetEl) {
+        const rect = targetEl.getBoundingClientRect();
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const pad = 12;
+        const gap = 10;
+
+        const tipRect = tooltip.getBoundingClientRect();
+        const tw = tipRect.width || 340;
+        const th = tipRect.height || 96;
+
+        let left = rect.left + rect.width / 2 - tw / 2;
+        if (left + tw > vw - pad) {
+          left = vw - tw - pad;
+        }
+        if (left < pad) {
+          left = pad;
+        }
+
+        let top = rect.bottom + gap;
+        if (top + th > vh - pad) {
+          const above = rect.top - th - gap;
+          top = above >= pad ? above : Math.max(pad, vh - th - pad);
+        }
+
+        tooltip.style.left = Math.round(left) + 'px';
+        tooltip.style.top = Math.round(top) + 'px';
+      }
+
+      function showTooltip(targetEl) {
+        const key = targetEl.getAttribute('data-tip');
+        const data = key && TIPS[key];
+        if (!data) return;
+
+        cancelHide();
+        activeTarget = targetEl;
+        tipTag.textContent = data.tag;
+        tipBody.textContent = data.body;
+
+        positionTooltip(targetEl);
+        tooltip.classList.add('is-visible');
+        positionTooltip(targetEl);
+      }
+
+      document.querySelectorAll('[data-tip]').forEach(function (el) {
+        el.addEventListener('mouseenter', function () {
+          showTooltip(el);
+        });
+        el.addEventListener('mouseleave', function () {
+          scheduleHide();
+        });
+        el.addEventListener('focus', function () {
+          showTooltip(el);
+        });
+        el.addEventListener('blur', function () {
+          scheduleHide();
+        });
+      });
+
+      tooltip.addEventListener('mouseenter', cancelHide);
+      tooltip.addEventListener('mouseleave', scheduleHide);
+
+      window.addEventListener('scroll', function () {
+        if (activeTarget && tooltip.classList.contains('is-visible')) {
+          positionTooltip(activeTarget);
+        }
+      }, { passive: true });
+
+      window.addEventListener('resize', function () {
+        if (activeTarget && tooltip.classList.contains('is-visible')) {
+          positionTooltip(activeTarget);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

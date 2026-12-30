@@ -1,0 +1,1077 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ddo-Swarm · 全链路需求对齐防线、起飞对表/交卷对账 UI 原型与方向对比架构图</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    html {
+      scroll-behavior: smooth;
+    }
+    @keyframes flowDash {
+      from { stroke-dashoffset: 24; }
+      to { stroke-dashoffset: 0; }
+    }
+    .flow-line {
+      stroke-dasharray: 6 6;
+      animation: flowDash 1.35s linear infinite;
+    }
+    .flow-line-fast {
+      stroke-dasharray: 8 5;
+      animation: flowDash 0.95s linear infinite;
+    }
+    .flow-line-slow {
+      stroke-dasharray: 5 7;
+      animation: flowDash 2.1s linear infinite;
+    }
+    .node-glow {
+      opacity: 0;
+      transition: opacity 160ms ease;
+      pointer-events: none;
+    }
+    .svg-node-group:hover .node-glow,
+    .svg-node-group:focus-within .node-glow {
+      opacity: 0.26;
+    }
+    .svg-node-ring {
+      transition: stroke-width 160ms ease;
+      pointer-events: none;
+    }
+    .svg-node-group:hover .svg-node-ring {
+      stroke-width: 2.7;
+    }
+    .tip-anchor {
+      border-bottom: 1px dashed var(--muted-foreground);
+      cursor: help;
+      transition: color 140ms ease, border-color 140ms ease;
+    }
+    .tip-anchor:hover {
+      color: var(--primary);
+      border-bottom-color: var(--primary);
+    }
+    #floating-tooltip {
+      position: fixed;
+      z-index: 60;
+      max-width: min(415px, calc(100vw - 24px));
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 150ms ease, visibility 150ms ease;
+    }
+    #floating-tooltip.is-visible {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0 selection:bg-[var(--primary)] selection:text-[var(--primary-foreground)]">
+
+  <div class="max-w-6xl mx-auto px-4 sm:px-8 py-6 sm:py-10 space-y-14 min-w-0">
+
+    <!-- ===================================================================== -->
+    <!-- 顶部总纲导语与五幕直达锚点（零分页折叠 · 100% 大白话工程视角） -->
+    <!-- ===================================================================== -->
+    <header class="space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted-foreground)] font-mono tracking-wide">
+        <span>DDO-SWARM · END-TO-END GOAL ALIGNMENT &amp; ANTI-DRIFT ARCHITECTURE</span>
+        <span>嵌入五横层主架构 · 起飞20秒对表卡 + 多隔间原件直挂 + 交卷30秒对账小票</span>
+      </div>
+
+      <h1 class="text-2xl sm:text-3xl font-semibold tracking-tight leading-snug text-[var(--foreground)]">
+        单测全绿 ≠ 做对了你要的东西：<br class="hidden sm:inline" />
+        <span class="text-[var(--primary)]">Ddo-Swarm</span> 全链路「需求对齐与多隔间防跑偏」架构与界面设计
+      </h1>
+
+      <p class="border-l-2 border-[var(--primary)] pl-4 text-sm text-[var(--muted-foreground)] leading-relaxed max-w-4xl">
+        如果目标还没对齐就让 AI 闷头开写、拆给多个施工隔间时又靠「二传手缩写」转述需求，系统只会极其高效地<strong class="text-[var(--foreground)] font-medium">造出一套测试 100% 全绿、但产品方向完全跑偏的废品</strong>（比如你想让超 5 万行导出转后台慢慢生成发链接，AI 却当场报错拦死；或者 1 号隔间按员工限流、2 号隔间按商户报警）。本设计在既有 <code class="font-mono text-[var(--code-foreground)]">L5 → L1</code> 五层大架构中嵌入<strong class="text-[var(--foreground)] font-medium">「起飞前 · 施工中 · 交卷前」三道闭合防线</strong>，同步给出真实控制台双联界面与 3 组 <strong class="text-[var(--foreground)] font-medium">A vs B 对齐拓扑对比图</strong>供你审定。
+      </p>
+
+      <nav aria-label="单页五幕导览" class="border-y border-[var(--card-border)] py-2.5 flex flex-wrap items-center justify-between gap-x-5 gap-y-2 text-xs">
+        <div class="flex flex-wrap items-center gap-x-3.5 gap-y-1.5">
+          <a href="#act-1" class="text-[var(--link)] hover:underline font-medium">第一幕 · 嵌入五层架构的三道对齐防线</a>
+          <span class="text-[var(--border)]">·</span>
+          <a href="#act-2" class="text-[var(--link)] hover:underline font-medium">第二幕 · 起飞对表卡与交卷对账小票 UI</a>
+          <span class="text-[var(--border)]">·</span>
+          <a href="#act-3" class="text-[var(--link)] hover:underline font-medium">第三幕 · 避开4大伪对齐花架子</a>
+          <span class="text-[var(--border)]">·</span>
+          <a href="#act-4" class="text-[var(--link)] hover:underline font-medium">第四幕 · 3组对齐方向 A/B 拓扑对比图</a>
+          <span class="text-[var(--border)]">·</span>
+          <a href="#act-5" class="text-[var(--link)] hover:underline font-medium">第五幕 · 一屏拍板汇总单与依据</a>
+        </div>
+        <div class="text-[var(--muted-foreground)] flex items-center gap-1.5">
+          <span class="inline-block w-2 h-2 rounded-full bg-[var(--primary)]"></span>
+          <span>悬停图中任意圆形节点或条款词条，可免点击查看精确输入输出与 #20 实例</span>
+        </div>
+      </nav>
+    </header>
+
+    <!-- ===================================================================== -->
+    <!-- 第一幕：三道需求对齐闭合防线嵌入 L5~L1 五横层架构全景图 -->
+    <!-- ===================================================================== -->
+    <section id="act-1" class="space-y-6">
+      <div class="space-y-1.5">
+        <div class="text-xs font-mono text-[var(--primary)] tracking-wider">ACT 01 · THREE CLOSED-LOOP ALIGNMENT DEFENSES IN L5–L1 ARCHITECTURE</div>
+        <h2 class="text-lg sm:text-xl font-semibold text-[var(--foreground)]">第一幕 · 在五横层大架构里补齐「三道需求对齐防线」：起飞锁方向、分家挂原件、交卷死对账</h2>
+        <p class="text-xs sm:text-sm text-[var(--muted-foreground)] leading-relaxed">
+          继续沿用 <strong class="text-[var(--foreground)] font-medium">#20「给订单 CSV 导出加 5 万行上限与频次限流，顺带发企微群提醒」</strong>：看一句话进来后，系统如何在不退化成烦人「一步十问」的前提下，严丝合缝锁死多隔间与你的真实意图一致。
+        </p>
+      </div>
+
+      <!-- 大画幅五横层需求对齐全景 SVG (viewBox="0 0 1080 644", min-w-[1020px], 15 枚节点 100% 物理连线贯通，零悬空零重叠) -->
+      <div class="w-full overflow-x-auto py-2">
+        <svg viewBox="0 0 1080 644" class="min-w-[1020px] w-full h-auto select-none" role="img" aria-label="三道需求对齐防线嵌入 L5 到 L1 五横层大架构全景流向图">
+
+          <!-- 左侧工单总线纵栏 & 右侧对账回流纵栏分界骨架 -->
+          <text x="80" y="22" text-anchor="middle" fill="var(--warning)" font-size="12.5" font-weight="700">左侧工单护栏</text>
+          <text x="80" y="39" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">新增第5种对齐铃</text>
+          <line x1="16" y1="48" x2="144" y2="48" stroke="var(--card-border)" stroke-width="1" />
+          <line x1="152" y1="54" x2="152" y2="628" stroke="var(--card-border)" stroke-width="1" />
+
+          <text x="1014" y="22" text-anchor="middle" fill="var(--success)" font-size="12.5" font-weight="700">右侧核销回流轨</text>
+          <text x="1014" y="39" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">真跑铁证直达小票</text>
+          <line x1="960" y1="48" x2="1068" y2="48" stroke="var(--card-border)" stroke-width="1" />
+          <line x1="948" y1="54" x2="948" y2="628" stroke="var(--card-border)" stroke-width="1" />
+
+          <!-- 中央 L5 ~ L1 五横层水平分割线与层名角标 -->
+          <!-- L5: y=54..168 -->
+          <text x="166" y="72" fill="var(--primary)" font-size="12" font-family="monospace" font-weight="700">L5 · 人类交互与首尾对齐层（起飞点2下锁目标 · 交卷看4行小票收货）</text>
+          <line x1="152" y1="168" x2="948" y2="168" stroke="var(--card-border)" stroke-width="1" />
+
+          <!-- L4: y=168..296 -->
+          <text x="166" y="186" fill="var(--chart-2)" font-size="12" font-family="monospace" font-weight="700">L4 · 纯程序总控管家层（先翻仓库消蠢问 · 小参数与大分叉精准一刀切 · 公共接口强绑业务口径）</text>
+          <line x1="152" y1="296" x2="948" y2="296" stroke="var(--card-border)" stroke-width="1" />
+
+          <!-- L3: y=296..424 -->
+          <text x="166" y="314" fill="var(--success)" font-size="12" font-family="monospace" font-weight="700">L3 · 独立施工隔间层（只读《总契约原件》一字不改直挂各隔间 · 彻底消灭二传手缩写失真）</text>
+          <line x1="152" y1="424" x2="948" y2="424" stroke="var(--card-border)" stroke-width="1" />
+
+          <!-- L2: y=424..538 -->
+          <text x="166" y="442" fill="var(--chart-1)" font-size="12" font-family="monospace" font-weight="700">L2 · 合入交卷前真目标验货层（三向死对账抓漏做/私自加戏 · 零假数据真跑 · 盲审回译核对原话）</text>
+          <line x1="152" y1="538" x2="948" y2="538" stroke="var(--card-border)" stroke-width="1" />
+
+          <!-- L1: y=538..628 -->
+          <text x="166" y="556" fill="var(--foreground)" font-size="12" font-family="monospace" font-weight="700">L1 · 永久事实底账层（指纹锁死只读《目标总契约原件》+ 全量原始日志与 0.03 秒代码快照）</text>
+          <line x1="152" y1="628" x2="948" y2="628" stroke="var(--card-border)" stroke-width="1" />
+
+          <!-- ==================== 全链路物理贯通连线与动态粒子（15 节点 0 悬空） ==================== -->
+          <!-- 防线 1 连线：L5 一句话(240,110) -> L4 15秒翻仓(240,226) -> L4 一刀切(500,226) -> L5 1屏对表卡(500,110) -->
+          <path id="w6-p1" d="M 240 132 L 240 204" fill="none" stroke="var(--primary)" stroke-width="2" class="flow-line" />
+          <path id="w6-p2" d="M 262 226 L 478 226" fill="none" stroke="var(--chart-2)" stroke-width="2" class="flow-line" />
+          <path id="w6-p3" d="M 500 204 L 500 132" fill="none" stroke="var(--primary)" stroke-width="2" class="flow-line-fast" />
+
+          <!-- 签字锁死原件专线：L5 1屏对表卡(480,122) 经左侧契约锁定弧 -> L1 指纹锁死《目标总契约原件》(360,582) -->
+          <path id="w6-lock" d="M 478 118 C 350 148, 336 460, 354 560" fill="none" stroke="var(--primary)" stroke-width="2.2" class="flow-line-fast" />
+
+          <!-- 防线 2 核心绿脉冲：L1 只读《总契约原件》(360,582) 一字不改直挂 L3 1号隔间(386,356) 与 2号隔间(648,356)！ -->
+          <path id="w6-direct1" d="M 366 560 L 382 378" fill="none" stroke="var(--success)" stroke-width="2.3" class="flow-line-fast" />
+          <path id="w6-direct2" d="M 380 568 C 485 520, 585 450, 636 376" fill="none" stroke="var(--success)" stroke-width="2.3" class="flow-line-fast" />
+
+          <!-- L4 一刀切 -> L4 公共接口墨线强绑口径(770,226) -> 下发 1号/2号隔间 -->
+          <path d="M 522 226 L 748 226" fill="none" stroke="var(--chart-2)" stroke-width="1.8" class="flow-line" />
+          <path d="M 754 242 C 660 288, 490 318, 406 346" fill="none" stroke="var(--warning)" stroke-width="1.6" stroke-dasharray="5 4" />
+          <path d="M 762 246 L 664 340" fill="none" stroke="var(--warning)" stroke-width="1.6" stroke-dasharray="5 4" />
+
+          <!-- L3 1号/2号隔间 <-> 可插拔命令行引擎插座(868,356) -->
+          <path d="M 408 356 L 626 356 M 670 356 L 846 356" fill="none" stroke="var(--border)" stroke-width="1.5" stroke-dasharray="3 3" />
+
+          <!-- 左侧工单护栏：施工中途撞见隐蔽新矛盾 -> 按响第5种工单「需求分叉挂起铃」(80,356) -> 上报 L4 仲裁(770,226) -->
+          <path id="w6-bell" d="M 364 356 L 102 356" fill="none" stroke="var(--warning)" stroke-width="1.9" class="flow-line" />
+          <path d="M 80 334 L 80 258 L 750 258 L 764 246" fill="none" stroke="var(--warning)" stroke-width="1.7" stroke-dasharray="5 4" />
+
+          <!-- 防线 3 连线：L3 隔间完工 -> L2 三向死对账(264,480) -> L2 零假数据全流程真跑(540,480) -> L2 盲审回译官(810,480) -->
+          <path d="M 374 376 L 278 462 M 634 376 L 548 458" fill="none" stroke="var(--chart-1)" stroke-width="1.8" class="flow-line" />
+          <path id="w6-v1" d="M 286 480 L 518 480" fill="none" stroke="var(--chart-1)" stroke-width="2.1" class="flow-line" />
+          <path id="w6-v2" d="M 562 480 L 788 480" fill="none" stroke="var(--chart-1)" stroke-width="2.1" class="flow-line" />
+
+          <!-- L1 总契约原件与底账快照(720,582) 供给 L2 三向对账与真跑 & 接入右侧核销回流轨(x=1004) -> L5 30秒超市小票对账单(804,110) -->
+          <path d="M 344 568 L 274 500 M 382 582 L 698 582 M 720 560 L 556 496 M 736 564 L 800 500" fill="none" stroke="var(--muted-foreground)" stroke-width="1.4" stroke-dasharray="3 3" />
+          <path id="w6-up" d="M 832 480 L 1004 480 L 1004 110 L 826 110" fill="none" stroke="var(--success)" stroke-width="2.4" class="flow-line-fast" />
+          <path d="M 742 582 L 1004 582 L 1004 480" fill="none" stroke="var(--success)" stroke-width="1.6" stroke-dasharray="4 4" />
+
+          <!-- 动态粒子 -->
+          <circle r="3.2" fill="var(--primary)"><animateMotion dur="1.5s" repeatCount="indefinite"><mpath href="#w6-p3" /></animateMotion></circle>
+          <circle r="3.3" fill="var(--primary)"><animateMotion dur="2.6s" repeatCount="indefinite"><mpath href="#w6-lock" /></animateMotion></circle>
+          <circle r="3.3" fill="var(--success)"><animateMotion dur="1.9s" repeatCount="indefinite"><mpath href="#w6-direct1" /></animateMotion></circle>
+          <circle r="3.3" fill="var(--success)"><animateMotion dur="2.2s" repeatCount="indefinite"><mpath href="#w6-direct2" /></animateMotion></circle>
+          <circle r="3" fill="var(--warning)"><animateMotion dur="1.8s" repeatCount="indefinite"><mpath href="#w6-bell" /></animateMotion></circle>
+          <circle r="3.2" fill="var(--chart-1)"><animateMotion dur="1.8s" repeatCount="indefinite"><mpath href="#w6-v1" /></animateMotion></circle>
+          <circle r="3.4" fill="var(--success)"><animateMotion dur="2.5s" repeatCount="indefinite"><mpath href="#w6-up" /></animateMotion></circle>
+
+          <!-- ==================== 15 枚无框圆形交互模块节点（静止透明热区零抖动） ==================== -->
+          <!-- 左栏节点：需求分叉挂起铃 (80, 356) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="80" cy="356" r="28" fill="none" stroke="var(--warning)" stroke-width="6" />
+            <circle class="svg-node-ring" cx="80" cy="356" r="20" fill="var(--background)" stroke="var(--warning)" stroke-width="2" />
+            <path d="M74 359 H86 L84 351 A4 4 0 0 0 76 351 Z M78 362 H82" fill="none" stroke="var(--warning)" stroke-width="1.6" pointer-events="none" />
+            <text x="80" y="392" text-anchor="middle" fill="var(--warning)" font-size="12" font-weight="700" pointer-events="none">需求分叉挂起铃</text>
+            <text x="80" y="408" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" pointer-events="none">撞隐蔽矛盾不瞎猜</text>
+            <circle cx="80" cy="356" r="28" fill="transparent" style="cursor:pointer;" data-tip="m_bell" />
+          </g>
+
+          <!-- L5-1: 一句话需求入口 (240, 110) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="240" cy="110" r="27" fill="none" stroke="var(--primary)" stroke-width="6" />
+            <circle class="svg-node-ring" cx="240" cy="110" r="19" fill="var(--background)" stroke="var(--primary)" stroke-width="2" />
+            <path d="M233 110 H247 M242 105 L247 110 L242 115" fill="none" stroke="var(--primary)" stroke-width="1.8" stroke-linecap="round" pointer-events="none" />
+            <text x="240" y="145" text-anchor="middle" fill="var(--foreground)" font-size="12.5" font-weight="600" pointer-events="none">一句话需求投递口</text>
+            <circle cx="240" cy="110" r="27" fill="transparent" style="cursor:pointer;" data-tip="m_in" />
+          </g>
+
+          <!-- L5-2: 第一道防线核心 —— 1屏20秒起飞对表卡 (500, 110) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="500" cy="110" r="29" fill="none" stroke="var(--primary)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="500" cy="110" r="21" fill="var(--background)" stroke="var(--primary)" stroke-width="2.2" />
+            <path d="M493 106 H507 M493 112 H503 M495 117 L499 120 L506 113" fill="none" stroke="var(--primary)" stroke-width="1.7" stroke-linecap="round" pointer-events="none" />
+            <text x="500" y="146" text-anchor="middle" fill="var(--primary)" font-size="12.5" font-weight="700" pointer-events="none">① 起飞前 · 1屏20秒对表卡</text>
+            <circle cx="500" cy="110" r="29" fill="transparent" style="cursor:pointer;" data-tip="m_preflight" />
+          </g>
+
+          <!-- L5-3: 第三道防线出口 —— 30秒超市小票对账单 (804, 110) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="804" cy="110" r="29" fill="none" stroke="var(--success)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="804" cy="110" r="21" fill="var(--background)" stroke="var(--success)" stroke-width="2.2" />
+            <path d="M796 110 L802 116 L813 104" fill="none" stroke="var(--success)" stroke-width="2.2" stroke-linecap="round" pointer-events="none" />
+            <text x="804" y="146" text-anchor="middle" fill="var(--success)" font-size="12.5" font-weight="700" pointer-events="none">③ 交卷时 · 30秒小票对账单</text>
+            <circle cx="804" cy="110" r="29" fill="transparent" style="cursor:pointer;" data-tip="m_receipt" />
+          </g>
+
+          <!-- L4-1: 15秒只读翻仓库探路 (240, 226) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="240" cy="226" r="27" fill="none" stroke="var(--chart-2)" stroke-width="6" />
+            <circle class="svg-node-ring" cx="240" cy="226" r="19" fill="var(--background)" stroke="var(--chart-2)" stroke-width="2" />
+            <circle cx="238" cy="224" r="6.5" fill="none" stroke="var(--chart-2)" stroke-width="1.7" pointer-events="none" />
+            <line x1="243" y1="229" x2="248" y2="234" stroke="var(--chart-2)" stroke-width="1.8" stroke-linecap="round" pointer-events="none" />
+            <text x="240" y="262" text-anchor="middle" fill="var(--foreground)" font-size="12.5" font-weight="600" pointer-events="none">15秒翻仓库消蠢问</text>
+            <text x="240" y="279" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" pointer-events="none">有老样板直接闭嘴照办</text>
+            <circle cx="240" cy="226" r="27" fill="transparent" style="cursor:pointer;" data-tip="m_recon" />
+          </g>
+
+          <!-- L4-2: 小参数 vs 大方向分叉一刀切 (500, 226) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="500" cy="226" r="27" fill="none" stroke="var(--chart-2)" stroke-width="6" />
+            <circle class="svg-node-ring" cx="500" cy="226" r="19" fill="var(--background)" stroke="var(--chart-2)" stroke-width="2" />
+            <path d="M492 232 L500 224 L494 218 M500 224 L508 218" fill="none" stroke="var(--chart-2)" stroke-width="1.8" stroke-linecap="round" pointer-events="none" />
+            <text x="500" y="262" text-anchor="middle" fill="var(--foreground)" font-size="12.5" font-weight="600" pointer-events="none">小参数 vs 大分叉一刀切</text>
+            <text x="500" y="279" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" pointer-events="none">小数字记账 · 大分叉提单选</text>
+            <circle cx="500" cy="226" r="27" fill="transparent" style="cursor:pointer;" data-tip="m_split" />
+          </g>
+
+          <!-- L4-3: 公共接口墨线强绑口径 & 分叉仲裁 (770, 226) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="770" cy="226" r="27" fill="none" stroke="var(--warning)" stroke-width="6" />
+            <circle class="svg-node-ring" cx="770" cy="226" r="19" fill="var(--background)" stroke="var(--warning)" stroke-width="2" />
+            <rect x="764" y="224" width="12" height="9" rx="1.5" fill="none" stroke="var(--warning)" stroke-width="1.6" pointer-events="none" />
+            <path d="M766 224 V221 A4 4 0 0 1 774 221 V224" fill="none" stroke="var(--warning)" stroke-width="1.6" pointer-events="none" />
+            <text x="770" y="262" text-anchor="middle" fill="var(--foreground)" font-size="12.5" font-weight="600" pointer-events="none">接口墨线强绑业务口径</text>
+            <text x="770" y="279" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" pointer-events="none">编译锁死商户ID防各写各的</text>
+            <circle cx="770" cy="226" r="27" fill="transparent" style="cursor:pointer;" data-tip="m_contract_type" />
+          </g>
+
+          <!-- L3-1: 1号隔间（直挂总契约原件）(386, 356) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="386" cy="356" r="28" fill="none" stroke="var(--success)" stroke-width="6" />
+            <circle class="svg-node-ring" cx="386" cy="356" r="20" fill="var(--background)" stroke="var(--success)" stroke-width="2.1" />
+            <text x="386" y="360" text-anchor="middle" fill="var(--success)" font-size="12.5" font-weight="700" pointer-events="none">1号</text>
+            <text x="386" y="392" text-anchor="middle" fill="var(--foreground)" font-size="12.5" font-weight="600" pointer-events="none">② 1号隔间直读原件</text>
+            <text x="386" y="409" text-anchor="middle" fill="var(--success)" font-size="12" pointer-events="none">直挂目标1~3 · 零二手转述</text>
+            <circle cx="386" cy="356" r="28" fill="transparent" style="cursor:pointer;" data-tip="m_slot1" />
+          </g>
+
+          <!-- L3-2: 2号隔间（直挂总契约原件）(648, 356) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="648" cy="356" r="28" fill="none" stroke="var(--success)" stroke-width="6" />
+            <circle class="svg-node-ring" cx="648" cy="356" r="20" fill="var(--background)" stroke="var(--success)" stroke-width="2.1" />
+            <text x="648" y="360" text-anchor="middle" fill="var(--success)" font-size="12.5" font-weight="700" pointer-events="none">2号</text>
+            <text x="648" y="392" text-anchor="middle" fill="var(--foreground)" font-size="12.5" font-weight="600" pointer-events="none">② 2号隔间直读原件</text>
+            <text x="648" y="409" text-anchor="middle" fill="var(--success)" font-size="12" pointer-events="none">直挂目标4 · 禁私自脑补</text>
+            <circle cx="648" cy="356" r="28" fill="transparent" style="cursor:pointer;" data-tip="m_slot2" />
+          </g>
+
+          <!-- L3-3: 可插拔底层执行引擎插座 (868, 356) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="868" cy="356" r="25" fill="none" stroke="var(--muted-foreground)" stroke-width="5" />
+            <circle class="svg-node-ring" cx="868" cy="356" r="18" fill="var(--background)" stroke="var(--muted-foreground)" stroke-width="1.6" stroke-dasharray="3 3" />
+            <path d="M863 352 V357 M873 352 V357 M861 357 H875 V361 H861 Z" fill="none" stroke="var(--muted-foreground)" stroke-width="1.4" pointer-events="none" />
+            <text x="868" y="391" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" pointer-events="none">可插拔执行底座</text>
+            <text x="868" y="407" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" pointer-events="none">(具体宿主待定)</text>
+            <circle cx="868" cy="356" r="25" fill="transparent" style="cursor:pointer;" data-tip="m_engine" />
+          </g>
+
+          <!-- L2-1: 目标↔测试↔代码 三向死对账 (264, 480) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="264" cy="480" r="27" fill="none" stroke="var(--chart-1)" stroke-width="6" />
+            <circle class="svg-node-ring" cx="264" cy="480" r="19" fill="var(--background)" stroke="var(--chart-1)" stroke-width="2" />
+            <path d="M264 471 L272 485 H256 Z" fill="none" stroke="var(--chart-1)" stroke-width="1.6" pointer-events="none" />
+            <text x="264" y="516" text-anchor="middle" fill="var(--foreground)" font-size="12.5" font-weight="600" pointer-events="none">目标↔测试↔代码死对账</text>
+            <circle cx="264" cy="480" r="27" fill="transparent" style="cursor:pointer;" data-tip="m_trace" />
+          </g>
+
+          <!-- L2-2: 合入后零内部假数据全流程真跑 (540, 480) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="540" cy="480" r="27" fill="none" stroke="var(--chart-1)" stroke-width="6" />
+            <circle class="svg-node-ring" cx="540" cy="480" r="19" fill="var(--background)" stroke="var(--chart-1)" stroke-width="2" />
+            <polygon points="537,474 547,480 537,486" fill="var(--chart-1)" pointer-events="none" />
+            <text x="540" y="516" text-anchor="middle" fill="var(--foreground)" font-size="12.5" font-weight="600" pointer-events="none">撤掉假数据桩全流程真跑</text>
+            <circle cx="540" cy="480" r="27" fill="transparent" style="cursor:pointer;" data-tip="m_real_e2e" />
+          </g>
+
+          <!-- L2-3: 屏蔽派活单的盲审回译官 (810, 480) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="810" cy="480" r="27" fill="none" stroke="var(--chart-1)" stroke-width="6" />
+            <circle class="svg-node-ring" cx="810" cy="480" r="19" fill="var(--background)" stroke="var(--chart-1)" stroke-width="2" />
+            <circle cx="810" cy="480" r="7" fill="none" stroke="var(--chart-1)" stroke-width="1.6" pointer-events="none" />
+            <circle cx="810" cy="480" r="2.5" fill="var(--chart-1)" pointer-events="none" />
+            <text x="810" y="516" text-anchor="middle" fill="var(--foreground)" font-size="12.5" font-weight="600" pointer-events="none">只对用户原话的盲审回译官</text>
+            <circle cx="810" cy="480" r="27" fill="transparent" style="cursor:pointer;" data-tip="m_blind_judge" />
+          </g>
+
+          <!-- L1-1: 指纹锁死《目标总契约原件》 (360, 582) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="360" cy="582" r="28" fill="none" stroke="var(--primary)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="360" cy="582" r="20" fill="var(--background)" stroke="var(--primary)" stroke-width="2.2" />
+            <path d="M353 582 L358 587 L368 577" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linecap="round" pointer-events="none" />
+            <text x="360" y="618" text-anchor="middle" fill="var(--primary)" font-size="12.5" font-weight="700" pointer-events="none">只读《目标总契约原件》指纹锁</text>
+            <circle cx="360" cy="582" r="28" fill="transparent" style="cursor:pointer;" data-tip="m_immutable_spec" />
+          </g>
+
+          <!-- L1-2: 永久原始日志底账 + 0.03秒代码快照 (720, 582) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="720" cy="582" r="27" fill="none" stroke="var(--foreground)" stroke-width="6" />
+            <circle class="svg-node-ring" cx="720" cy="582" r="19" fill="var(--background)" stroke="var(--foreground)" stroke-width="1.9" />
+            <path d="M713 577 H727 M713 582 H727 M713 587 H722" stroke="var(--foreground)" stroke-width="1.7" stroke-linecap="round" pointer-events="none" />
+            <text x="720" y="618" text-anchor="middle" fill="var(--foreground)" font-size="12.5" font-weight="600" pointer-events="none">永久原始日志 + 0.03秒代码快照</text>
+            <circle cx="720" cy="582" r="27" fill="transparent" style="cursor:pointer;" data-tip="m_ledger_snap" />
+          </g>
+        </svg>
+      </div>
+
+      <!-- 为什么必须补这三道防线：两个血淋淋的真实跑偏灾难直击 -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-8 pt-2 border-t border-[var(--card-border)] text-xs">
+        <div class="border-l-2 border-[var(--error)] pl-3.5 space-y-1">
+          <div class="font-semibold text-sm text-[var(--foreground)]">没对齐灾难 A · 起飞前瞎猜大方向，测得越绿白干越惨</div>
+          <p class="text-[var(--muted-foreground)] leading-relaxed">
+            比如订单导出超 5 万行：你心里想的是「转入后台异步队列生成完发下载链接」，AI 没问一句就按「当场返回 400 拦死」埋头写了半小时——单测 100% 全绿，但产品形态全反，改任何配置数字都救不回来！<strong class="text-[var(--foreground)]">→ 靠第一道防线「1 屏 20 秒起飞对表卡」根治。</strong>
+          </p>
+        </div>
+
+        <div class="border-l-2 border-[var(--error)] pl-3.5 space-y-1">
+          <div class="font-semibold text-sm text-[var(--foreground)]">没对齐灾难 B · 多隔间传话走样，局部全绿拼起来劈叉</div>
+          <p class="text-[var(--muted-foreground)] leading-relaxed">
+            总管把你的话缩写转述给两个隔间，结果 1 号隔间按「单个登录员工」记限流次数，2 号隔间按「整个商户」发企微超限卡片——两边假数据单测都绿了，合入主干口径完全驴唇不对马嘴！<strong class="text-[var(--foreground)]">→ 靠第二、三道防线「总契约原件直挂 + 零假数据真跑 + 盲审回译」根治。</strong>
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 第二幕（核心控制台 UI 双联画卷！）：左《起飞前1屏20秒对表卡》+ 右《交卷30秒超市小票对账单》 -->
+    <!-- ===================================================================== -->
+    <section id="act-2" class="pt-8 border-t border-[var(--card-border)] space-y-7">
+      <div class="space-y-1.5">
+        <div class="text-xs font-mono text-[var(--primary)] tracking-wider">ACT 02 · REAL CONSOLE UI TWIN PROTOTYPE — PRE-FLIGHT CARD &amp; DELIVERY RECEIPT</div>
+        <h2 class="text-lg sm:text-xl font-semibold text-[var(--foreground)]">第二幕 · 真实产品界面长什么样？左看「起飞前 20 秒点选对表卡」，右看「交卷 30 秒超市小票对账单」</h2>
+        <p class="text-xs sm:text-sm text-[var(--muted-foreground)] leading-relaxed">
+          两头加起来总共只占你不到 1 分钟：起飞前不用写字、像点咖啡规格一样点两下大方向单选即锁死原件；交卷时不用先看几千行代码，对照签字小票逐条验真跑铁证。
+        </p>
+      </div>
+
+      <!-- 左右并排双联控制台 UI 原型（极简去框化：用顶色带、极细分割线与左侧 2px 竖线组织层级） -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-10 items-start">
+
+        <!-- ==================== 左联 UI：起飞前 1 屏 20 秒目标对表卡 ==================== -->
+        <div class="border-t-2 border-[var(--primary)] pt-4 space-y-4 text-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--card-border)]">
+            <span class="px-2 py-0.5 rounded font-mono font-semibold bg-[var(--primary)] text-[var(--primary-foreground)]">起飞前 · 1 屏 20 秒对表卡</span>
+            <span class="font-mono text-[var(--muted-foreground)]">15秒仓库探路已完成 · 仅 2 道大分叉单选</span>
+          </div>
+
+          <!-- 已自动摸清免问项（证明绝不懒汉十连问） -->
+          <div class="border-l-2 border-[var(--success)] pl-3 space-y-0.5">
+            <div class="font-semibold text-[var(--success)]">✓ 已翻阅 9 个老文件自动定好规矩（免打扰你填空）：</div>
+            <p class="text-[var(--muted-foreground)] leading-relaxed">
+              沿用隔壁账单导出 <code class="font-mono text-[var(--code-foreground)]">billing/export.ts:42</code> 流式分页写法与错误格式；每分钟限流次数属于随时可改小参数，已默认设 <code class="font-mono">5 次/分</code> 外置到顶层配置。
+            </p>
+          </div>
+
+          <!-- 2 道猜错会白干的大方向 A/B 单选题（带改动成本透底） -->
+          <div class="space-y-3 pt-1">
+            <div class="font-semibold text-[var(--foreground)]">请点选确认 2 个「猜错会全盘白干」的大方向分叉（推荐项已预勾选）：</div>
+
+            <!-- 单选题 1 -->
+            <div class="space-y-1.5 pb-3 border-b border-[var(--card-border)]">
+              <div class="font-medium text-[var(--foreground)]">分叉单选 1 · 当单次导出订单超过 5 万行时，走哪条产品路线？</div>
+              <div class="border-l-2 border-[var(--primary)] pl-2.5 py-0.5 flex flex-wrap items-baseline justify-between gap-2">
+                <span class="text-[var(--primary)] font-semibold">◉ A. 当场返回 400 超限提示，引导缩小日期重导（推荐·同账单老规矩）</span>
+                <span class="font-mono text-[var(--muted-foreground)]">[仅改2文件·不动库表]</span>
+              </div>
+              <div class="pl-3 py-0.5 flex flex-wrap items-baseline justify-between gap-2 text-[var(--muted-foreground)]">
+                <span>○ B. 自动转后台异步队列慢慢生成，完成后发企微下载链接</span>
+                <span class="font-mono">[需新建任务表·跨7文件]</span>
+              </div>
+            </div>
+
+            <!-- 单选题 2 -->
+            <div class="space-y-1.5 pb-3 border-b border-[var(--card-border)]">
+              <div class="font-medium text-[var(--foreground)]">分叉单选 2 · 每分钟频次限流按哪个业务主体统计？</div>
+              <div class="border-l-2 border-[var(--primary)] pl-2.5 py-0.5 flex flex-wrap items-baseline justify-between gap-2">
+                <span class="text-[var(--primary)] font-semibold">◉ A. 按整个商户租户全局限流（防大商户多人猛点拖垮数据库）</span>
+                <span class="font-mono text-[var(--muted-foreground)]">[统一绑 merchantId]</span>
+              </div>
+              <div class="pl-3 py-0.5 flex flex-wrap items-baseline justify-between gap-2 text-[var(--muted-foreground)]">
+                <span>○ B. 按当前点击导出的单个后台登录员工账号限流</span>
+                <span class="font-mono">[统一绑 operatorUserId]</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 签字即锁死的 4 条一锤定音目标短句 + 2 条明确不碰禁区 -->
+          <div class="space-y-2">
+            <div class="font-semibold text-[var(--foreground)]">签字后将指纹上锁直挂全体隔间的 4 条目标契约：</div>
+            <ul class="space-y-1.5 text-[var(--muted-foreground)] leading-relaxed">
+              <li><strong class="font-mono text-[var(--foreground)]">[目标 1]</strong> 当查询订单 &lt;= 50,000 行且未超频时，系统必须正常流式下载完整 CSV。</li>
+              <li><strong class="font-mono text-[var(--foreground)]">[目标 2]</strong> 当命中订单 &gt; 50,000 行时，必须当场返回 400 超限提示，严禁静默截断半截数据。</li>
+              <li><strong class="font-mono text-[var(--foreground)]">[目标 3]</strong> 当同商户 1 分钟内发起第 6 次导出时返回 429；中途断开下载流必须归还名额。</li>
+              <li><strong class="font-mono text-[var(--foreground)]">[目标 4]</strong> 当触发超行数或超频拦截时，向企微群发送含「商户号 + 试图导出行数」提醒卡。</li>
+            </ul>
+          </div>
+
+          <div class="border-l-2 border-[var(--error)] pl-3 space-y-0.5 text-[var(--muted-foreground)]">
+            <div class="font-semibold text-[var(--foreground)]">本单明确不碰禁区（越界 1 行即硬拦截）：</div>
+            <div>① 严禁修改隔壁已上线账单导出（<code class="font-mono">billing/export.ts</code>）代码；② 严禁新增数据库迁移或动全局登录鉴权。</div>
+          </div>
+
+          <div class="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--card-border)]">
+            <span class="px-3 py-1 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold tip-anchor" data-tip="ui_lock_btn">✓ 确认锁死以上 4 条目标，立即转后台无人执行</span>
+            <span class="font-mono text-[var(--muted-foreground)]">原件指纹: f92c81a4</span>
+          </div>
+        </div>
+
+        <!-- ==================== 右联 UI：交卷时 30 秒超市小票式逐条目标对账单 ==================== -->
+        <div class="border-t-2 border-[var(--success)] pt-4 space-y-4 text-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--card-border)]">
+            <span class="px-2 py-0.5 rounded font-mono font-semibold bg-[var(--success)] text-[var(--primary-foreground)]">交卷时 · 30 秒超市小票对账单</span>
+            <span class="font-mono text-[var(--muted-foreground)]">对照起飞签字原件 f92c81a4 逐条核销</span>
+          </div>
+
+          <!-- 顶栏总核销结论 -->
+          <div class="border-l-2 border-[var(--success)] pl-3 space-y-0.5">
+            <div class="font-semibold text-[var(--foreground)]">主干目标 1~3 全流程真跑 100% 兑现（随时可合入）｜目标 4 缺外部密钥已干净隔离</div>
+            <div class="font-mono text-[var(--success)]">漏做目标：0 条 ｜ 契约外私自加戏孤儿代码：0 行 ｜ 禁碰区触碰：0 处</div>
+          </div>
+
+          <!-- 4 行超市小票式逐条核销明细 -->
+          <div class="divide-y divide-[var(--card-border)] border-y border-[var(--card-border)]">
+
+            <!-- 目标 1 -->
+            <div class="py-2.5 space-y-1">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="font-semibold text-[var(--foreground)] flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-[var(--success)]"></span>[目标 1] &lt;= 5 万行正常流式导出完整 CSV</span>
+                <span class="font-mono text-[var(--muted-foreground)]">1号隔间 · export.ts:54-79</span>
+              </div>
+              <div class="text-[var(--muted-foreground)]">合入后零假数据真跑：灌入 12,000 行订单真实下载返回 200，表头格式与账单模块完全一致。</div>
+            </div>
+
+            <!-- 目标 2 -->
+            <div class="py-2.5 space-y-1">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="font-semibold text-[var(--foreground)] flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-[var(--success)]"></span>[目标 2] &gt; 5 万行当场 400 拦截（禁截断半截表）</span>
+                <span class="font-mono text-[var(--muted-foreground)]">1号隔间 · export.ts:41-52</span>
+              </div>
+              <div class="text-[var(--muted-foreground)]">合入后零假数据真跑：请求 50,001 行 18 毫秒当场返回 400 超限提示，0 残缺文件流出。</div>
+            </div>
+
+            <!-- 目标 3 -->
+            <div class="py-2.5 space-y-1">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="font-semibold text-[var(--foreground)] flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-[var(--success)]"></span>[目标 3] 同商户限流 5 次/分 &amp; 断流归还名额</span>
+                <span class="font-mono text-[var(--muted-foreground)]">1号隔间 · export.ts:81-96</span>
+              </div>
+              <div class="text-[var(--muted-foreground)] flex flex-wrap items-center justify-between gap-2">
+                <span>合入后真跑：掐断下载流重导返回 200；同商户 1 分钟第 6 次精准返回 429。</span>
+                <span class="px-2 py-0.5 rounded-full border border-[var(--primary)] text-[var(--primary)] font-mono tip-anchor" data-tip="ui_quick_5">默认5次/分 · 一键改</span>
+              </div>
+            </div>
+
+            <!-- 目标 4 -->
+            <div class="py-2.5 space-y-1">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="font-semibold text-[var(--warning)] flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-[var(--warning)]"></span>[目标 4] 超限发企微群卡片（含商户号+试图行数）</span>
+                <span class="font-mono text-[var(--warning)]">2号隔间 · 隔离盒封存</span>
+              </div>
+              <div class="text-[var(--muted-foreground)] flex flex-wrap items-center justify-between gap-2">
+                <span>公共接口已对齐商户号与试图行数；因缺外部企微签名密钥已 0.03 秒撤回干净挂起。</span>
+                <span class="px-2 py-0.5 rounded-full border border-[var(--warning)] text-[var(--warning)] font-mono tip-anchor" data-tip="ui_resume_4">补密钥一键续跑</span>
+              </div>
+            </div>
+
+          </div>
+
+          <!-- 底部两枚防跑偏硬核双印章 -->
+          <div class="space-y-2 pt-0.5 text-[var(--muted-foreground)] leading-relaxed">
+            <div class="flex items-start gap-2">
+              <span class="text-[var(--success)] font-bold">✓</span>
+              <span><strong class="text-[var(--foreground)]">盲审回译印章：</strong>故意屏蔽中间派活卡的独立只读复核窗口，仅拿最终代码改动对照你最初那句话反向回译，商户口径与禁区 100% 吻合。</span>
+            </div>
+            <div class="flex items-start gap-2">
+              <span class="text-[var(--success)] font-bold">✓</span>
+              <span><strong class="text-[var(--foreground)]">三向死对账印章：</strong>每条已交目标均绑定真能抓虫的验收测试；反向扫描全仓净改动，挂不上目标编号的「顺手加戏孤儿代码」= 0 行。</span>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 第三幕：4 大行业已证伪的「伪对齐花架子」踩坑反例 vs 我们的克制解法 -->
+    <!-- ===================================================================== -->
+    <section id="act-3" class="pt-8 border-t border-[var(--card-border)] space-y-6">
+      <div class="space-y-1.5">
+        <div class="text-xs font-mono text-[var(--primary)] tracking-wider">ACT 03 · FOUR PROVEN ALIGNMENT ANTI-PATTERNS AVOIDED</div>
+        <h2 class="text-lg sm:text-xl font-semibold text-[var(--foreground)]">第三幕 · 避雷指南：这 4 种看似在做需求对齐的做法，实测全是坑人的花架子</h2>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-x-10 gap-y-5 text-xs">
+        <div class="border-l-2 border-[var(--error)] pl-3.5 space-y-1">
+          <div class="font-semibold text-sm text-[var(--foreground)]">✕ 花架子 1 · 生成三千字长篇需求文档让人审批</div>
+          <p class="text-[var(--muted-foreground)] leading-relaxed">
+            一线工程团队实测发现：AI 动辄吐出上千行长篇规格八股文，人看两页就审阅麻木瞎点「全部同意」，反而把 AI 夹在第 240 行的错误理解合法化了。<strong class="text-[var(--success)]">→ 我们死守「1 屏 20 秒起飞对表卡」，超出一屏绝不放行。</strong>
+          </p>
+        </div>
+
+        <div class="border-l-2 border-[var(--error)] pl-3.5 space-y-1">
+          <div class="font-semibold text-sm text-[var(--foreground)]">✕ 花架子 2 · 一行老代码都不翻就弹窗「懒汉十连问」</div>
+          <p class="text-[var(--muted-foreground)] leading-relaxed">
+            连仓库都不读就连续追问你用什么框架、报错格式长啥样、超时设几秒，回答完心都累了。<strong class="text-[var(--success)]">→ 我们铁律「先 15 秒只读翻仓再开口」，老代码有的闭嘴照办，小数字闭嘴外置记账。</strong>
+          </p>
+        </div>
+
+        <div class="border-l-2 border-[var(--error)] pl-3.5 space-y-1">
+          <div class="font-semibold text-sm text-[var(--foreground)]">✕ 花架子 3 · 让几个 AI 假扮产品经理和架构师开会猜你心思</div>
+          <p class="text-[var(--muted-foreground)] leading-relaxed">
+            遇到「超 5 万行当场报错还是转后台异步下载」这种真产品路线抉择，让几个角色 AI 群聊投票拍板，本质是在回音室抛硬币替老板做主。<strong class="text-[var(--success)]">→ AI 只负责算清 A 改 2 文件、B 改 7 文件摆上桌，拍板权永远归你。</strong>
+          </p>
+        </div>
+
+        <div class="border-l-2 border-[var(--error)] pl-3.5 space-y-1">
+          <div class="font-semibold text-sm text-[var(--foreground)]">✕ 花架子 4 · 二传手层层缩写派单 + AI 自吹「目标对齐度 96%」</div>
+          <p class="text-[var(--muted-foreground)] leading-relaxed">
+            总管转述两次就漏掉限制词；让模型自己打对齐分永远吹成 95 分以上。<strong class="text-[var(--success)]">→ 我们把签字《总契约原件》一字不改直挂每个隔间，交卷只认三向死对账与零假数据真跑小票。</strong>
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 第四幕：针对需要拍板的部分 —— 3 组需求对齐「方向 A vs 方向 B」并排拓扑对比架构图 -->
+    <!-- ===================================================================== -->
+    <section id="act-4" class="pt-8 border-t border-[var(--card-border)] space-y-10">
+      <div class="space-y-1.5">
+        <div class="text-xs font-mono text-[var(--primary)] tracking-wider">ACT 04 · THREE SIDE-BY-SIDE ALIGNMENT ARCHITECTURE FORK DIAGRAMS</div>
+        <h2 class="text-lg sm:text-xl font-semibold text-[var(--foreground)]">第四幕 · 需要你拍板的 3 处对齐松紧度：左右并排对比拓扑图，一眼检查哪种方向最合理</h2>
+        <p class="text-xs sm:text-sm text-[var(--muted-foreground)] leading-relaxed">
+          三道对齐骨架完全固定，唯有以下 <strong class="text-[var(--foreground)] font-medium">3 个关键阀门的松紧节奏</strong>取决于你的日常习惯——我们把每组的 <strong class="text-[var(--primary)]">方向 A 拓扑</strong> 与 <strong class="text-[var(--success)]">方向 B 拓扑</strong> 并排画出来供你直接对比检查：
+        </p>
+      </div>
+
+      <!-- =============================================================== -->
+      <!-- 对齐对比架构图 1：起飞前「1 屏对表卡」弹出时机方向 -->
+      <!-- =============================================================== -->
+      <div class="space-y-4">
+        <div>
+          <span class="font-mono text-xs text-[var(--primary)] font-semibold">对齐分叉 01 · 对应主架构改动位置：L5 投递入口 ↔ L4 15秒探路与大分叉判别器</span>
+          <h3 class="text-base sm:text-lg font-semibold text-[var(--foreground)]">对比架构图 1 · 起飞对表卡何时弹：发现真分叉才弹 (1A) vs 逢单必亮 15 秒目标回执 (1B)</h3>
+        </div>
+
+        <div class="w-full overflow-x-auto py-1">
+          <svg viewBox="0 0 980 242" class="min-w-[920px] w-full h-auto select-none" role="img" aria-label="对齐对比架构图1：方向1A智能按需弹卡对比方向1B逢单必亮15秒目标回执">
+            <text x="235" y="20" text-anchor="middle" fill="var(--primary)" font-size="13" font-weight="700">方向 1A · 智能按需弹卡（常规小活零停顿直飞，遇大分叉才弹卡）</text>
+            <line x1="16" y1="32" x2="458" y2="32" stroke="var(--card-border)" stroke-width="1" />
+
+            <text x="745" y="20" text-anchor="middle" fill="var(--success)" font-size="13" font-weight="700">方向 1B · 逢单必亮回执（每单必花 15 秒瞄一眼 4 条目标点确认才飞）</text>
+            <line x1="522" y1="32" x2="964" y2="32" stroke="var(--card-border)" stroke-width="1" />
+            <line x1="490" y1="16" x2="490" y2="228" stroke="var(--card-border)" stroke-width="1.5" stroke-dasharray="4 4" />
+
+            <!-- ===== 左图 1A 拓扑 (cx = 74, 204, 392) ===== -->
+            <path d="M 94 126 L 184 126" fill="none" stroke="var(--primary)" stroke-width="2" class="flow-line" />
+            <path id="af1a-fast" d="M 222 116 C 265 82, 310 76, 372 76" fill="none" stroke="var(--primary)" stroke-width="2.4" class="flow-line-fast" />
+            <path d="M 222 136 C 265 170, 310 178, 372 178" fill="none" stroke="var(--warning)" stroke-width="1.8" stroke-dasharray="5 4" />
+            <circle r="3.2" fill="var(--primary)"><animateMotion dur="1.6s" repeatCount="indefinite"><mpath href="#af1a-fast" /></animateMotion></circle>
+
+            <g>
+              <circle cx="74" cy="126" r="19" fill="var(--background)" stroke="var(--chart-2)" stroke-width="2" />
+              <text x="74" y="130" text-anchor="middle" fill="var(--chart-2)" font-size="12" font-weight="700">探路</text>
+              <text x="74" y="162" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">15秒翻仓库</text>
+            </g>
+            <g>
+              <circle cx="204" cy="126" r="19" fill="var(--background)" stroke="var(--primary)" stroke-width="2" />
+              <text x="204" y="130" text-anchor="middle" fill="var(--primary)" font-size="12" font-weight="700">判别</text>
+              <text x="204" y="162" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">有大分叉吗?</text>
+            </g>
+            <g>
+              <circle cx="392" cy="76" r="19" fill="var(--background)" stroke="var(--primary)" stroke-width="2.2" />
+              <text x="392" y="80" text-anchor="middle" fill="var(--primary)" font-size="12" font-weight="700">直飞</text>
+              <text x="350" y="110" text-anchor="middle" fill="var(--primary)" font-size="12" font-weight="600">无分叉: 0等待锁契约直飞L3</text>
+            </g>
+            <g>
+              <circle cx="392" cy="178" r="19" fill="var(--background)" stroke="var(--warning)" stroke-width="2" />
+              <text x="392" y="182" text-anchor="middle" fill="var(--warning)" font-size="12" font-weight="700">弹卡</text>
+              <text x="350" y="213" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">撞见真分叉才弹单选题卡</text>
+            </g>
+
+            <!-- ===== 右图 1B 拓扑 (4 均匀节点 cx = 556, 678, 800, 922，间距 122px) ===== -->
+            <path id="af1b-line" d="M 576 126 L 658 126 M 698 126 L 780 126 M 820 126 L 902 126" fill="none" stroke="var(--success)" stroke-width="2.2" class="flow-line" />
+            <circle r="3.2" fill="var(--success)"><animateMotion dur="2.2s" repeatCount="indefinite"><mpath href="#af1b-line" /></animateMotion></circle>
+
+            <g>
+              <circle cx="556" cy="126" r="19" fill="var(--background)" stroke="var(--chart-2)" stroke-width="2" />
+              <text x="556" y="130" text-anchor="middle" fill="var(--chart-2)" font-size="12" font-weight="700">探路</text>
+              <text x="556" y="162" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">15秒翻仓库</text>
+            </g>
+            <g>
+              <circle cx="678" cy="126" r="19" fill="var(--background)" stroke="var(--primary)" stroke-width="2" />
+              <text x="678" y="130" text-anchor="middle" fill="var(--primary)" font-size="12" font-weight="700">回执</text>
+              <text x="678" y="162" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">生1屏目标卡</text>
+            </g>
+            <g>
+              <circle cx="800" cy="126" r="20" fill="var(--background)" stroke="var(--warning)" stroke-width="2.3" />
+              <text x="800" y="130" text-anchor="middle" fill="var(--warning)" font-size="12" font-weight="700">必签</text>
+              <text x="800" y="92" text-anchor="middle" fill="var(--warning)" font-size="12" font-weight="600">必经安全栓</text>
+              <text x="800" y="162" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="600">人瞄15秒确认</text>
+            </g>
+            <g>
+              <circle cx="922" cy="126" r="19" fill="var(--background)" stroke="var(--success)" stroke-width="2.2" />
+              <text x="922" y="130" text-anchor="middle" fill="var(--success)" font-size="12" font-weight="700">起飞</text>
+              <text x="922" y="162" text-anchor="middle" fill="var(--success)" font-size="12">锁死原件开干</text>
+            </g>
+
+            <rect x="16" y="38" width="450" height="190" fill="transparent" style="cursor:pointer;" data-tip="f1a" />
+            <rect x="514" y="38" width="450" height="190" fill="transparent" style="cursor:pointer;" data-tip="f1b" />
+          </svg>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 border-y border-[var(--card-border)] py-3 text-xs">
+          <div class="border-l-2 border-[var(--primary)] pl-2.5"><div class="font-semibold text-[var(--foreground)]">日常小活省心度</div><div class="text-[var(--muted-foreground)]">1A 丢完即走零等待 · 1B 每单开场多点一下鼠标(15秒)</div></div>
+          <div class="border-l-2 border-[var(--success)] pl-2.5"><div class="font-semibold text-[var(--foreground)]">防隐蔽理解偏差保险度</div><div class="text-[var(--muted-foreground)]">1A 约90%(极偶发漏判分叉) · 1B 100%过人眼绝不跑偏</div></div>
+          <div class="border-l-2 border-[var(--chart-2)] pl-2.5"><div class="font-semibold text-[var(--foreground)]">双模式兼得建议</div><div class="text-[var(--muted-foreground)]">白天在线默认 1B 保万无一失，夜间批量脚本加开关走 1A</div></div>
+        </div>
+      </div>
+
+      <!-- =============================================================== -->
+      <!-- 对齐对比架构图 2：施工半路撞见「老代码隐蔽新业务矛盾」方向 -->
+      <!-- =============================================================== -->
+      <div class="space-y-4">
+        <div>
+          <span class="font-mono text-xs text-[var(--primary)] font-semibold">对齐分叉 02 · 对应主架构改动位置：L3 施工隔间 → 左侧「需求分叉挂起铃」 → L4 仲裁与 L2 隔离盒</span>
+          <h3 class="text-base sm:text-lg font-semibold text-[var(--foreground)]">对比架构图 2 · 半路翻出老表隐蔽新矛盾：支线隔离保主干先交 (2A) vs 全队拍快照冻结等补签 (2B)</h3>
+        </div>
+
+        <div class="w-full overflow-x-auto py-1">
+          <svg viewBox="0 0 980 242" class="min-w-[920px] w-full h-auto select-none" role="img" aria-label="对齐对比架构图2：方向2A支线进隔离盒保主干先交对比方向2B全队冻结等待补签">
+            <text x="235" y="20" text-anchor="middle" fill="var(--success)" font-size="13" font-weight="700">方向 2A · 分主次弹性处置（支线进隔离盒保主干先上，核心撞墙才急刹）</text>
+            <line x1="16" y1="32" x2="458" y2="32" stroke="var(--card-border)" stroke-width="1" />
+
+            <text x="745" y="20" text-anchor="middle" fill="var(--chart-2)" font-size="13" font-weight="700">方向 2B · 宁停勿缺全队冻结（任一目标有新分叉立即整单冻结等补选）</text>
+            <line x1="522" y1="32" x2="964" y2="32" stroke="var(--card-border)" stroke-width="1" />
+            <line x1="490" y1="16" x2="490" y2="228" stroke="var(--card-border)" stroke-width="1.5" stroke-dasharray="4 4" />
+
+            <!-- ===== 左图 2A 拓扑 ===== -->
+            <path d="M 94 126 L 184 126" fill="none" stroke="var(--warning)" stroke-width="2" class="flow-line" />
+            <path id="af2a-main" d="M 222 116 C 265 82, 310 76, 372 76" fill="none" stroke="var(--success)" stroke-width="2.4" class="flow-line-fast" />
+            <path d="M 222 136 C 265 170, 310 178, 372 178" fill="none" stroke="var(--error)" stroke-width="1.8" stroke-dasharray="5 4" />
+            <circle r="3.2" fill="var(--success)"><animateMotion dur="1.6s" repeatCount="indefinite"><mpath href="#af2a-main" /></animateMotion></circle>
+
+            <g>
+              <circle cx="74" cy="126" r="19" fill="var(--background)" stroke="var(--warning)" stroke-width="2" />
+              <text x="74" y="130" text-anchor="middle" fill="var(--warning)" font-size="12" font-weight="700">按铃</text>
+              <text x="74" y="162" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">翻老表撞矛盾</text>
+            </g>
+            <g>
+              <circle cx="204" cy="126" r="19" fill="var(--background)" stroke="var(--chart-2)" stroke-width="2" />
+              <text x="204" y="130" text-anchor="middle" fill="var(--chart-2)" font-size="12" font-weight="700">主次</text>
+              <text x="204" y="162" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">主干还是支线?</text>
+            </g>
+            <g>
+              <circle cx="392" cy="76" r="19" fill="var(--background)" stroke="var(--success)" stroke-width="2.2" />
+              <text x="392" y="80" text-anchor="middle" fill="var(--success)" font-size="12" font-weight="700">先交</text>
+              <text x="348" y="110" text-anchor="middle" fill="var(--success)" font-size="12" font-weight="600">支线挂起隔离·主干1~3照常交卷</text>
+            </g>
+            <g>
+              <circle cx="392" cy="178" r="19" fill="var(--background)" stroke="var(--error)" stroke-width="2" />
+              <text x="392" y="182" text-anchor="middle" fill="var(--error)" font-size="12" font-weight="700">急刹</text>
+              <text x="348" y="213" text-anchor="middle" fill="var(--error)" font-size="12">核心主干撞墙才暂停推1道补选题</text>
+            </g>
+
+            <!-- ===== 右图 2B 拓扑 (cx = 556, 678, 800, 922) ===== -->
+            <path id="af2b-line" d="M 576 126 L 658 126 M 698 126 L 780 126 M 820 126 L 902 126" fill="none" stroke="var(--chart-2)" stroke-width="2.1" class="flow-line" />
+            <circle r="3.2" fill="var(--chart-2)"><animateMotion dur="2.3s" repeatCount="indefinite"><mpath href="#af2b-line" /></animateMotion></circle>
+
+            <g>
+              <circle cx="556" cy="126" r="19" fill="var(--background)" stroke="var(--warning)" stroke-width="2" />
+              <text x="556" y="130" text-anchor="middle" fill="var(--warning)" font-size="12" font-weight="700">按铃</text>
+              <text x="556" y="162" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">任一隔间撞墙</text>
+            </g>
+            <g>
+              <circle cx="678" cy="126" r="19" fill="var(--background)" stroke="var(--error)" stroke-width="2" />
+              <text x="678" y="130" text-anchor="middle" fill="var(--error)" font-size="12" font-weight="700">冻结</text>
+              <text x="678" y="92" text-anchor="middle" fill="var(--error)" font-size="12" font-weight="600">0.03秒拍快照</text>
+              <text x="678" y="162" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">停下全体隔间</text>
+            </g>
+            <g>
+              <circle cx="800" cy="126" r="19" fill="var(--background)" stroke="var(--primary)" stroke-width="2" />
+              <text x="800" y="130" text-anchor="middle" fill="var(--primary)" font-size="12" font-weight="700">补签</text>
+              <text x="800" y="162" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="600">推1道二选一题</text>
+            </g>
+            <g>
+              <circle cx="922" cy="126" r="19" fill="var(--background)" stroke="var(--success)" stroke-width="2.2" />
+              <text x="922" y="130" text-anchor="middle" fill="var(--success)" font-size="12" font-weight="700">齐套</text>
+              <text x="922" y="162" text-anchor="middle" fill="var(--success)" font-size="12">解冻一次全合入</text>
+            </g>
+
+            <rect x="16" y="38" width="450" height="190" fill="transparent" style="cursor:pointer;" data-tip="f2a" />
+            <rect x="514" y="38" width="450" height="190" fill="transparent" style="cursor:pointer;" data-tip="f2b" />
+          </svg>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 border-y border-[var(--card-border)] py-3 text-xs">
+          <div class="border-l-2 border-[var(--success)] pl-2.5"><div class="font-semibold text-[var(--foreground)]">主功能按时拿手率</div><div class="text-[var(--muted-foreground)]">2A 极高(不被小支线拖累) · 2B 人不在电脑前会整单停等</div></div>
+          <div class="border-l-2 border-[var(--chart-2)] pl-2.5"><div class="font-semibold text-[var(--foreground)]">单次交付齐套完整性</div><div class="text-[var(--muted-foreground)]">2A 主干先上支线后补 · 2B 每次合入必100%全目标齐套</div></div>
+          <div class="border-l-2 border-[var(--primary)] pl-2.5"><div class="font-semibold text-[var(--foreground)]">防静默瞎猜安全底线</div><div class="text-[var(--muted-foreground)]">2A 与 2B 均 100% 严禁专员偷偷脑补硬凑绿灯</div></div>
+        </div>
+      </div>
+
+      <!-- =============================================================== -->
+      <!-- 对齐对比架构图 3：抓到「契约外顺手私改孤儿代码」拦截方向 -->
+      <!-- =============================================================== -->
+      <div class="space-y-4">
+        <div>
+          <span class="font-mono text-xs text-[var(--primary)] font-semibold">对齐分叉 03 · 对应主架构改动位置：L2 三向死对账守卫 → L3 施工隔间 / L5 超市小票对账单</span>
+          <h3 class="text-base sm:text-lg font-semibold text-[var(--foreground)]">对比架构图 3 · 抓到契约外顺手加戏代码：小票橙色高亮由人定去留 (3A) vs 机器铁面洁癖当场打回删净 (3B)</h3>
+        </div>
+
+        <div class="w-full overflow-x-auto py-1">
+          <svg viewBox="0 0 980 242" class="min-w-[920px] w-full h-auto select-none" role="img" aria-label="对齐对比架构图3：方向3A对账单橙色高亮一键剥离对比方向3B机器铁面洁癖自动打回删净">
+            <text x="235" y="20" text-anchor="middle" fill="var(--warning)" font-size="13" font-weight="700">方向 3A · 橙色醒目拎上小票（防暗中夹带，有益小修可留或一键剔除）</text>
+            <line x1="16" y1="32" x2="458" y2="32" stroke="var(--card-border)" stroke-width="1" />
+
+            <text x="745" y="20" text-anchor="middle" fill="var(--error)" font-size="13" font-weight="700">方向 3B · 铁面洁癖自动打回（凡没挂靠签字目标的代码一行都不留）</text>
+            <line x1="522" y1="32" x2="964" y2="32" stroke="var(--card-border)" stroke-width="1" />
+            <line x1="490" y1="16" x2="490" y2="228" stroke="var(--card-border)" stroke-width="1.5" stroke-dasharray="4 4" />
+
+            <!-- ===== 左图 3A 拓扑 (cx = 64, 182, 300, 418，间距 118px) ===== -->
+            <path id="af3a-line" d="M 84 126 L 162 126 M 202 126 L 280 126 M 320 126 L 398 126" fill="none" stroke="var(--warning)" stroke-width="2.1" class="flow-line" />
+            <circle r="3.2" fill="var(--warning)"><animateMotion dur="2.1s" repeatCount="indefinite"><mpath href="#af3a-line" /></animateMotion></circle>
+
+            <g>
+              <circle cx="64" cy="126" r="19" fill="var(--background)" stroke="var(--chart-1)" stroke-width="2" />
+              <text x="64" y="130" text-anchor="middle" fill="var(--chart-1)" font-size="12" font-weight="700">反扫</text>
+              <text x="64" y="162" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">查每行目标号</text>
+            </g>
+            <g>
+              <circle cx="182" cy="126" r="19" fill="var(--background)" stroke="var(--warning)" stroke-width="2" />
+              <text x="182" y="130" text-anchor="middle" fill="var(--warning)" font-size="12" font-weight="700">揪出</text>
+              <text x="182" y="162" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">抓无主顺手改</text>
+            </g>
+            <g>
+              <circle cx="300" cy="126" r="19" fill="var(--background)" stroke="var(--warning)" stroke-width="2.2" />
+              <text x="300" y="130" text-anchor="middle" fill="var(--warning)" font-size="12" font-weight="700">橙栏</text>
+              <text x="300" y="92" text-anchor="middle" fill="var(--warning)" font-size="12" font-weight="600">0重跑损耗</text>
+              <text x="300" y="162" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="600">小票单列曝光</text>
+            </g>
+            <g>
+              <circle cx="418" cy="126" r="19" fill="var(--background)" stroke="var(--primary)" stroke-width="2" />
+              <text x="418" y="130" text-anchor="middle" fill="var(--primary)" font-size="12" font-weight="700">人定</text>
+              <text x="418" y="162" text-anchor="middle" fill="var(--primary)" font-size="12">留或一键剔除</text>
+            </g>
+
+            <!-- ===== 右图 3B 拓扑 (cx = 556, 678, 800, 922，间距 122px) ===== -->
+            <path id="af3b-line" d="M 576 126 L 658 126 M 698 126 L 780 126 M 820 126 L 902 126" fill="none" stroke="var(--error)" stroke-width="2.1" class="flow-line-fast" />
+            <circle r="3.2" fill="var(--error)"><animateMotion dur="1.8s" repeatCount="indefinite"><mpath href="#af3b-line" /></animateMotion></circle>
+
+            <g>
+              <circle cx="556" cy="126" r="19" fill="var(--background)" stroke="var(--chart-1)" stroke-width="2" />
+              <text x="556" y="130" text-anchor="middle" fill="var(--chart-1)" font-size="12" font-weight="700">反扫</text>
+              <text x="556" y="162" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">查每行目标号</text>
+            </g>
+            <g>
+              <circle cx="678" cy="126" r="19" fill="var(--background)" stroke="var(--error)" stroke-width="2" />
+              <text x="678" y="130" text-anchor="middle" fill="var(--error)" font-size="12" font-weight="700">抓获</text>
+              <text x="678" y="162" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">发现1行加戏</text>
+            </g>
+            <g>
+              <circle cx="800" cy="126" r="19" fill="var(--background)" stroke="var(--error)" stroke-width="2.3" />
+              <text x="800" y="130" text-anchor="middle" fill="var(--error)" font-size="12" font-weight="700">打回</text>
+              <text x="800" y="92" text-anchor="middle" fill="var(--error)" font-size="12" font-weight="600">铁面外科刀</text>
+              <text x="800" y="162" text-anchor="middle" fill="var(--error)" font-size="12" font-weight="600">打回强制删净</text>
+            </g>
+            <g>
+              <circle cx="922" cy="126" r="19" fill="var(--background)" stroke="var(--success)" stroke-width="2.2" />
+              <text x="922" y="130" text-anchor="middle" fill="var(--success)" font-size="12" font-weight="700">纯净</text>
+              <text x="922" y="162" text-anchor="middle" fill="var(--success)" font-size="12">0行计划外改动</text>
+            </g>
+
+            <rect x="16" y="38" width="450" height="190" fill="transparent" style="cursor:pointer;" data-tip="f3a" />
+            <rect x="514" y="38" width="450" height="190" fill="transparent" style="cursor:pointer;" data-tip="f3b" />
+          </svg>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 border-y border-[var(--card-border)] py-3 text-xs">
+          <div class="border-l-2 border-[var(--error)] pl-2.5"><div class="font-semibold text-[var(--foreground)]">代码改动绝对纯净度</div><div class="text-[var(--muted-foreground)]">3A 明面透明曝光+一键删 · 3B 机器铁面保证 0 多余行</div></div>
+          <div class="border-l-2 border-[var(--warning)] pl-2.5"><div class="font-semibold text-[var(--foreground)]">打回重跑算力损耗</div><div class="text-[var(--muted-foreground)]">3A 零额外重跑开销 · 3B 偶因顺手清注释多跑半轮剥离</div></div>
+          <div class="border-l-2 border-[var(--success)] pl-2.5"><div class="font-semibold text-[var(--foreground)]">验收阅读心智负担</div><div class="text-[var(--muted-foreground)]">3A 偶尔瞄一眼橙色栏 · 3B 零负担(每行必属已签目标)</div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 第五幕：一屏需求对齐拍板速查汇总单 + 5 项可点击查验的一手行业实证出处 -->
+    <!-- ===================================================================== -->
+    <section id="act-5" class="pt-8 border-t-2 border-[var(--primary)] space-y-6">
+      <div class="space-y-1">
+        <div class="text-xs font-mono text-[var(--primary)] font-semibold tracking-wider">ACT 05 · ONE-SCREEN ALIGNMENT DECISION SUMMARY &amp; PRIMARY SOURCES</div>
+        <h2 class="text-lg sm:text-xl font-semibold text-[var(--foreground)]">第五幕 · 一屏拍板汇总单：3 个需求对齐松紧阀门速查（直接回复如 <code class="font-mono">1B + 2A + 3B</code> 即可定稿）</h2>
+      </div>
+
+      <div class="divide-y divide-[var(--card-border)] border-y border-[var(--card-border)] text-xs sm:text-sm">
+        <div class="py-3.5 grid grid-cols-1 md:grid-cols-12 gap-3 items-baseline">
+          <div class="md:col-span-3 font-semibold text-[var(--foreground)]"><span class="font-mono text-[var(--primary)] mr-1">[对齐拍板 1]</span>起飞对表卡何时弹</div>
+          <div class="md:col-span-4 text-[var(--muted-foreground)]"><strong class="text-[var(--primary)]">1A 智能按需弹：</strong>无大分叉零停顿直飞，撞见猜错会白干的分叉才弹卡</div>
+          <div class="md:col-span-5 text-[var(--muted-foreground)]"><strong class="text-[var(--success)]">1B 逢单必亮回执：</strong>每单必花 15 秒瞄一眼 4 条目标点确认才锁原件起飞（可做命令行开关兼得）</div>
+        </div>
+
+        <div class="py-3.5 grid grid-cols-1 md:grid-cols-12 gap-3 items-baseline">
+          <div class="md:col-span-3 font-semibold text-[var(--foreground)]"><span class="font-mono text-[var(--primary)] mr-1">[对齐拍板 2]</span>半路翻出隐蔽新矛盾</div>
+          <div class="md:col-span-4 text-[var(--muted-foreground)]"><strong class="text-[var(--success)]">2A 分主次弹性处置：</strong>小支线挂进隔离盒保主功能先交卷，核心目标撞墙才急刹补选</div>
+          <div class="md:col-span-5 text-[var(--muted-foreground)]"><strong class="text-[var(--chart-2)]">2B 宁停勿缺全队冻结：</strong>任一目标撞见新分叉立即拍快照全队停等，补选后一次齐套合入</div>
+        </div>
+
+        <div class="py-3.5 grid grid-cols-1 md:grid-cols-12 gap-3 items-baseline">
+          <div class="md:col-span-3 font-semibold text-[var(--foreground)]"><span class="font-mono text-[var(--primary)] mr-1">[对齐拍板 3]</span>抓到顺手加戏孤儿代码</div>
+          <div class="md:col-span-4 text-[var(--muted-foreground)]"><strong class="text-[var(--warning)]">3A 小票橙色高亮单列：</strong>透明曝光在底部附一键剔除键，人看一眼决定留或删</div>
+          <div class="md:col-span-5 text-[var(--muted-foreground)]"><strong class="text-[var(--error)]">3B 铁面洁癖自动打回：</strong>凡没挂靠签字目标编号的改动当场打回剥离，确保 0 多余代码行</div>
+        </div>
+      </div>
+
+      <!-- 可点击查验的 5 项一手行业工程与研究依据 -->
+      <footer class="pt-3 space-y-2 text-xs text-[var(--muted-foreground)]">
+        <div class="font-semibold text-[var(--foreground)]">本需求对齐防线借鉴的一手工业界实践与实证依据（均可点击查验）：</div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-1.5">
+          <a href="https://martinfowler.com/articles/exploring-gen-ai/spec-driven-development.html" target="_blank" rel="noopener noreferrer" class="text-[var(--link)] hover:underline">1. Thoughtworks (Birgitta Böckeler, 2025-10) — 重度长篇规格文档引发人类审阅疲劳瞎签字实证</a>
+          <a href="https://cognition.ai/blog/devin-2" target="_blank" rel="noopener noreferrer" class="text-[var(--link)] hover:underline">2. Cognition Devin 2.0 交互式规划 — 先只读扫仓库定行号再对齐大分叉与防多代理口径冲突</a>
+          <a href="https://www.cursor.com/blog/introducing-plan-mode" target="_blank" rel="noopener noreferrer" class="text-[var(--link)] hover:underline">3. Cursor 计划模式 &amp; GitHub 澄清封顶机制 — 提问数硬封顶、列明确不碰边界、签字后放开写权限</a>
+          <a href="https://kiro.dev/docs/specs/" target="_blank" rel="noopener noreferrer" class="text-[var(--link)] hover:underline">4. AWS Kiro 行为条款规范 — 用「当…时，系统必须…」无二义短句直连验收测试与对账小票</a>
+          <a href="https://arxiv.org/abs/2502.13069" target="_blank" rel="noopener noreferrer" class="text-[var(--link)] hover:underline md:col-span-2">5. 模糊软件需求静默误构基准 &amp; 加州伯克利多代理传话筒衰减分类实证 — 支撑只读总契约原件直挂全隔间与盲审回译核对</a>
+        </div>
+      </footer>
+    </section>
+
+  </div>
+
+  <!-- 纯悬停轻量浮标（Floating Tooltip）：无遮罩、非弹窗、200ms 防抖关闭、隐藏不重置坐标到 (0,0)、自动避让视口右/下边界 -->
+  <div id="floating-tooltip" class="bg-[var(--card)] text-[var(--foreground)] border border-[var(--card-border)] rounded-md px-3.5 py-2.5 shadow-lg text-xs leading-relaxed space-y-1">
+    <div id="tip-tag" class="font-semibold text-[var(--primary)]"></div>
+    <div id="tip-body" class="text-[var(--muted-foreground)] whitespace-pre-line"></div>
+  </div>
+
+  <script>
+    (function () {
+      const TIPS = {
+        m_in: {
+          tag: 'L5 · 一句话需求投递口',
+          body: '输入：「给后台订单 CSV 导出加单次 5 万行上限与每分钟限流保护，超限给清晰提示，顺带发企微群提醒。」\n输出：原始需求一字不改送入 L4 先做 15 秒只读仓库探路。'
+        },
+        m_recon: {
+          tag: 'L4 · 15 秒只读翻仓库消掉八成蠢问题',
+          body: '先翻遍老代码再决定要不要开口问人：\n• 自动找到隔壁账单导出 billing/export.ts:42 现成流式分页与错误格式，直接闭嘴照办\n• 彻底杜绝一行代码不看就弹窗问你用什么框架的懒汉十连问。'
+        },
+        m_split: {
+          tag: 'L4 · 小参数 vs 大方向分叉精准一刀切',
+          body: '• 事后改 1 个数字就能救的小参数（如每分钟限流 5 次还是 10 次）→ 不停机烦你，外置成顶层常量记账\n• 猜错就全盘推翻白干的大方向分叉（超 5 万行当场报错还是转异步队列？按商户还是按员工限流？）→ 提上 L5 起飞对表卡！'
+        },
+        m_preflight: {
+          tag: 'L5 · 第一道防线：1 屏 20 秒起飞对表卡',
+          body: '严格封顶 1 屏以内（防三千字长文催眠）：\n最多 1~3 道带工作量透底的 A/B 单选题 + 3~5 条「当…时，系统必须…」短句 + 2 条明确不碰禁区。点一下确认立刻盖指纹锁转后台无人执行！'
+        },
+        m_immutable_spec: {
+          tag: 'L1 · 指纹锁死只读《目标总契约原件》',
+          body: '原件指纹 f92c81a4：完整封存「你最初的原话 + 选定的 A/B 路线 + 编号目标 1~4 + 明确不碰禁区」。施工全程任何 AI 只有只读权限，改 1 个字节当场报警。'
+        },
+        m_contract_type: {
+          tag: 'L4 · 公共接口墨线强绑业务口径',
+          body: '把你在对表卡勾选的「按整个商户限流」直接铸进共享接口代码 OverLimitEvent { merchantId: string, attemptedRows: number }，从编译器层面封死 1 号和 2 号隔间各按各的口径写代码！'
+        },
+        m_slot1: {
+          tag: 'L3 · 第二道防线：1 号隔间直读《总契约原件》',
+          body: '上锁原件一字不改直接挂进隔间目录！管家派活卡严禁用自己的话重写缩写需求，只准标「1 号隔间负责兑现原件中的目标 1、2、3」，物理消灭二传手传话走样。'
+        },
+        m_slot2: {
+          tag: 'L3 · 第二道防线：2 号隔间直读《总契约原件》',
+          body: '同样直接挂载同一份《总契约原件》（负责目标 4），写测试员与写代码员背靠背看着同一份签字原件干活，商户号与试图导出行数口径 100% 咬合。'
+        },
+        m_engine: {
+          tag: 'L3 · 可插拔底层命令行执行底座（具体宿主待定）',
+          body: '统一封装无头子进程拉起与文件权限裁剪；不管底层接哪款命令行编码工具，上层三道需求对齐防线与只读原件挂载完全通用。'
+        },
+        m_bell: {
+          tag: '左栏新增第 5 种工单 · 需求分叉挂起铃',
+          body: '当专员翻开老数据库表写代码时，才撞见起飞前没法预知的隐蔽业务矛盾（或缺少外部企微真实密钥）：严禁偷偷改业务规则或改松测试凑绿灯！立即按铃上报 L4 安全挂起或推 1 道补选题。'
+        },
+        m_trace: {
+          tag: 'L2 · 第三道防线第 1 关：目标↔测试↔代码三向死对账',
+          body: '• 正向查漏做：目标 1~4 每一条都必须绑定放老代码必败、放新代码必过的真抓虫测试，少一条禁交卷\n• 反向抓加戏：扫描每一处代码改动，凡挂不上已签目标编号的改动当场标为「契约外孤儿代码」！'
+        },
+        m_real_e2e: {
+          tag: 'L2 · 第三道防线第 2 关：合入后零内部假数据全流程真跑',
+          body: '把各隔间代码合入临时主干后，撤掉隔间之间的模拟假数据桩，启动真实服务按目标 1~3 发 50,001 行与连点 6 次请求真跑一圈，粉碎「零件单测全绿、整车拼装跑偏」。'
+        },
+        m_blind_judge: {
+          tag: 'L2 · 第三道防线第 3 关：只对用户原话的盲审回译官',
+          body: '专门拉起一个屏蔽了中间所有派活卡的干净只读窗口，只拿「最终代码净改动 + 实跑结果」反向回译核对你最初输入的那句话，确认毫无缩水走样才盖章放行。'
+        },
+        m_ledger_snap: {
+          tag: 'L1 · 永久原始日志底账 + 0.03 秒代码快照',
+          body: '小票对账单上的每一行真跑铁证都直连底层原始命令输出日志与代码快照号，1 秒可下钻翻查，绝无虚构绿灯。'
+        },
+        m_receipt: {
+          tag: 'L5 · 交卷首页：30 秒超市小票式逐条目标对账单',
+          body: '验收时先看这张 4 行超市小票：签字的 4 条目标哪条真跑过了、对应哪几行代码、有没有私自加戏一目了然，彻底告别在几千行代码改动里盲猜 AI 到底做对了没。'
+        },
+        ui_lock_btn: {
+          tag: '签字即锁死 · 全程零打扰起飞',
+          body: '点击确认后，系统对 4 条目标与 2 条禁区计算不可篡改指纹 f92c81a4 落入 L1，随后多隔间并行施工全程不再弹窗打断你。'
+        },
+        ui_quick_5: {
+          tag: '外置小参数一键改值重测',
+          body: '限流阈值已单独拎在 limits.ts 顶层常量 ORDER_EXPORT_MAX_PER_MIN = 5；点此改成 10 或 20 后后台花 4 秒重跑一遍真测试即可生效，无需重写代码。'
+        },
+        ui_resume_4: {
+          tag: '隔离支线补齐密钥后原地续跑',
+          body: '配好外部 WECHAT_BOT_SIGN_KEY 后点一下，2 号隔间直接从 0.03 秒封存快照接着把目标 4 跑完合入，不影响目标 1~3 先行上线。'
+        },
+        f1a: {
+          tag: '方向 1A · 智能按需弹卡拓扑',
+          body: 'L4 分叉判别器只在发现「猜错需推翻重写多文件」的单向门分叉时才弹对表卡；常规修补与有老样板的任务 0 停顿直飞 L3。'
+        },
+        f1b: {
+          tag: '方向 1B · 逢单必亮 15 秒回执卡拓扑',
+          body: '无论大小任务，15 秒探路后一律列出「本单做这几条目标 + 绝不碰这几处」让你瞄一眼点确认，把人类签字作为起飞前 100% 必经安全栓。'
+        },
+        f2a: {
+          tag: '方向 2A · 分主次弹性处置拓扑',
+          body: '顺带边缘支线（如目标 4 企微提醒）半路撞墙直接撤回进隔离盒，保主干目标 1~3 按时全绿交付；只有核心主干目标撞见新分叉才安全急刹推 1 道补选题。'
+        },
+        f2b: {
+          tag: '方向 2B · 宁停勿缺全队冻结补签拓扑',
+          body: '任一隔间按响需求分叉挂起铃，L4 立即花 0.03 秒拍下全队快照并冻结所有在途隔间，等你点选补签单后一次齐套跑完所有目标。'
+        },
+        f3a: {
+          tag: '方向 3A · 小票橙色高亮单列由人定去留',
+          body: '只要没越文件白名单且没破老测试，不打回重跑烧钱，而是在交卷对账单底部亮橙色栏把顺手改动单列出来，附【一键剔除】按钮交你定夺。'
+        },
+        f3b: {
+          tag: '方向 3B · 铁面洁癖自动打回强制剥离',
+          body: 'L2 三向对账一旦扫出挂不上目标 1~4 编号的顺手改动行，当场红灯打回隔间删干净，确保交到你手里的每一行代码都有签字目标授权。'
+        }
+      };
+
+      const tooltip = document.getElementById('floating-tooltip');
+      const tipTag = document.getElementById('tip-tag');
+      const tipBody = document.getElementById('tip-body');
+      let hideTimer = null;
+      let activeTarget = null;
+
+      function cancelHide() {
+        if (hideTimer !== null) {
+          clearTimeout(hideTimer);
+          hideTimer = null;
+        }
+      }
+
+      function scheduleHide() {
+        cancelHide();
+        hideTimer = setTimeout(function () {
+          /* 隐藏时仅切换透明度与可见性，严禁重置坐标到 (0,0)，彻底杜绝悬停闪动 */
+          tooltip.classList.remove('is-visible');
+          activeTarget = null;
+        }, 200);
+      }
+
+      function positionTooltip(targetEl) {
+        const rect = targetEl.getBoundingClientRect();
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const pad = 12;
+        const gap = 10;
+
+        const tipRect = tooltip.getBoundingClientRect();
+        const tw = tipRect.width || 350;
+        const th = tipRect.height || 100;
+
+        let left = rect.left + rect.width / 2 - tw / 2;
+        if (left + tw > vw - pad) {
+          left = vw - tw - pad;
+        }
+        if (left < pad) {
+          left = pad;
+        }
+
+        let top = rect.bottom + gap;
+        if (top + th > vh - pad) {
+          const above = rect.top - th - gap;
+          top = above >= pad ? above : Math.max(pad, vh - th - pad);
+        }
+
+        tooltip.style.left = Math.round(left) + 'px';
+        tooltip.style.top = Math.round(top) + 'px';
+      }
+
+      function showTooltip(targetEl) {
+        const key = targetEl.getAttribute('data-tip');
+        const data = key && TIPS[key];
+        if (!data) return;
+
+        cancelHide();
+        activeTarget = targetEl;
+        tipTag.textContent = data.tag;
+        tipBody.textContent = data.body;
+
+        positionTooltip(targetEl);
+        tooltip.classList.add('is-visible');
+        positionTooltip(targetEl);
+      }
+
+      document.querySelectorAll('[data-tip]').forEach(function (el) {
+        el.addEventListener('mouseenter', function () {
+          showTooltip(el);
+        });
+        el.addEventListener('mouseleave', function () {
+          scheduleHide();
+        });
+        el.addEventListener('focus', function () {
+          showTooltip(el);
+        });
+        el.addEventListener('blur', function () {
+          scheduleHide();
+        });
+      });
+
+      tooltip.addEventListener('mouseenter', cancelHide);
+      tooltip.addEventListener('mouseleave', scheduleHide);
+
+      window.addEventListener('scroll', function () {
+        if (activeTarget && tooltip.classList.contains('is-visible')) {
+          positionTooltip(activeTarget);
+        }
+      }, { passive: true });
+
+      window.addEventListener('resize', function () {
+        if (activeTarget && tooltip.classList.contains('is-visible')) {
+          positionTooltip(activeTarget);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

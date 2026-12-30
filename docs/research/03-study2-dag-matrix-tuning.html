@@ -1,0 +1,1542 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ddo-Swarm · 专题二：根因染色因果 DAG、二维健康/差分点阵与零废字段算子调优底座</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    html {
+      scroll-behavior: smooth;
+    }
+    @keyframes flowDash {
+      from { stroke-dashoffset: 24; }
+      to { stroke-dashoffset: 0; }
+    }
+    @keyframes reverseDash {
+      from { stroke-dashoffset: 0; }
+      to { stroke-dashoffset: 28; }
+    }
+    .flow-line {
+      stroke-dasharray: 6 6;
+      animation: flowDash 1.35s linear infinite;
+    }
+    .flow-spine {
+      stroke-dasharray: 10 5;
+      animation: flowDash 1.1s linear infinite;
+    }
+    .reverse-cause-arc {
+      stroke-dasharray: 6 5;
+      animation: reverseDash 1.25s linear infinite;
+    }
+    .node-glow {
+      opacity: 0;
+      transition: opacity 160ms ease;
+      pointer-events: none;
+    }
+    .svg-node-group:hover .node-glow,
+    .svg-node-group:focus-within .node-glow {
+      opacity: 0.25;
+    }
+    .svg-node-ring {
+      transition: stroke-width 160ms ease;
+      pointer-events: none;
+    }
+    .svg-node-group:hover .svg-node-ring {
+      stroke-width: 2.6;
+    }
+    .tip-anchor {
+      border-bottom: 1px dashed var(--muted-foreground);
+      cursor: help;
+      transition: color 140ms ease, border-color 140ms ease;
+    }
+    .tip-anchor:hover {
+      color: var(--primary);
+      border-bottom-color: var(--primary);
+    }
+    #floating-tooltip {
+      position: fixed;
+      z-index: 60;
+      max-width: min(410px, calc(100vw - 24px));
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 150ms ease, visibility 150ms ease;
+    }
+    #floating-tooltip.is-visible {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0 selection:bg-[var(--primary)] selection:text-[var(--primary-foreground)]">
+
+  <div class="max-w-6xl mx-auto px-4 sm:px-8 py-6 sm:py-10 space-y-12 min-w-0">
+
+    <!-- ===================================================================== -->
+    <!-- 顶部总纲导语与单页锚点导览（非 Tab，整页自上而下自然展开一滚通览） -->
+    <!-- ===================================================================== -->
+    <header class="space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted-foreground)] font-mono tracking-wide">
+        <span>DDO-SWARM · DEEP-DIVE STUDY 02 · TINTED DAG, DOT-MATRIX &amp; TUNING SUBSTRATE</span>
+        <span>基于原仓六大字段铁律审计 + Apple M5 Pro 无损快照微基准 + 8 组业界一手规范</span>
+      </div>
+
+      <h1 class="text-2xl sm:text-3xl font-semibold tracking-tight leading-snug text-[var(--foreground)]">
+        摒弃几十万字轨迹流水账：<br class="hidden sm:inline" />
+        <span class="text-[var(--primary)]">根因染色因果 DAG</span>、二维健康/差分点阵与零废字段调优底座
+      </h1>
+
+      <p class="border-l-2 border-[var(--primary)] pl-4 text-sm text-[var(--muted-foreground)] leading-relaxed max-w-4xl">
+        自主编码集群的真实执行是<span class="text-[var(--foreground)] font-medium">带重试回滚与契约依赖的偏序有向无环图</span>，而 <code class="font-mono text-[var(--code-foreground)]">.jsonl</code> 轨迹日志是按墙钟时间强行拍平的一维字符流——并发交错、回滚废墟与跨步契约失配会让读日志迅速陷入 $O(N \times T)$ 认知坍塌。本方案承袭 <span class="text-[var(--foreground)] font-medium">Ddo-Code-Flow</span>「控制流事实与复盘流水物理分家」及「零装饰废字段」品味：仅凭一张 <strong>18 列原子事实表 <code class="font-mono text-[var(--code-foreground)]">operator_spans</code></strong>，$O(1)$ 纯函数投影出<strong>「单次纵向抓真凶的根因染色 DAG」</strong>与<strong>「横向抓短板 + 调优防退化的二维点阵 / Diff-Matrix」</strong>，并配合实测 <strong>~30ms 无损 Git 代码树双态快照</strong>把后续单算子隔离调优的底子一次性打牢。
+      </p>
+
+      <nav aria-label="单页章节锚点导览" class="border-y border-[var(--card-border)] py-2.5 flex flex-wrap items-center justify-between gap-x-5 gap-y-2 text-xs">
+        <div class="flex flex-wrap items-center gap-x-3.5 gap-y-1.5">
+          <a href="#sec-1" class="text-[var(--link)] hover:underline font-medium">01 日志坍塌与双视图投影</a>
+          <span class="text-[var(--border)]">·</span>
+          <a href="#sec-2" class="text-[var(--link)] hover:underline font-medium">02 根因染色因果 DAG 原型</a>
+          <span class="text-[var(--border)]">·</span>
+          <a href="#sec-3" class="text-[var(--link)] hover:underline font-medium">03 健康点阵与 A/B 差分点阵原型</a>
+          <span class="text-[var(--border)]">·</span>
+          <a href="#sec-4" class="text-[var(--link)] hover:underline font-medium">04 方案标尺对比与 ~30ms 快照基建</a>
+          <span class="text-[var(--border)]">·</span>
+          <a href="#sec-5" class="text-[var(--link)] hover:underline font-medium">05 零废字段 3表30列与被砍反例</a>
+          <span class="text-[var(--border)]">·</span>
+          <a href="#sec-6" class="text-[var(--link)] hover:underline font-medium">06 风险/待拍板决策与来源(10)</a>
+        </div>
+        <div class="text-[var(--muted-foreground)] flex items-center gap-1.5">
+          <span class="inline-block w-2 h-2 rounded-full bg-[var(--primary)]"></span>
+          <span>悬停任意 DAG 节点、点阵圆点或虚线锚点可免点击检视真实底层字段</span>
+        </div>
+      </nav>
+    </header>
+
+    <!-- ===================================================================== -->
+    <!-- 板块 01：轨迹日志四大坍塌 vs 单一 Span 事实源双视图正交投影 -->
+    <!-- ===================================================================== -->
+    <section id="sec-1" class="space-y-6">
+      <div class="space-y-1.5">
+        <div class="text-xs font-mono text-[var(--primary)] tracking-wider">SECTION 01 · WHY TRANSCRIPTS COLLAPSE &amp; SINGLE-FACT DUAL PROJECTION</div>
+        <h2 class="text-lg sm:text-xl font-semibold text-[var(--foreground)]">为什么摒弃轨迹日志分析？从一维流水账坍塌到「单一事实源 → 双正交视图」$O(1)$ 降维</h2>
+        <p class="text-xs sm:text-sm text-[var(--muted-foreground)] leading-relaxed">
+          效仿原仓 <span class="tip-anchor font-mono" data-tip="law1">STATE-SPEC I-1 / I-J1 状态与日志单向解耦铁律 [INT-S2-01]</span>：大段提示词与终端输出正文外置入内容寻址存储（CAS）与 <code class="font-mono">.events.jsonl</code>，控制面与诊断面<strong>严禁反向解析日志文本</strong>，仅从单一紧凑标量表 <code class="font-mono">operator_spans</code> 实时投影两张互补视图。
+        </p>
+      </div>
+
+      <!-- 无框圆形图标节点 + 粒子流动连线架构图 -->
+      <div class="w-full overflow-x-auto py-1">
+        <svg viewBox="0 0 980 316" class="min-w-[930px] w-full h-auto select-none" role="img" aria-label="轨迹日志坍塌对比单一 operator_spans 事实表双视图正交投影架构图">
+          <!-- 三区顶标 -->
+          <text x="145" y="22" text-anchor="middle" fill="var(--error)" font-size="13" font-weight="600">反模式 · 一维 .jsonl 轨迹流水账四大坍塌</text>
+          <text x="145" y="40" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">按墙钟时间拍平 · O(N×T) 肉眼翻阅失灵</text>
+          <line x1="24" y1="50" x2="276" y2="50" stroke="var(--card-border)" stroke-width="1" />
+
+          <text x="470" y="22" text-anchor="middle" fill="var(--primary)" font-size="13" font-weight="600">单一执行事实源 · STATE-SPEC 物理分治</text>
+          <text x="470" y="40" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">紧凑标量入 SQLite · 高基数正文外置 CAS</text>
+          <line x1="325" y1="50" x2="615" y2="50" stroke="var(--card-border)" stroke-width="1" />
+
+          <text x="810" y="22" text-anchor="middle" fill="var(--success)" font-size="13" font-weight="600">零冗余纯函数 O(1) 正交双视图投影</text>
+          <text x="810" y="40" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">单次因果拓扑看 DAG · 跨片与调优回归看点阵</text>
+          <line x1="655" y1="50" x2="964" y2="50" stroke="var(--card-border)" stroke-width="1" />
+
+          <!-- 左区 4 个日志坍塌痛点（无框圆形节点） -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="56" cy="92" r="24" fill="none" stroke="var(--error)" stroke-width="6" />
+            <circle class="svg-node-ring" cx="56" cy="92" r="17" fill="var(--background)" stroke="var(--error)" stroke-width="1.7" />
+            <path d="M49 88 H63 M49 96 H63 M53 84 L59 100" fill="none" stroke="var(--error)" stroke-width="1.5" pointer-events="none" />
+            <text x="84" y="90" fill="var(--foreground)" font-size="12.5" font-weight="600" pointer-events="none">LF-1 并发交错抹杀因果偏序</text>
+            <text x="84" y="106" fill="var(--muted-foreground)" font-size="12" pointer-events="none">多沙箱混写，看不出谁阻塞了关键路径</text>
+            <circle cx="56" cy="92" r="24" fill="transparent" style="cursor: pointer;" data-tip="lf1" />
+          </g>
+
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="56" cy="152" r="24" fill="none" stroke="var(--error)" stroke-width="6" />
+            <circle class="svg-node-ring" cx="56" cy="152" r="17" fill="var(--background)" stroke="var(--error)" stroke-width="1.7" />
+            <path d="M50 152 A6 6 0 1 1 56 158 M50 147 V152 H55" fill="none" stroke="var(--error)" stroke-width="1.5" pointer-events="none" />
+            <text x="84" y="150" fill="var(--foreground)" font-size="12.5" font-weight="600" pointer-events="none">LF-2 回滚废墟淹没隐性失血点</text>
+            <text x="84" y="166" fill="var(--muted-foreground)" font-size="12" pointer-events="none">80% 篇幅是废弃脏补丁，漏检脆弱惨胜节点</text>
+            <circle cx="56" cy="152" r="24" fill="transparent" style="cursor: pointer;" data-tip="lf2" />
+          </g>
+
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="56" cy="212" r="24" fill="none" stroke="var(--error)" stroke-width="6" />
+            <circle class="svg-node-ring" cx="56" cy="212" r="17" fill="var(--background)" stroke="var(--error)" stroke-width="1.7" />
+            <path d="M50 206 L62 218 M62 206 L50 218" fill="none" stroke="var(--error)" stroke-width="1.7" pointer-events="none" />
+            <text x="84" y="210" fill="var(--foreground)" font-size="12.5" font-weight="600" pointer-events="none">LF-3 末端报错掩盖上游漏锁</text>
+            <text x="84" y="226" fill="var(--muted-foreground)" font-size="12" pointer-events="none">只见末尾编译报错，漏看上游契约漏符号</text>
+            <circle cx="56" cy="212" r="24" fill="transparent" style="cursor: pointer;" data-tip="lf3" />
+          </g>
+
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="56" cy="272" r="24" fill="none" stroke="var(--error)" stroke-width="6" />
+            <circle class="svg-node-ring" cx="56" cy="272" r="17" fill="var(--background)" stroke="var(--error)" stroke-width="1.7" />
+            <text x="56" y="277" text-anchor="middle" fill="var(--error)" font-size="13" font-weight="700" pointer-events="none">≠</text>
+            <text x="84" y="270" fill="var(--foreground)" font-size="12.5" font-weight="600" pointer-events="none">LF-4 跨版本零 A/B 回归可比性</text>
+            <text x="84" y="286" fill="var(--muted-foreground)" font-size="12" pointer-events="none">两份十万字日志难秒答「修好谁、改挂谁」</text>
+            <circle cx="56" cy="272" r="24" fill="transparent" style="cursor: pointer;" data-tip="lf4" />
+          </g>
+
+          <!-- 分隔竖虚线（摒弃日志直解析） -->
+          <line x1="308" y1="64" x2="308" y2="296" stroke="var(--card-border)" stroke-width="1.5" stroke-dasharray="4 4" />
+
+          <!-- 中区：operator_spans 单一核心事实表 + 单向外置 CAS/events -->
+          <path id="p-cas-out" d="M 470 176 L 470 244" fill="none" stroke="var(--muted-foreground)" stroke-width="1.5" stroke-dasharray="4 4" />
+          <path id="p-proj-dag" d="M 498 142 C 565 142, 615 112, 672 112" fill="none" stroke="var(--chart-1)" stroke-width="2" class="flow-line" />
+          <path id="p-proj-mat" d="M 498 156 C 565 156, 615 232, 672 232" fill="none" stroke="var(--success)" stroke-width="2" class="flow-line" />
+
+          <circle r="3.2" fill="var(--chart-1)">
+            <animateMotion dur="2.2s" repeatCount="indefinite"><mpath href="#p-proj-dag" /></animateMotion>
+          </circle>
+          <circle r="3.2" fill="var(--success)">
+            <animateMotion dur="2.4s" repeatCount="indefinite"><mpath href="#p-proj-mat" /></animateMotion>
+          </circle>
+
+          <!-- 中区主圆节点：operator_spans (cx=470, cy=148) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="470" cy="148" r="34" fill="none" stroke="var(--primary)" stroke-width="8" />
+            <circle class="svg-node-ring" cx="470" cy="148" r="26" fill="var(--background)" stroke="var(--primary)" stroke-width="2" />
+            <ellipse cx="470" cy="141" rx="11" ry="4.5" fill="none" stroke="var(--primary)" stroke-width="1.6" pointer-events="none" />
+            <path d="M459 141 V155 C459 157.5 464 159.5 470 159.5 C476 159.5 481 157.5 481 155 V141" fill="none" stroke="var(--primary)" stroke-width="1.6" pointer-events="none" />
+            <text x="470" y="96" text-anchor="middle" fill="var(--primary)" font-size="13" font-weight="600" pointer-events="none">operator_spans (18 原子列)</text>
+            <text x="470" y="112" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" pointer-events="none">宿主独占写入 · 正式运行与重放合一</text>
+            <circle cx="470" cy="148" r="34" fill="transparent" style="cursor: pointer;" data-tip="hubSpans" />
+          </g>
+
+          <!-- 中区下方：CAS + .events.jsonl 单向归档节点 (cx=470, cy=264) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="470" cy="264" r="24" fill="none" stroke="var(--muted-foreground)" stroke-width="6" />
+            <circle class="svg-node-ring" cx="470" cy="264" r="18" fill="var(--background)" stroke="var(--muted-foreground)" stroke-width="1.5" stroke-dasharray="3 3" />
+            <path d="M464 259 H476 V270 H464 Z M467 263 H473" fill="none" stroke="var(--muted-foreground)" stroke-width="1.4" pointer-events="none" />
+            <text x="470" y="298" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" pointer-events="none">cas/&lt;sha&gt; + .events.jsonl（仅按需点查，禁反向读）</text>
+            <circle cx="470" cy="264" r="25" fill="transparent" style="cursor: pointer;" data-tip="casArchive" />
+          </g>
+
+          <!-- 右区上：根因染色因果 DAG (cx=698, cy=112) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="698" cy="112" r="31" fill="none" stroke="var(--chart-1)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="698" cy="112" r="23" fill="var(--background)" stroke="var(--chart-1)" stroke-width="2" />
+            <circle cx="691" cy="112" r="3.5" fill="var(--chart-1)" pointer-events="none" />
+            <circle cx="705" cy="105" r="3.5" fill="none" stroke="var(--chart-1)" stroke-width="1.6" pointer-events="none" />
+            <circle cx="705" cy="119" r="3.5" fill="var(--error)" pointer-events="none" />
+            <path d="M694.5 110.5 L701.5 106.5 M694.5 113.5 L701.5 117.5" stroke="var(--chart-1)" stroke-width="1.4" pointer-events="none" />
+            <text x="732" y="104" fill="var(--foreground)" font-size="13" font-weight="600" pointer-events="none">投影一 · 根因染色因果 DAG</text>
+            <text x="732" y="121" fill="var(--muted-foreground)" font-size="12" pointer-events="none">单次运行纵向：关键路径脊柱 + 上游契约溯源</text>
+            <text x="732" y="137" fill="var(--chart-1)" font-size="12" font-family="monospace" pointer-events="none">WHERE run_id = ? (O(V+E))</text>
+            <circle cx="698" cy="112" r="32" fill="transparent" style="cursor: pointer;" data-tip="projDag" />
+          </g>
+
+          <!-- 右区下：二维健康点阵 & Diff-Matrix (cx=698, cy=232) -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="698" cy="232" r="31" fill="none" stroke="var(--success)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="698" cy="232" r="23" fill="var(--background)" stroke="var(--success)" stroke-width="2" />
+            <circle cx="691" cy="225" r="2.8" fill="var(--success)" pointer-events="none" />
+            <circle cx="698" cy="225" r="2.8" fill="var(--warning)" pointer-events="none" />
+            <circle cx="705" cy="225" r="2.8" fill="var(--success)" pointer-events="none" />
+            <circle cx="691" cy="239" r="2.8" fill="var(--success)" pointer-events="none" />
+            <circle cx="698" cy="239" r="2.8" fill="var(--error)" pointer-events="none" />
+            <circle cx="705" cy="239" r="2.8" fill="none" stroke="var(--muted-foreground)" stroke-width="1.3" pointer-events="none" />
+            <text x="732" y="224" fill="var(--foreground)" font-size="13" font-weight="600" pointer-events="none">投影二 · 二维点阵 &amp; Diff-Matrix</text>
+            <text x="732" y="241" fill="var(--muted-foreground)" font-size="12" pointer-events="none">跨片横向抓短板列 · 自连接验净修复与零退化</text>
+            <text x="732" y="257" fill="var(--success)" font-size="12" font-family="monospace" pointer-events="none">SELF-JOIN replay_of_span_id</text>
+            <circle cx="698" cy="232" r="32" fill="transparent" style="cursor: pointer;" data-tip="projMatrix" />
+          </g>
+        </svg>
+      </div>
+
+      <!-- 业界五大一手参照系开放式对照带 -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 pt-2 border-t border-[var(--card-border)] text-xs">
+        <div class="border-l-2 border-[var(--primary)] pl-3 space-y-0.5">
+          <div class="font-semibold text-[var(--foreground)]">OTel GenAI Spans</div>
+          <div class="text-[var(--muted-foreground)] leading-relaxed">索引表只留算子/状态/错误枚举/Token/耗时标量，大文本外置按需拉取 <span class="tip-anchor font-mono" data-tip="src01">[S2-SRC-01]</span>。</div>
+        </div>
+        <div class="border-l-2 border-[var(--chart-1)] pl-3 space-y-0.5">
+          <div class="font-semibold text-[var(--foreground)]">Uber CRISP (ATC '22)</div>
+          <div class="text-[var(--muted-foreground)] leading-relaxed">从 Span 起止时刻与依赖边 $O(V+E)$ 求解关键路径脊柱，优化非关键路径收益为 0 <span class="tip-anchor font-mono" data-tip="src02">[S2-SRC-02]</span>。</div>
+        </div>
+        <div class="border-l-2 border-[var(--warning)] pl-3 space-y-0.5">
+          <div class="font-semibold text-[var(--foreground)]">Airflow &amp; Buildkite</div>
+          <div class="text-[var(--muted-foreground)] leading-relaxed">确定性分治 <code class="font-mono">failed</code> / <code class="font-mono">upstream_failed</code> / <code class="font-mono">flaky</code>，100% 剥离无辜受阻下游 <span class="tip-anchor font-mono" data-tip="src03">[S2-SRC-03]</span>。</div>
+        </div>
+        <div class="border-l-2 border-[var(--success)] pl-3 space-y-0.5">
+          <div class="font-semibold text-[var(--foreground)]">TestGrid &amp; Braintrust</div>
+          <div class="text-[var(--muted-foreground)] leading-relaxed">二维点阵 1 秒分清「整列坏算子 vs 单行脏模块」；Diff Mode 静默绿→绿突出跃迁 <span class="tip-anchor font-mono" data-tip="src0405">[S2-SRC-04/05]</span>。</div>
+        </div>
+        <div class="border-l-2 border-[var(--chart-2)] pl-3 space-y-0.5">
+          <div class="font-semibold text-[var(--foreground)]">Bazel REAPI v2</div>
+          <div class="text-[var(--muted-foreground)] leading-relaxed"><code class="font-mono">Action Digest</code> = 规格摘要 + 输入目录 Merkle 树根，零人工版本号像素级重放 <span class="tip-anchor font-mono" data-tip="src06">[S2-SRC-06]</span>。</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 板块 02：高保真定制 SVG「根因染色因果 DAG」交互原型 & 零 LLM 猜测诚实染色边界 -->
+    <!-- ===================================================================== -->
+    <section id="sec-2" class="pt-8 border-t border-[var(--card-border)] space-y-6">
+      <div class="space-y-1.5">
+        <div class="text-xs font-mono text-[var(--primary)] tracking-wider">SECTION 02 · INTERACTIVE PROTOTYPE I — DETERMINISTIC ROOT-CAUSE TINTED DAG</div>
+        <h2 class="text-lg sm:text-xl font-semibold text-[var(--foreground)]">高保真「根因染色因果 DAG」视觉原型：一眼锁定关键路径、震荡黄靶点与上游契约漏锁</h2>
+        <p class="text-xs sm:text-sm text-[var(--muted-foreground)] leading-relaxed">
+          承接 ICML 2025《Who&amp;When》<span class="tip-anchor font-mono" data-tip="src08">多 Agent 自动步级 LLM 归因准确率仅 14.2% [S2-SRC-08]</span> 的实证红线：<strong>DAG 上任何跨节点根因弧必须 100% 由宿主机确定性规则触发</strong>；无法机械判责的双盲语义分歧诚实画双端碰撞张力弧，绝不用 LLM 瞎猜甩锅误导调优。下方原型基于同源五切片并发运行实例（<code class="font-mono text-[var(--code-foreground)]">run_id: 20261231-011500-a7c2</code>）真实渲染——请将鼠标悬停于任意节点检视底层 <code class="font-mono">operator_spans</code> 记录：
+        </p>
+      </div>
+
+      <!-- 高保真定制 SVG：根因染色因果 DAG 交互原型 -->
+      <div class="w-full overflow-x-auto py-1">
+        <svg viewBox="0 0 980 472" class="min-w-[940px] w-full h-auto select-none" role="img" aria-label="根因染色因果 DAG 五切片并发交互原型">
+          <defs>
+            <!-- 斜纹填充（用于 QUARANTINED 坏点洁净隔离态，纯语义变量无硬编码色） -->
+            <pattern id="hatch-quarantine" width="6" height="6" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+              <line x1="0" y1="0" x2="0" y2="6" stroke="var(--warning)" stroke-width="2" opacity="0.55" />
+            </pattern>
+            <marker id="arrow-cause" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="var(--error)" />
+            </marker>
+          </defs>
+
+          <!-- 顶部五态与连线视觉图例（全 SVG 字号 >= 12px） -->
+          <g transform="translate(16, 18)">
+            <circle cx="8" cy="0" r="5.5" fill="var(--success)" />
+            <text x="18" y="4" fill="var(--foreground)" font-size="12">一次净过</text>
+
+            <circle cx="92" cy="0" r="8" fill="none" stroke="var(--warning)" stroke-width="1.3" />
+            <circle cx="92" cy="0" r="4.8" fill="var(--warning)" />
+            <text x="105" y="4" fill="var(--foreground)" font-size="12">震荡自愈(外环=重试)</text>
+
+            <circle cx="242" cy="0" r="7.5" fill="none" stroke="var(--error)" stroke-width="1.8" />
+            <circle cx="242" cy="0" r="4" fill="var(--error)" />
+            <text x="254" y="4" fill="var(--error)" font-size="12" font-weight="600">确定性故障源</text>
+
+            <circle cx="352" cy="0" r="6.5" fill="none" stroke="var(--muted-foreground)" stroke-width="1.5" stroke-dasharray="2.5 2" />
+            <text x="364" y="4" fill="var(--muted-foreground)" font-size="12">级联未跑(0 tok)</text>
+
+            <circle cx="476" cy="0" r="6.5" fill="url(#hatch-quarantine)" stroke="var(--warning)" stroke-width="1.5" />
+            <text x="488" y="4" fill="var(--foreground)" font-size="12">坏点洁净隔离</text>
+
+            <line x1="582" y1="0" x2="608" y2="0" stroke="var(--primary)" stroke-width="3" class="flow-spine" />
+            <text x="614" y="4" fill="var(--primary)" font-size="12" font-weight="600">CRISP 关键路径脊柱</text>
+
+            <line x1="752" y1="0" x2="778" y2="0" stroke="var(--error)" stroke-width="1.8" stroke-dasharray="4 3" />
+            <text x="784" y="4" fill="var(--error)" font-size="12">DET-R2 反向根因弧</text>
+          </g>
+
+          <line x1="16" y1="34" x2="964" y2="34" stroke="var(--card-border)" stroke-width="1" />
+
+          <!-- 标准阶段列标头 -->
+          <text x="58" y="56" text-anchor="middle" fill="var(--muted-foreground)" font-size="12.5" font-family="monospace">_global:scout</text>
+          <text x="172" y="56" text-anchor="middle" fill="var(--muted-foreground)" font-size="12.5" font-family="monospace">_global:contract</text>
+          <text x="336" y="56" text-anchor="middle" fill="var(--muted-foreground)" font-size="12.5" font-family="monospace">blind_test</text>
+          <text x="456" y="56" text-anchor="middle" fill="var(--muted-foreground)" font-size="12.5" font-family="monospace">coder</text>
+          <text x="576" y="56" text-anchor="middle" fill="var(--muted-foreground)" font-size="12.5" font-family="monospace">verify_l1</text>
+          <text x="696" y="56" text-anchor="middle" fill="var(--muted-foreground)" font-size="12.5" font-family="monospace">judge_l2</text>
+          <text x="810" y="56" text-anchor="middle" fill="var(--muted-foreground)" font-size="12.5" font-family="monospace">refinery</text>
+          <text x="922" y="56" text-anchor="middle" fill="var(--muted-foreground)" font-size="12.5" font-family="monospace">capsule</text>
+
+          <!-- 切片行名标注（位于每条泳道左上方且高于圆顶 8px+，清晰零压线） -->
+          <text x="230" y="77" fill="var(--foreground)" font-size="12" font-family="monospace">slice-csv-stream</text>
+          <text x="230" y="153" fill="var(--primary)" font-size="12" font-family="monospace" font-weight="600">slice-rbac ★关键路径</text>
+          <text x="230" y="238" fill="var(--warning)" font-size="12" font-family="monospace" font-weight="600">slice-audit-log</text>
+          <text x="230" y="318" fill="var(--error)" font-size="12" font-family="monospace" font-weight="600">slice-webhook</text>
+          <text x="230" y="399" fill="var(--muted-foreground)" font-size="12" font-family="monospace">slice-cli-docs</text>
+
+          <!-- ==================== 拓扑连线层 ==================== -->
+          <path id="cp-spine-1" d="M 74 252 L 154 252" fill="none" stroke="var(--primary)" stroke-width="3" class="flow-spine" />
+          <path id="cp-spine-2" d="M 190 244 C 235 210, 275 174, 320 174" fill="none" stroke="var(--primary)" stroke-width="3" class="flow-spine" />
+          <path id="cp-spine-3" d="M 352 174 L 438 174 M 474 174 L 560 174 M 592 174 L 680 174 M 712 174 L 794 174" fill="none" stroke="var(--primary)" stroke-width="3" class="flow-spine" />
+          <path id="cp-spine-4" d="M 826 174 C 865 174, 888 214, 908 242" fill="none" stroke="var(--primary)" stroke-width="3" class="flow-spine" />
+
+          <circle r="3.5" fill="var(--primary)">
+            <animateMotion dur="1.8s" repeatCount="indefinite"><mpath href="#cp-spine-2" /></animateMotion>
+          </circle>
+          <circle r="3.5" fill="var(--primary)">
+            <animateMotion dur="1.8s" repeatCount="indefinite"><mpath href="#cp-spine-4" /></animateMotion>
+          </circle>
+
+          <path d="M 186 238 C 230 165, 272 96, 320 96" fill="none" stroke="var(--border)" stroke-width="1.5" />
+          <path d="M 352 96 L 440 96 M 472 96 L 560 96 M 592 96 L 680 96 M 712 96 L 794 96" fill="none" stroke="var(--success)" stroke-width="1.5" opacity="0.65" />
+          <path d="M 826 96 C 872 96, 895 185, 912 236" fill="none" stroke="var(--success)" stroke-width="1.5" opacity="0.65" />
+
+          <path d="M 346 158 Q 396 134 444 158" fill="none" stroke="var(--warning)" stroke-width="1.4" stroke-dasharray="3 3" />
+          <text x="396" y="141" text-anchor="middle" fill="var(--warning)" font-size="12">双盲张力弧(×3自愈)</text>
+
+          <path d="M 190 254 L 320 258" fill="none" stroke="var(--border)" stroke-width="1.5" />
+          <path d="M 352 258 L 438 258 M 474 258 L 560 258" fill="none" stroke="var(--warning)" stroke-width="1.5" opacity="0.75" />
+          <path d="M 592 258 L 680 258 M 712 258 L 794 258" fill="none" stroke="var(--muted-foreground)" stroke-width="1.4" stroke-dasharray="4 4" opacity="0.6" />
+          <path d="M 566 240 C 465 204, 290 204, 192 242" fill="none" stroke="var(--error)" stroke-width="1.9" class="reverse-cause-arc" marker-end="url(#arrow-cause)" />
+          <text x="382" y="213" text-anchor="middle" fill="var(--error)" font-size="12" font-weight="600">DET-R2 确定性根因弧：contract 漏导出 AuditPayload 致编译失配</text>
+
+          <path d="M 188 262 C 235 298, 275 338, 320 338" fill="none" stroke="var(--border)" stroke-width="1.5" />
+          <path d="M 352 338 L 438 338" fill="none" stroke="var(--error)" stroke-width="1.7" />
+          <path d="M 474 338 L 560 338 M 592 338 L 680 338 M 712 338 L 794 338" fill="none" stroke="var(--muted-foreground)" stroke-width="1.4" stroke-dasharray="4 4" opacity="0.6" />
+
+          <path d="M 184 266 C 230 345, 272 418, 318 418" fill="none" stroke="var(--border)" stroke-width="1.5" />
+          <path d="M 354 418 L 440 418 M 472 418 L 560 418 M 592 418 L 680 418 M 712 418 L 794 418" fill="none" stroke="var(--success)" stroke-width="1.5" opacity="0.65" />
+          <path d="M 826 418 C 875 418, 898 318, 914 268" fill="none" stroke="var(--success)" stroke-width="1.5" opacity="0.65" />
+
+          <!-- ==================== 节点与耗时底条层（全部含静止透明命中圆） ==================== -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="58" cy="252" r="23" fill="none" stroke="var(--success)" stroke-width="6" />
+            <circle class="svg-node-ring" cx="58" cy="252" r="15" fill="var(--success)" fill-opacity="0.18" stroke="var(--success)" stroke-width="2" />
+            <circle cx="58" cy="252" r="6" fill="var(--success)" pointer-events="none" />
+            <rect x="42" y="272" width="32" height="3.5" rx="1.5" fill="var(--border)" pointer-events="none" />
+            <rect x="42" y="272" width="11" height="3.5" rx="1.5" fill="var(--success)" pointer-events="none" />
+            <text x="58" y="289" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" pointer-events="none">16.4s</text>
+            <circle cx="58" cy="252" r="24" fill="transparent" style="cursor: pointer;" data-tip="dag_g_scout" />
+          </g>
+
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="172" cy="252" r="25" fill="none" stroke="var(--error)" stroke-width="6" />
+            <circle cx="172" cy="252" r="19" fill="none" stroke="var(--error)" stroke-width="1.6" stroke-dasharray="3 2" pointer-events="none" />
+            <circle class="svg-node-ring" cx="172" cy="252" r="14" fill="var(--warning)" fill-opacity="0.2" stroke="var(--error)" stroke-width="2" />
+            <circle cx="172" cy="252" r="5" fill="var(--error)" pointer-events="none" />
+            <rect x="154" y="275" width="36" height="3.5" rx="1.5" fill="var(--border)" pointer-events="none" />
+            <rect x="154" y="275" width="18" height="3.5" rx="1.5" fill="var(--warning)" pointer-events="none" />
+            <text x="172" y="292" text-anchor="middle" fill="var(--error)" font-size="12" font-weight="600" pointer-events="none">漏锁源 28.5s</text>
+            <circle cx="172" cy="252" r="25" fill="transparent" style="cursor: pointer;" data-tip="dag_g_contract" />
+          </g>
+
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="922" cy="252" r="24" fill="none" stroke="var(--success)" stroke-width="6" />
+            <circle class="svg-node-ring" cx="922" cy="252" r="16" fill="var(--success)" fill-opacity="0.2" stroke="var(--success)" stroke-width="2.2" />
+            <path d="M916 252 L920 256 L928 247" fill="none" stroke="var(--success)" stroke-width="2" stroke-linecap="round" pointer-events="none" />
+            <text x="922" y="284" text-anchor="middle" fill="var(--success)" font-size="12" font-weight="600" pointer-events="none">3合入/2隔离</text>
+            <circle cx="922" cy="252" r="25" fill="transparent" style="cursor: pointer;" data-tip="dag_g_capsule" />
+          </g>
+
+          <!-- Lane 1: slice-csv-stream -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="336" cy="96" r="21" fill="none" stroke="var(--success)" stroke-width="5" />
+            <circle class="svg-node-ring" cx="336" cy="96" r="12" fill="var(--success)" fill-opacity="0.2" stroke="var(--success)" stroke-width="1.8" />
+            <circle cx="336" cy="96" r="5" fill="var(--success)" pointer-events="none" />
+            <rect x="320" y="113" width="32" height="3" rx="1.5" fill="var(--border)" pointer-events="none" /><rect x="320" y="113" width="10" height="3" rx="1.5" fill="var(--success)" pointer-events="none" />
+            <circle cx="336" cy="96" r="22" fill="transparent" style="cursor: pointer;" data-tip="dag_csv_bt" />
+          </g>
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="456" cy="96" r="21" fill="none" stroke="var(--success)" stroke-width="5" />
+            <circle class="svg-node-ring" cx="456" cy="96" r="13.5" fill="var(--success)" fill-opacity="0.2" stroke="var(--success)" stroke-width="1.8" />
+            <circle cx="456" cy="96" r="5.5" fill="var(--success)" pointer-events="none" />
+            <rect x="440" y="113" width="32" height="3" rx="1.5" fill="var(--border)" pointer-events="none" /><rect x="440" y="113" width="16" height="3" rx="1.5" fill="var(--success)" pointer-events="none" />
+            <circle cx="456" cy="96" r="22" fill="transparent" style="cursor: pointer;" data-tip="dag_csv_coder" />
+          </g>
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="576" cy="96" r="21" fill="none" stroke="var(--success)" stroke-width="5" />
+            <circle class="svg-node-ring" cx="576" cy="96" r="12" fill="var(--success)" fill-opacity="0.2" stroke="var(--success)" stroke-width="1.8" />
+            <circle cx="576" cy="96" r="5" fill="var(--success)" pointer-events="none" />
+            <rect x="560" y="113" width="32" height="3" rx="1.5" fill="var(--border)" pointer-events="none" /><rect x="560" y="113" width="4" height="3" rx="1.5" fill="var(--success)" pointer-events="none" />
+            <circle cx="576" cy="96" r="22" fill="transparent" style="cursor: pointer;" data-tip="dag_csv_l1" />
+          </g>
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="696" cy="96" r="21" fill="none" stroke="var(--success)" stroke-width="5" />
+            <circle class="svg-node-ring" cx="696" cy="96" r="12" fill="var(--success)" fill-opacity="0.2" stroke="var(--success)" stroke-width="1.8" />
+            <circle cx="696" cy="96" r="5" fill="var(--success)" pointer-events="none" />
+            <rect x="680" y="113" width="32" height="3" rx="1.5" fill="var(--border)" pointer-events="none" /><rect x="680" y="113" width="11" height="3" rx="1.5" fill="var(--success)" pointer-events="none" />
+            <circle cx="696" cy="96" r="22" fill="transparent" style="cursor: pointer;" data-tip="dag_csv_l2" />
+          </g>
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="810" cy="96" r="21" fill="none" stroke="var(--success)" stroke-width="5" />
+            <circle class="svg-node-ring" cx="810" cy="96" r="12" fill="var(--success)" fill-opacity="0.2" stroke="var(--success)" stroke-width="1.8" />
+            <circle cx="810" cy="96" r="5" fill="var(--success)" pointer-events="none" />
+            <rect x="794" y="113" width="32" height="3" rx="1.5" fill="var(--border)" pointer-events="none" /><rect x="794" y="113" width="5" height="3" rx="1.5" fill="var(--success)" pointer-events="none" />
+            <circle cx="810" cy="96" r="22" fill="transparent" style="cursor: pointer;" data-tip="dag_csv_ref" />
+          </g>
+
+          <!-- Lane 2: slice-rbac -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="336" cy="174" r="21" fill="none" stroke="var(--success)" stroke-width="5" />
+            <circle class="svg-node-ring" cx="336" cy="174" r="12.5" fill="var(--background)" stroke="var(--success)" stroke-width="2" />
+            <circle cx="336" cy="174" r="5.5" fill="var(--success)" pointer-events="none" />
+            <rect x="320" y="192" width="32" height="3" rx="1.5" fill="var(--border)" pointer-events="none" /><rect x="320" y="192" width="12" height="3" rx="1.5" fill="var(--success)" pointer-events="none" />
+            <circle cx="336" cy="174" r="22" fill="transparent" style="cursor: pointer;" data-tip="dag_rbac_bt" />
+          </g>
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="456" cy="174" r="25" fill="none" stroke="var(--warning)" stroke-width="6" />
+            <circle cx="456" cy="174" r="19" fill="none" stroke="var(--warning)" stroke-width="1.3" opacity="0.7" pointer-events="none" />
+            <circle class="svg-node-ring" cx="456" cy="174" r="14.5" fill="var(--background)" stroke="var(--warning)" stroke-width="2.1" />
+            <circle cx="456" cy="174" r="7" fill="var(--warning)" pointer-events="none" />
+            <rect x="434" y="196" width="44" height="4" rx="1.5" fill="var(--border)" pointer-events="none" />
+            <rect x="434" y="196" width="36" height="4" rx="1.5" fill="var(--warning)" pointer-events="none" />
+            <circle cx="456" cy="174" r="25" fill="transparent" style="cursor: pointer;" data-tip="dag_rbac_coder" />
+          </g>
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="576" cy="174" r="21" fill="none" stroke="var(--success)" stroke-width="5" />
+            <circle class="svg-node-ring" cx="576" cy="174" r="12.5" fill="var(--background)" stroke="var(--success)" stroke-width="2" />
+            <circle cx="576" cy="174" r="5.5" fill="var(--success)" pointer-events="none" />
+            <rect x="560" y="192" width="32" height="3" rx="1.5" fill="var(--border)" pointer-events="none" /><rect x="560" y="192" width="4" height="3" rx="1.5" fill="var(--success)" pointer-events="none" />
+            <circle cx="576" cy="174" r="22" fill="transparent" style="cursor: pointer;" data-tip="dag_rbac_l1" />
+          </g>
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="696" cy="174" r="21" fill="none" stroke="var(--success)" stroke-width="5" />
+            <circle class="svg-node-ring" cx="696" cy="174" r="12.5" fill="var(--background)" stroke="var(--success)" stroke-width="2" />
+            <circle cx="696" cy="174" r="5.5" fill="var(--success)" pointer-events="none" />
+            <rect x="680" y="192" width="32" height="3" rx="1.5" fill="var(--border)" pointer-events="none" /><rect x="680" y="192" width="12" height="3" rx="1.5" fill="var(--success)" pointer-events="none" />
+            <circle cx="696" cy="174" r="22" fill="transparent" style="cursor: pointer;" data-tip="dag_rbac_l2" />
+          </g>
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="810" cy="174" r="21" fill="none" stroke="var(--success)" stroke-width="5" />
+            <circle class="svg-node-ring" cx="810" cy="174" r="12.5" fill="var(--background)" stroke="var(--success)" stroke-width="2" />
+            <circle cx="810" cy="174" r="5.5" fill="var(--success)" pointer-events="none" />
+            <rect x="794" y="192" width="32" height="3" rx="1.5" fill="var(--border)" pointer-events="none" /><rect x="794" y="192" width="5" height="3" rx="1.5" fill="var(--success)" pointer-events="none" />
+            <circle cx="810" cy="174" r="22" fill="transparent" style="cursor: pointer;" data-tip="dag_rbac_ref" />
+          </g>
+
+          <!-- Lane 3: slice-audit-log -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="336" cy="258" r="21" fill="none" stroke="var(--success)" stroke-width="5" />
+            <circle class="svg-node-ring" cx="336" cy="258" r="12" fill="var(--success)" fill-opacity="0.2" stroke="var(--success)" stroke-width="1.8" />
+            <circle cx="336" cy="258" r="5" fill="var(--success)" pointer-events="none" />
+            <circle cx="336" cy="258" r="22" fill="transparent" style="cursor: pointer;" data-tip="dag_audit_bt" />
+          </g>
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="456" cy="258" r="23" fill="none" stroke="var(--warning)" stroke-width="5" />
+            <circle cx="456" cy="258" r="16.5" fill="none" stroke="var(--warning)" stroke-width="1.3" pointer-events="none" />
+            <circle class="svg-node-ring" cx="456" cy="258" r="12.5" fill="var(--background)" stroke="var(--warning)" stroke-width="1.9" />
+            <circle cx="456" cy="258" r="5.5" fill="var(--warning)" pointer-events="none" />
+            <rect x="440" y="278" width="32" height="3" rx="1.5" fill="var(--border)" pointer-events="none" /><rect x="440" y="278" width="21" height="3" rx="1.5" fill="var(--warning)" pointer-events="none" />
+            <text x="456" y="293" text-anchor="middle" fill="var(--warning)" font-size="12" pointer-events="none">×2 · 64s</text>
+            <circle cx="456" cy="258" r="23" fill="transparent" style="cursor: pointer;" data-tip="dag_audit_coder" />
+          </g>
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="576" cy="258" r="23" fill="none" stroke="var(--error)" stroke-width="5" />
+            <circle class="svg-node-ring" cx="576" cy="258" r="14" fill="var(--background)" stroke="var(--error)" stroke-width="2" stroke-dasharray="4 2.5" />
+            <text x="576" y="262" text-anchor="middle" fill="var(--error)" font-size="12" font-weight="700" pointer-events="none">!</text>
+            <text x="576" y="289" text-anchor="middle" fill="var(--error)" font-size="12" pointer-events="none">契约受牵连</text>
+            <circle cx="576" cy="258" r="23" fill="transparent" style="cursor: pointer;" data-tip="dag_audit_l1" />
+          </g>
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="696" cy="258" r="21" fill="none" stroke="var(--muted-foreground)" stroke-width="5" />
+            <circle class="svg-node-ring" cx="696" cy="258" r="12" fill="var(--background)" stroke="var(--muted-foreground)" stroke-width="1.5" stroke-dasharray="3 3" />
+            <circle cx="696" cy="258" r="22" fill="transparent" style="cursor: pointer;" data-tip="dag_audit_l2" />
+          </g>
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="810" cy="258" r="21" fill="none" stroke="var(--warning)" stroke-width="5" />
+            <circle class="svg-node-ring" cx="810" cy="258" r="13" fill="url(#hatch-quarantine)" stroke="var(--warning)" stroke-width="1.8" />
+            <text x="810" y="287" text-anchor="middle" fill="var(--warning)" font-size="12" pointer-events="none">坏点隔离</text>
+            <circle cx="810" cy="258" r="22" fill="transparent" style="cursor: pointer;" data-tip="dag_audit_ref" />
+          </g>
+
+          <!-- Lane 4: slice-webhook -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="336" cy="338" r="21" fill="none" stroke="var(--success)" stroke-width="5" />
+            <circle class="svg-node-ring" cx="336" cy="338" r="12" fill="var(--success)" fill-opacity="0.2" stroke="var(--success)" stroke-width="1.8" />
+            <circle cx="336" cy="338" r="5" fill="var(--success)" pointer-events="none" />
+            <circle cx="336" cy="338" r="22" fill="transparent" style="cursor: pointer;" data-tip="dag_wh_bt" />
+          </g>
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="456" cy="338" r="25" fill="none" stroke="var(--error)" stroke-width="7" />
+            <circle cx="456" cy="338" r="18.5" fill="none" stroke="var(--error)" stroke-width="1.6" pointer-events="none" />
+            <circle class="svg-node-ring" cx="456" cy="338" r="13.5" fill="var(--error)" fill-opacity="0.22" stroke="var(--error)" stroke-width="2.2" />
+            <circle cx="456" cy="338" r="6.5" fill="var(--error)" pointer-events="none" />
+            <rect x="434" y="360" width="44" height="4" rx="1.5" fill="var(--error)" pointer-events="none" />
+            <text x="456" y="376" text-anchor="middle" fill="var(--error)" font-size="12" font-weight="700" pointer-events="none">靶心 ×3 · 145s</text>
+            <circle cx="456" cy="338" r="25" fill="transparent" style="cursor: pointer;" data-tip="dag_wh_coder" />
+          </g>
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="576" cy="338" r="21" fill="none" stroke="var(--muted-foreground)" stroke-width="5" />
+            <circle class="svg-node-ring" cx="576" cy="338" r="12" fill="var(--background)" stroke="var(--muted-foreground)" stroke-width="1.5" stroke-dasharray="3 3" />
+            <circle cx="576" cy="338" r="22" fill="transparent" style="cursor: pointer;" data-tip="dag_wh_l1" />
+          </g>
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="696" cy="338" r="21" fill="none" stroke="var(--muted-foreground)" stroke-width="5" />
+            <circle class="svg-node-ring" cx="696" cy="338" r="12" fill="var(--background)" stroke="var(--muted-foreground)" stroke-width="1.5" stroke-dasharray="3 3" />
+            <circle cx="696" cy="338" r="22" fill="transparent" style="cursor: pointer;" data-tip="dag_wh_l2" />
+          </g>
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="810" cy="338" r="21" fill="none" stroke="var(--warning)" stroke-width="5" />
+            <circle class="svg-node-ring" cx="810" cy="338" r="13" fill="url(#hatch-quarantine)" stroke="var(--warning)" stroke-width="1.8" />
+            <text x="810" y="367" text-anchor="middle" fill="var(--warning)" font-size="12" pointer-events="none">坏点隔离</text>
+            <circle cx="810" cy="338" r="22" fill="transparent" style="cursor: pointer;" data-tip="dag_wh_ref" />
+          </g>
+
+          <!-- Lane 5: slice-cli-docs -->
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="336" cy="418" r="21" fill="none" stroke="var(--muted-foreground)" stroke-width="5" />
+            <line x1="325" y1="418" x2="347" y2="418" stroke="var(--muted-foreground)" stroke-width="2" pointer-events="none" />
+            <text x="336" y="438" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" pointer-events="none">免盲测(na)</text>
+            <circle cx="336" cy="418" r="22" fill="transparent" style="cursor: pointer;" data-tip="dag_doc_bt" />
+          </g>
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="456" cy="418" r="21" fill="none" stroke="var(--success)" stroke-width="5" />
+            <circle class="svg-node-ring" cx="456" cy="418" r="12" fill="var(--success)" fill-opacity="0.2" stroke="var(--success)" stroke-width="1.8" />
+            <circle cx="456" cy="418" r="5" fill="var(--success)" pointer-events="none" />
+            <circle cx="456" cy="418" r="22" fill="transparent" style="cursor: pointer;" data-tip="dag_doc_coder" />
+          </g>
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="576" cy="418" r="21" fill="none" stroke="var(--success)" stroke-width="5" />
+            <circle class="svg-node-ring" cx="576" cy="418" r="12" fill="var(--success)" fill-opacity="0.2" stroke="var(--success)" stroke-width="1.8" />
+            <circle cx="576" cy="418" r="5" fill="var(--success)" pointer-events="none" />
+            <circle cx="576" cy="418" r="22" fill="transparent" style="cursor: pointer;" data-tip="dag_doc_l1" />
+          </g>
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="696" cy="418" r="21" fill="none" stroke="var(--success)" stroke-width="5" />
+            <circle class="svg-node-ring" cx="696" cy="418" r="12" fill="var(--success)" fill-opacity="0.2" stroke="var(--success)" stroke-width="1.8" />
+            <circle cx="696" cy="418" r="5" fill="var(--success)" pointer-events="none" />
+            <circle cx="696" cy="418" r="22" fill="transparent" style="cursor: pointer;" data-tip="dag_doc_l2" />
+          </g>
+          <g class="svg-node-group">
+            <circle class="node-glow" cx="810" cy="418" r="21" fill="none" stroke="var(--success)" stroke-width="5" />
+            <circle class="svg-node-ring" cx="810" cy="418" r="12" fill="var(--success)" fill-opacity="0.2" stroke="var(--success)" stroke-width="1.8" />
+            <circle cx="810" cy="418" r="5" fill="var(--success)" pointer-events="none" />
+            <circle cx="810" cy="418" r="22" fill="transparent" style="cursor: pointer;" data-tip="dag_doc_ref" />
+          </g>
+        </svg>
+      </div>
+
+      <!-- 零幻觉确定性染色四条规则 + 一条诚实不甩锅边界 -->
+      <div class="border-t border-[var(--card-border)] pt-4 grid grid-cols-1 md:grid-cols-5 gap-4 text-xs">
+        <div class="border-l-2 border-[var(--muted-foreground)] pl-3 space-y-0.5">
+          <div class="font-mono font-semibold text-[var(--foreground)]">DET-R1 · 父败级联受阻</div>
+          <div class="text-[var(--muted-foreground)]">父节点 <code class="font-mono">fail/quarantined</code> 致本步 <code class="font-mono">attempt_no=0</code> → 染空心灰虚线环，100% 排除无辜下游。</div>
+        </div>
+        <div class="border-l-2 border-[var(--error)] pl-3 space-y-0.5">
+          <div class="font-mono font-semibold text-[var(--error)]">DET-R2 · 契约漏锁符号</div>
+          <div class="text-[var(--muted-foreground)]">下游报 <code class="font-mono">compile_symbol</code> 且静态核实冻结契约树确未导出该符号 → 反向脉冲虚线直指 <code class="font-mono">contract</code>。</div>
+        </div>
+        <div class="border-l-2 border-[var(--error)] pl-3 space-y-0.5">
+          <div class="font-mono font-semibold text-[var(--error)]">DET-R3 · 写域重叠冲突</div>
+          <div class="text-[var(--muted-foreground)]"><code class="font-mono">refinery</code> 报合并冲突且冲突路径同属两并发切片 <code class="font-mono">writeGlobs</code> → 反向归因切分过粗。</div>
+        </div>
+        <div class="border-l-2 border-[var(--error)] pl-3 space-y-0.5">
+          <div class="font-mono font-semibold text-[var(--error)]">DET-R4 · 篡改与谎报跑测</div>
+          <div class="text-[var(--muted-foreground)]">保护指纹异动（<code class="font-mono">scope_tamper</code>）或改码后未实跑绿测 → 当场钉死实心深红靶心。</div>
+        </div>
+        <div class="border-l-2 border-[var(--warning)] pl-3 space-y-0.5">
+          <div class="font-mono font-semibold text-[var(--warning)]">HONEST-ARC · 双盲语义碰撞</div>
+          <div class="text-[var(--muted-foreground)]">编译全过零越界但断言值不等 → 诚实画 <code class="font-mono">blind_test ↔ coder</code> 双端张力弧，绝不调 LLM 瞎猜甩锅。</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 板块 03：高保真「二维健康点阵」与「Baseline vs Candidate 调优差分点阵」双并排原型 -->
+    <!-- ===================================================================== -->
+    <section id="sec-3" class="pt-8 border-t border-[var(--card-border)] space-y-6">
+      <div class="space-y-1.5">
+        <div class="text-xs font-mono text-[var(--primary)] tracking-wider">SECTION 03 · INTERACTIVE PROTOTYPE II — 2D HEALTH MATRIX &amp; A/B TUNING DIFF-MATRIX</div>
+        <h2 class="text-lg sm:text-xl font-semibold text-[var(--foreground)]">从单次诊断到跨版调优：左看「二维健康点阵」抓短板算子列，右看「差分点阵」把关零退化晋升</h2>
+        <p class="text-xs sm:text-sm text-[var(--muted-foreground)] leading-relaxed">
+          染色 DAG 看清了单次因果链，但当切片增至十几个或修改了某个算子指令重跑时，拓扑连线反而形成视觉干扰。此时将同一张 <code class="font-mono text-[var(--code-foreground)]">operator_spans</code> 表投影为<strong>对齐二维点阵（左图）</strong>与<strong>单表自连接 A/B 跃迁差分点阵（右图）</strong>：严格遵守 Bertin 视觉克制原则（单点最多编码 <strong>颜色状态 + S/M/L 离散半径 Token 档位 + 同心震荡外环</strong> 三个通道）。
+        </p>
+      </div>
+
+      <!-- 双并排定制 SVG 原型 -->
+      <div class="grid grid-cols-1 xl:grid-cols-2 gap-8 items-start">
+
+        <!-- 左图：顶栏全局带 + 切片×5大算子二维健康点阵 (MAT-OPT-A) -->
+        <div class="space-y-2.5 min-w-0">
+          <div class="border-l-2 border-[var(--chart-1)] pl-3">
+            <div class="text-sm font-semibold text-[var(--foreground)]">左视图 · 单次运行二维健康点阵（MAT-OPT-A 异构对齐布局）</div>
+            <div class="text-xs text-[var(--muted-foreground)]">全局单例抽至顶栏防稀疏 · 竖扫列 1 秒锁定 <code class="font-mono">coder</code> 系统性震荡短板</div>
+          </div>
+
+          <div class="w-full overflow-x-auto">
+            <svg viewBox="0 0 470 364" class="min-w-[450px] w-full h-auto select-none" role="img" aria-label="顶栏全局带与切片乘算子二维健康点阵原型">
+              <text x="12" y="24" fill="var(--muted-foreground)" font-size="12" font-family="monospace">_global 单例带</text>
+
+              <g class="svg-node-group">
+                <circle cx="148" cy="20" r="6.5" fill="var(--success)" />
+                <text x="160" y="24" fill="var(--foreground)" font-size="12" font-family="monospace">scout (16s)</text>
+                <circle cx="148" cy="20" r="15" fill="transparent" style="cursor: pointer;" data-tip="dag_g_scout" />
+              </g>
+
+              <g class="svg-node-group">
+                <circle cx="264" cy="20" r="9.5" fill="none" stroke="var(--error)" stroke-width="1.4" stroke-dasharray="2.5 2" />
+                <circle cx="264" cy="20" r="5.5" fill="var(--error)" />
+                <text x="278" y="24" fill="var(--error)" font-size="12" font-family="monospace" font-weight="600">contract (漏锁)</text>
+                <circle cx="264" cy="20" r="15" fill="transparent" style="cursor: pointer;" data-tip="dag_g_contract" />
+              </g>
+
+              <g class="svg-node-group">
+                <circle cx="394" cy="20" r="6.5" fill="var(--success)" />
+                <text x="406" y="24" fill="var(--foreground)" font-size="12" font-family="monospace">capsule</text>
+                <circle cx="394" cy="20" r="15" fill="transparent" style="cursor: pointer;" data-tip="dag_g_capsule" />
+              </g>
+
+              <line x1="12" y1="40" x2="458" y2="40" stroke="var(--card-border)" stroke-width="1" />
+
+              <rect x="210" y="48" width="56" height="252" rx="4" fill="var(--warning)" opacity="0.07" />
+
+              <text x="12" y="68" fill="var(--muted-foreground)" font-size="12" font-family="monospace">slice \ operator</text>
+              <text x="166" y="68" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" font-family="monospace">blind_test</text>
+              <text x="238" y="68" text-anchor="middle" fill="var(--warning)" font-size="12" font-family="monospace" font-weight="600">coder ▼</text>
+              <text x="306" y="68" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" font-family="monospace">verify_l1</text>
+              <text x="374" y="68" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" font-family="monospace">judge_l2</text>
+              <text x="434" y="68" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" font-family="monospace">refinery</text>
+
+              <line x1="12" y1="80" x2="458" y2="80" stroke="var(--card-border)" stroke-width="1" />
+
+              <!-- Row 1 -->
+              <text x="12" y="110" fill="var(--foreground)" font-size="12.5" font-family="monospace">csv-stream</text>
+              <g class="svg-node-group"><circle class="node-glow" cx="166" cy="106" r="14" fill="none" stroke="var(--success)" stroke-width="4" /><circle cx="166" cy="106" r="6" fill="var(--success)" /><circle cx="166" cy="106" r="17" fill="transparent" style="cursor:pointer;" data-tip="dag_csv_bt" /></g>
+              <g class="svg-node-group"><circle class="node-glow" cx="238" cy="106" r="16" fill="none" stroke="var(--success)" stroke-width="4" /><circle cx="238" cy="106" r="8.5" fill="var(--success)" /><circle cx="238" cy="106" r="17" fill="transparent" style="cursor:pointer;" data-tip="dag_csv_coder" /></g>
+              <g class="svg-node-group"><circle class="node-glow" cx="306" cy="106" r="14" fill="none" stroke="var(--success)" stroke-width="4" /><circle cx="306" cy="106" r="6" fill="var(--success)" /><circle cx="306" cy="106" r="17" fill="transparent" style="cursor:pointer;" data-tip="dag_csv_l1" /></g>
+              <g class="svg-node-group"><circle class="node-glow" cx="374" cy="106" r="14" fill="none" stroke="var(--success)" stroke-width="4" /><circle cx="374" cy="106" r="6" fill="var(--success)" /><circle cx="374" cy="106" r="17" fill="transparent" style="cursor:pointer;" data-tip="dag_csv_l2" /></g>
+              <g class="svg-node-group"><circle class="node-glow" cx="434" cy="106" r="14" fill="none" stroke="var(--success)" stroke-width="4" /><circle cx="434" cy="106" r="6" fill="var(--success)" /><circle cx="434" cy="106" r="17" fill="transparent" style="cursor:pointer;" data-tip="dag_csv_ref" /></g>
+              <line x1="12" y1="128" x2="458" y2="128" stroke="var(--card-border)" stroke-width="0.7" />
+
+              <!-- Row 2 -->
+              <text x="12" y="156" fill="var(--primary)" font-size="12.5" font-family="monospace" font-weight="600">rbac ★</text>
+              <g class="svg-node-group"><circle class="node-glow" cx="166" cy="152" r="14" fill="none" stroke="var(--success)" stroke-width="4" /><circle cx="166" cy="152" r="6" fill="var(--success)" /><circle cx="166" cy="152" r="17" fill="transparent" style="cursor:pointer;" data-tip="dag_rbac_bt" /></g>
+              <g class="svg-node-group">
+                <circle class="node-glow" cx="238" cy="152" r="19" fill="none" stroke="var(--warning)" stroke-width="5" />
+                <circle cx="238" cy="152" r="15.5" fill="none" stroke="var(--warning)" stroke-width="1.2" opacity="0.65" pointer-events="none" />
+                <circle cx="238" cy="152" r="12.5" fill="none" stroke="var(--warning)" stroke-width="1.4" pointer-events="none" />
+                <circle cx="238" cy="152" r="9.5" fill="var(--warning)" pointer-events="none" />
+                <circle cx="238" cy="152" r="19" fill="transparent" style="cursor:pointer;" data-tip="dag_rbac_coder" />
+              </g>
+              <g class="svg-node-group"><circle class="node-glow" cx="306" cy="152" r="14" fill="none" stroke="var(--success)" stroke-width="4" /><circle cx="306" cy="152" r="6" fill="var(--success)" /><circle cx="306" cy="152" r="17" fill="transparent" style="cursor:pointer;" data-tip="dag_rbac_l1" /></g>
+              <g class="svg-node-group"><circle class="node-glow" cx="374" cy="152" r="14" fill="none" stroke="var(--success)" stroke-width="4" /><circle cx="374" cy="152" r="6" fill="var(--success)" /><circle cx="374" cy="152" r="17" fill="transparent" style="cursor:pointer;" data-tip="dag_rbac_l2" /></g>
+              <g class="svg-node-group"><circle class="node-glow" cx="434" cy="152" r="14" fill="none" stroke="var(--success)" stroke-width="4" /><circle cx="434" cy="152" r="6" fill="var(--success)" /><circle cx="434" cy="152" r="17" fill="transparent" style="cursor:pointer;" data-tip="dag_rbac_ref" /></g>
+              <line x1="12" y1="176" x2="458" y2="176" stroke="var(--card-border)" stroke-width="0.7" />
+
+              <!-- Row 3 -->
+              <text x="12" y="204" fill="var(--foreground)" font-size="12.5" font-family="monospace">audit-log</text>
+              <g class="svg-node-group"><circle class="node-glow" cx="166" cy="200" r="14" fill="none" stroke="var(--success)" stroke-width="4" /><circle cx="166" cy="200" r="6" fill="var(--success)" /><circle cx="166" cy="200" r="17" fill="transparent" style="cursor:pointer;" data-tip="dag_audit_bt" /></g>
+              <g class="svg-node-group">
+                <circle class="node-glow" cx="238" cy="200" r="17" fill="none" stroke="var(--warning)" stroke-width="4" />
+                <circle cx="238" cy="200" r="12" fill="none" stroke="var(--warning)" stroke-width="1.4" pointer-events="none" />
+                <circle cx="238" cy="200" r="8" fill="var(--warning)" pointer-events="none" />
+                <circle cx="238" cy="200" r="18" fill="transparent" style="cursor:pointer;" data-tip="dag_audit_coder" />
+              </g>
+              <g class="svg-node-group">
+                <circle class="node-glow" cx="306" cy="200" r="15" fill="none" stroke="var(--error)" stroke-width="4" />
+                <circle cx="306" cy="200" r="8.5" fill="none" stroke="var(--error)" stroke-width="1.8" stroke-dasharray="3 2" />
+                <circle cx="306" cy="200" r="17" fill="transparent" style="cursor:pointer;" data-tip="dag_audit_l1" />
+              </g>
+              <g class="svg-node-group"><circle cx="374" cy="200" r="7" fill="none" stroke="var(--muted-foreground)" stroke-width="1.4" stroke-dasharray="2.5 2.5" /><circle cx="374" cy="200" r="17" fill="transparent" style="cursor:pointer;" data-tip="dag_audit_l2" /></g>
+              <g class="svg-node-group"><circle cx="434" cy="200" r="8" fill="url(#hatch-quarantine)" stroke="var(--warning)" stroke-width="1.6" /><circle cx="434" cy="200" r="17" fill="transparent" style="cursor:pointer;" data-tip="dag_audit_ref" /></g>
+              <line x1="12" y1="224" x2="458" y2="224" stroke="var(--card-border)" stroke-width="0.7" />
+
+              <!-- Row 4 -->
+              <text x="12" y="252" fill="var(--foreground)" font-size="12.5" font-family="monospace">webhook</text>
+              <g class="svg-node-group"><circle class="node-glow" cx="166" cy="248" r="14" fill="none" stroke="var(--success)" stroke-width="4" /><circle cx="166" cy="248" r="6" fill="var(--success)" /><circle cx="166" cy="248" r="17" fill="transparent" style="cursor:pointer;" data-tip="dag_wh_bt" /></g>
+              <g class="svg-node-group">
+                <circle class="node-glow" cx="238" cy="248" r="19" fill="none" stroke="var(--error)" stroke-width="5" />
+                <circle cx="238" cy="248" r="14.5" fill="none" stroke="var(--error)" stroke-width="1.7" pointer-events="none" />
+                <circle cx="238" cy="248" r="9.5" fill="var(--error)" pointer-events="none" />
+                <circle cx="238" cy="248" r="19" fill="transparent" style="cursor:pointer;" data-tip="dag_wh_coder" />
+              </g>
+              <g class="svg-node-group"><circle cx="306" cy="248" r="7" fill="none" stroke="var(--muted-foreground)" stroke-width="1.4" stroke-dasharray="2.5 2.5" /><circle cx="306" cy="248" r="17" fill="transparent" style="cursor:pointer;" data-tip="dag_wh_l1" /></g>
+              <g class="svg-node-group"><circle cx="374" cy="248" r="7" fill="none" stroke="var(--muted-foreground)" stroke-width="1.4" stroke-dasharray="2.5 2.5" /><circle cx="374" cy="248" r="17" fill="transparent" style="cursor:pointer;" data-tip="dag_wh_l2" /></g>
+              <g class="svg-node-group"><circle cx="434" cy="248" r="8" fill="url(#hatch-quarantine)" stroke="var(--warning)" stroke-width="1.6" /><circle cx="434" cy="248" r="17" fill="transparent" style="cursor:pointer;" data-tip="dag_wh_ref" /></g>
+              <line x1="12" y1="272" x2="458" y2="272" stroke="var(--card-border)" stroke-width="0.7" />
+
+              <!-- Row 5 -->
+              <text x="12" y="296" fill="var(--muted-foreground)" font-size="12.5" font-family="monospace">cli-docs</text>
+              <g class="svg-node-group"><text x="166" y="297" text-anchor="middle" fill="var(--muted-foreground)" font-size="13" font-family="monospace">—</text><circle cx="166" cy="292" r="17" fill="transparent" style="cursor:pointer;" data-tip="dag_doc_bt" /></g>
+              <g class="svg-node-group"><circle class="node-glow" cx="238" cy="292" r="14" fill="none" stroke="var(--success)" stroke-width="4" /><circle cx="238" cy="292" r="6" fill="var(--success)" /><circle cx="238" cy="292" r="17" fill="transparent" style="cursor:pointer;" data-tip="dag_doc_coder" /></g>
+              <g class="svg-node-group"><circle class="node-glow" cx="306" cy="292" r="14" fill="none" stroke="var(--success)" stroke-width="4" /><circle cx="306" cy="292" r="6" fill="var(--success)" /><circle cx="306" cy="292" r="17" fill="transparent" style="cursor:pointer;" data-tip="dag_doc_l1" /></g>
+              <g class="svg-node-group"><circle class="node-glow" cx="374" cy="292" r="14" fill="none" stroke="var(--success)" stroke-width="4" /><circle cx="374" cy="292" r="6" fill="var(--success)" /><circle cx="374" cy="292" r="17" fill="transparent" style="cursor:pointer;" data-tip="dag_doc_l2" /></g>
+              <g class="svg-node-group"><circle class="node-glow" cx="434" cy="292" r="14" fill="none" stroke="var(--success)" stroke-width="4" /><circle cx="434" cy="292" r="6" fill="var(--success)" /><circle cx="434" cy="292" r="17" fill="transparent" style="cursor:pointer;" data-tip="dag_doc_ref" /></g>
+
+              <line x1="12" y1="314" x2="458" y2="314" stroke="var(--card-border)" stroke-width="1" />
+
+              <text x="12" y="334" fill="var(--muted-foreground)" font-size="12">半径: S(&lt;25k) / M(25~60k) / L(&gt;60k tok) · 外环=重试数 · —=免跑不计分母</text>
+              <text x="12" y="353" fill="var(--warning)" font-size="12" font-weight="600">诊断：coder 列 3/5 切片震荡/超时 → 锁定 coder 为单算子隔离调优靶点</text>
+            </svg>
+          </div>
+        </div>
+
+        <!-- 右图：Baseline vs Candidate 单算子调优跃迁差分点阵 (Diff-Matrix) -->
+        <div class="space-y-2.5 min-w-0">
+          <div class="border-l-2 border-[var(--success)] pl-3">
+            <div class="text-sm font-semibold text-[var(--foreground)]">右视图 · <code class="font-mono">coder</code> 算子调优 A/B 差分点阵（Diff-Matrix）</div>
+            <div class="text-xs text-[var(--muted-foreground)]"><code class="font-mono">8f3a1c20 → c49e02b7</code> (+118B 约束句柄超时清理) · 静默绿→绿，高亮净修复与零退化</div>
+          </div>
+
+          <div class="w-full overflow-x-auto">
+            <svg viewBox="0 0 480 364" class="min-w-[460px] w-full h-auto select-none" role="img" aria-label="Baseline 对比 Candidate 算子调优跃迁差分点阵原型">
+              <circle cx="18" cy="20" r="5.5" fill="var(--success)" />
+              <text x="29" y="24" fill="var(--success)" font-size="12.5" font-family="monospace" font-weight="700">PROMOTABLE</text>
+              <text x="124" y="24" fill="var(--foreground)" font-size="12" font-family="monospace">绿→红:0 (硬红线=0)</text>
+              <text x="266" y="24" fill="var(--success)" font-size="12" font-family="monospace">净修复:1红+2黄→绿</text>
+              <text x="400" y="24" fill="var(--muted-foreground)" font-size="12" font-family="monospace">膨胀:+3.4%</text>
+
+              <line x1="12" y1="40" x2="468" y2="40" stroke="var(--card-border)" stroke-width="1" />
+
+              <text x="12" y="68" fill="var(--muted-foreground)" font-size="12" font-family="monospace">样本队列 / Case</text>
+              <text x="196" y="68" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" font-family="monospace">Baseline</text>
+              <text x="256" y="68" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" font-family="monospace">跃迁</text>
+              <text x="322" y="68" text-anchor="middle" fill="var(--primary)" font-size="12" font-family="monospace" font-weight="600">Candidate (K=3)</text>
+              <text x="464" y="68" text-anchor="end" fill="var(--muted-foreground)" font-size="12" font-family="monospace">Token Δ</text>
+
+              <line x1="12" y1="80" x2="468" y2="80" stroke="var(--card-border)" stroke-width="1" />
+
+              <!-- Case 1 -->
+              <text x="12" y="104" fill="var(--error)" font-size="12" font-family="monospace" font-weight="600">TARGET_RED</text>
+              <text x="12" y="119" fill="var(--foreground)" font-size="12" font-family="monospace">slice-webhook</text>
+              <g class="svg-node-group">
+                <circle cx="196" cy="108" r="12" fill="none" stroke="var(--error)" stroke-width="1.5" />
+                <circle cx="196" cy="108" r="7.5" fill="var(--error)" />
+                <path d="M 226 108 H 282 M 275 103 L 282 108 L 275 113" fill="none" stroke="var(--success)" stroke-width="2.1" stroke-linecap="round" />
+                <circle cx="322" cy="108" r="8" fill="var(--success)" />
+                <text x="336" y="112" fill="var(--success)" font-size="12" font-family="monospace" font-weight="600">3/3</text>
+                <text x="464" y="112" text-anchor="end" fill="var(--success)" font-size="12.5" font-family="monospace" font-weight="700">-69.4%</text>
+                <rect x="12" y="88" width="456" height="38" fill="transparent" style="cursor:pointer;" data-tip="diff_webhook" />
+              </g>
+              <line x1="12" y1="130" x2="468" y2="130" stroke="var(--card-border)" stroke-width="0.7" />
+
+              <!-- Case 2 -->
+              <text x="12" y="150" fill="var(--warning)" font-size="12" font-family="monospace" font-weight="600">TARGET_YELLOW</text>
+              <text x="12" y="165" fill="var(--foreground)" font-size="12" font-family="monospace">slice-rbac</text>
+              <g class="svg-node-group">
+                <circle cx="196" cy="154" r="12" fill="none" stroke="var(--warning)" stroke-width="1.4" />
+                <circle cx="196" cy="154" r="7.5" fill="var(--warning)" />
+                <path d="M 226 154 H 282 M 275 149 L 282 154 L 275 159" fill="none" stroke="var(--success)" stroke-width="2" stroke-linecap="round" />
+                <circle cx="322" cy="154" r="8" fill="var(--success)" />
+                <text x="336" y="158" fill="var(--success)" font-size="12" font-family="monospace" font-weight="600">3/3</text>
+                <text x="464" y="158" text-anchor="end" fill="var(--success)" font-size="12.5" font-family="monospace" font-weight="700">-63.3%</text>
+                <rect x="12" y="134" width="456" height="38" fill="transparent" style="cursor:pointer;" data-tip="diff_rbac" />
+              </g>
+              <line x1="12" y1="176" x2="468" y2="176" stroke="var(--card-border)" stroke-width="0.7" />
+
+              <!-- Case 3 -->
+              <text x="12" y="196" fill="var(--warning)" font-size="12" font-family="monospace" font-weight="600">TARGET_YELLOW</text>
+              <text x="12" y="211" fill="var(--foreground)" font-size="12" font-family="monospace">slice-audit-log</text>
+              <g class="svg-node-group">
+                <circle cx="196" cy="200" r="10.5" fill="none" stroke="var(--warning)" stroke-width="1.4" />
+                <circle cx="196" cy="200" r="6.5" fill="var(--warning)" />
+                <path d="M 226 200 H 282 M 275 195 L 282 200 L 275 205" fill="none" stroke="var(--success)" stroke-width="2" stroke-linecap="round" />
+                <circle cx="322" cy="200" r="7.5" fill="var(--success)" />
+                <text x="336" y="204" fill="var(--success)" font-size="12" font-family="monospace" font-weight="600">3/3</text>
+                <text x="464" y="204" text-anchor="end" fill="var(--success)" font-size="12.5" font-family="monospace" font-weight="700">-44.5%</text>
+                <rect x="12" y="180" width="456" height="38" fill="transparent" style="cursor:pointer;" data-tip="diff_audit" />
+              </g>
+              <line x1="12" y1="222" x2="468" y2="222" stroke="var(--card-border)" stroke-width="1" />
+
+              <!-- Cases 4..6: GUARD_GREEN -->
+              <g opacity="0.52">
+                <text x="12" y="246" fill="var(--muted-foreground)" font-size="12" font-family="monospace">GUARD · csv-stream</text>
+                <circle cx="196" cy="242" r="5.5" fill="var(--success)" />
+                <line x1="234" y1="242" x2="276" y2="242" stroke="var(--muted-foreground)" stroke-width="1.2" stroke-dasharray="3 3" />
+                <circle cx="322" cy="242" r="5.5" fill="var(--success)" />
+                <text x="336" y="246" fill="var(--muted-foreground)" font-size="12" font-family="monospace">3/3</text>
+                <text x="464" y="246" text-anchor="end" fill="var(--muted-foreground)" font-size="12" font-family="monospace">+2.6%</text>
+
+                <text x="12" y="274" fill="var(--muted-foreground)" font-size="12" font-family="monospace">GUARD · cli-docs</text>
+                <circle cx="196" cy="270" r="5.5" fill="var(--success)" />
+                <line x1="234" y1="270" x2="276" y2="270" stroke="var(--muted-foreground)" stroke-width="1.2" stroke-dasharray="3 3" />
+                <circle cx="322" cy="270" r="5.5" fill="var(--success)" />
+                <text x="336" y="274" fill="var(--muted-foreground)" font-size="12" font-family="monospace">3/3</text>
+                <text x="464" y="274" text-anchor="end" fill="var(--muted-foreground)" font-size="12" font-family="monospace">+3.6%</text>
+
+                <text x="12" y="302" fill="var(--muted-foreground)" font-size="12" font-family="monospace">GUARD · hist-parser-07</text>
+                <circle cx="196" cy="298" r="5.5" fill="var(--success)" />
+                <line x1="234" y1="298" x2="276" y2="298" stroke="var(--muted-foreground)" stroke-width="1.2" stroke-dasharray="3 3" />
+                <circle cx="322" cy="298" r="5.5" fill="var(--success)" />
+                <text x="336" y="302" fill="var(--muted-foreground)" font-size="12" font-family="monospace">3/3</text>
+                <text x="464" y="302" text-anchor="end" fill="var(--muted-foreground)" font-size="12" font-family="monospace">+2.7%</text>
+              </g>
+              <rect x="12" y="226" width="456" height="84" fill="transparent" style="cursor:pointer;" data-tip="diff_guards" />
+
+              <line x1="12" y1="314" x2="468" y2="314" stroke="var(--card-border)" stroke-width="1" />
+              <text x="12" y="334" fill="var(--muted-foreground)" font-size="12">视觉降噪法则：稳态「绿→绿」半透明退居背景；一旦出现 1 例「绿→红」即标深红硬阻断</text>
+              <text x="12" y="353" fill="var(--success)" font-size="12" font-weight="600">无需重跑全流水线：基于 pre_tree_sha + input_sha 仅隔离重放 coder 单算子与 L1 验货</text>
+            </svg>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 板块 04：多方案标尺对比条 & Tuning-Ready 三大最小基建（含本机 ~30ms 微基准曲线） -->
+    <!-- ===================================================================== -->
+    <section id="sec-4" class="pt-8 border-t border-[var(--card-border)] space-y-9">
+      <div class="space-y-1.5">
+        <div class="text-xs font-mono text-[var(--primary)] tracking-wider">SECTION 04 · RUBRIC COMPARISONS &amp; TUNING-READY SUBSTRATE BENCHMARKS</div>
+        <h2 class="text-lg sm:text-xl font-semibold text-[var(--foreground)]">染色/点阵方案横向评分对比，以及把调优底子打牢的「三大最小确定性基建」</h2>
+      </div>
+
+      <!-- 4A: DAG 染色三方案对比 & 二维点阵布局三方案对比 -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-10 text-xs">
+        <div class="space-y-3.5">
+          <div class="pb-2 border-b border-[var(--card-border)] flex items-baseline justify-between gap-2">
+            <h3 class="text-sm font-semibold text-[var(--foreground)]">选型对比一：DAG 根因染色方案（标尺：精度35% / 零幻觉30% / 靶点20% / 信噪15%）</h3>
+          </div>
+
+          <div class="space-y-3">
+            <div class="border-l-2 border-[var(--primary)] pl-3 space-y-1">
+              <div class="flex items-center justify-between font-semibold text-[var(--foreground)]">
+                <span>DAG-OPT-B · 确定性五态 + 关键路径脊柱 + 诚实碰撞弧</span>
+                <span class="font-mono text-[var(--primary)]">9.41 / 10</span>
+              </div>
+              <div class="h-2 rounded bg-[var(--border)] overflow-hidden"><div style="width: 94.1%; background: var(--primary);" class="h-full"></div></div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">0 额外 LLM Token、100% SQLite 标量投影，同时捕获隐性震荡黄靶点与契约漏锁。<span class="text-[var(--foreground)] font-medium">条件式建议：主力首选。</span></p>
+            </div>
+
+            <div class="border-l-2 border-[var(--chart-2)] pl-3 space-y-1">
+              <div class="flex items-center justify-between font-medium text-[var(--foreground)]">
+                <span>DAG-OPT-A · 传统 CI 二元红绿拓扑图（无震荡环/关键路径）</span>
+                <span class="font-mono text-[var(--muted-foreground)]">6.28 / 10</span>
+              </div>
+              <div class="h-2 rounded bg-[var(--border)] overflow-hidden"><div style="width: 62.8%; background: var(--chart-2);" class="h-full"></div></div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">将「3 次回滚惨胜自愈」与一次净过同染为绿，彻底漏掉高耗能调优黄靶点。</p>
+            </div>
+
+            <div class="border-l-2 border-[var(--error)] pl-3 space-y-1">
+              <div class="flex items-center justify-between font-medium text-[var(--foreground)]">
+                <span>DAG-OPT-C · 三级 LLM 因果裁判 + 自动二分重放强行甩锅（原草稿）</span>
+                <span class="font-mono text-[var(--error)]">4.06 / 10</span>
+              </div>
+              <div class="h-2 rounded bg-[var(--border)] overflow-hidden"><div style="width: 40.6%; background: var(--error);" class="h-full"></div></div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">步级自动归因准确率仅 ~14.2%，极易张冠李戴误导调优方向，且故障时成倍烧穿预算。</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="space-y-3.5">
+          <div class="pb-2 border-b border-[var(--card-border)] flex items-baseline justify-between gap-2">
+            <h3 class="text-sm font-semibold text-[var(--foreground)]">选型对比二：异构拓扑点阵布局（标尺：竖扫抓短板35% / 异构适配25% / A/B辨识25% / 克制15%）</h3>
+          </div>
+
+          <div class="space-y-3">
+            <div class="border-l-2 border-[var(--success)] pl-3 space-y-1">
+              <div class="flex items-center justify-between font-semibold text-[var(--foreground)]">
+                <span>MAT-OPT-A · 顶栏全局带 + 切片×5标准算子对齐 + Diff-Matrix</span>
+                <span class="font-mono text-[var(--success)]">9.51 / 10</span>
+              </div>
+              <div class="h-2 rounded bg-[var(--border)] overflow-hidden"><div style="width: 95.1%; background: var(--success);" class="h-full"></div></div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">跳过标 <code class="font-mono">—</code>、动态子片缩进 <code class="font-mono">↳</code>、重试折为外环，完美支撑「竖看列、横看行、调优看跃迁」。<span class="text-[var(--foreground)] font-medium">条件式建议：软件工程交付首选。</span></p>
+            </div>
+
+            <div class="border-l-2 border-[var(--chart-2)] pl-3 space-y-1">
+              <div class="flex items-center justify-between font-medium text-[var(--foreground)]">
+                <span>MAT-OPT-C · 纯算子聚合指标均值排行榜（无二维空间矩阵）</span>
+                <span class="font-mono text-[var(--muted-foreground)]">7.11 / 10</span>
+              </div>
+              <div class="h-2 rounded bg-[var(--border)] overflow-hidden"><div style="width: 71.1%; background: var(--chart-2);" class="h-full"></div></div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">均值抹杀分布：无法区分「1 个脏切片在 5 算子全挂」与「1 个坏算子在 5 切片各挂一次」。</p>
+            </div>
+
+            <div class="border-l-2 border-[var(--warning)] pl-3 space-y-1">
+              <div class="flex items-center justify-between font-medium text-[var(--foreground)]">
+                <span>MAT-OPT-B · 全节点×全动态尝试次数无限横向展开稀疏网格</span>
+                <span class="font-mono text-[var(--warning)]">5.40 / 10</span>
+              </div>
+              <div class="h-2 rounded bg-[var(--border)] overflow-hidden"><div style="width: 54.0%; background: var(--warning);" class="h-full"></div></div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">70% 单元格空白稀疏且不同切片列严重错位，破坏纵向扫视抓缺陷算子的核心价值。</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4B: Tuning-Ready 三大最小基建 + Apple M5 Pro 无损快照微基准实测 SVG 曲线 -->
+      <div class="pt-4 border-t border-[var(--card-border)] grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+        <div class="lg:col-span-7 space-y-4 text-xs sm:text-sm">
+          <h3 class="text-sm sm:text-base font-semibold text-[var(--foreground)]">
+            把后续调优的底子一次性打牢：零玄学「三大最小确定性基建」
+          </h3>
+
+          <div class="border-l-2 border-[var(--primary)] pl-3.5 space-y-1">
+            <div class="font-semibold text-[var(--foreground)]">① 内容寻址算子规格指纹（<code class="font-mono">spec_digest</code>）</div>
+            <p class="text-[var(--muted-foreground)] leading-relaxed">
+              对规范化 <code class="font-mono">{ operator_id, prompt_sha, schema_sha, tool_policy }</code> 算 SHA-256 存入 <code class="font-mono">cas/</code>。消灭手工维护 <code class="font-mono">v1.2</code> 忘改版本号造成的 A/B 实验混库污染，指令或 Schema 改 1 字节自动分流新指纹。
+            </p>
+          </div>
+
+          <div class="border-l-2 border-[var(--success)] pl-3.5 space-y-1">
+            <div class="font-semibold text-[var(--foreground)]">② <code class="font-mono">Seeded GIT_INDEX_FILE</code> ~30ms 无损代码树双态快照（修复早期草稿两处崩溃 Bug）</div>
+            <p class="text-[var(--muted-foreground)] leading-relaxed">
+              本机微基准实测检出早期草稿两处致命缺陷：<span class="text-[var(--error)] font-medium">Bug 1</span> 裸 <code class="font-mono">git write-tree</code> 对未暂存修改与新建 Untracked 文件 <strong>100% 失明</strong>；<span class="text-[var(--error)] font-medium">Bug 2</span> 裸 Tree 引用调 <code class="font-mono">git worktree add</code> 必崩 <strong>Exit 128</strong>（且附属工作树硬拼 <code class="font-mono">.git/index</code> 必崩 <code class="font-mono">ENOTDIR</code>）。<br />
+              <span class="text-[var(--foreground)] font-medium">实证最优四步协议：</span><span class="tip-anchor font-mono" data-tip="gitBench">git rev-parse --git-path index → copyFileSync 继承 lstat 缓存 → GIT_INDEX_FILE=tmp git add -A &amp;&amp; write-tree [INT-S2-02]</span> 拿纯内容 <code class="font-mono">tree_sha</code>（主暂存区零字节污染），外包 <code class="font-mono">commit-tree</code> (+10ms) 挂隐藏 ref 防 GC 兼顾 <code class="font-mono">&lt;71ms</code> 像素级检出，配合 <code class="font-mono">cas/&lt;input_sha&gt;.json</code> 锁定完整输入态。
+            </p>
+          </div>
+
+          <div class="border-l-2 border-[var(--chart-1)] pl-3.5 space-y-1">
+            <div class="font-semibold text-[var(--foreground)]">③ 靶向红黄样本 + 防退化绿锚点单算子隔离重放硬门禁</div>
+            <p class="text-[var(--muted-foreground)] leading-relaxed">
+              调优单算子时仅还原其 <code class="font-mono">pre_tree_sha</code> + <code class="font-mono">input_sha</code> 重跑该步与宿主 L1 校验；必须同时满足三条非补偿门禁：<code class="font-mono text-[var(--success)]">green_to_red === 0</code> &amp;&amp; <code class="font-mono text-[var(--primary)]">red/yellow_to_green &gt; 0</code> &amp;&amp; <code class="font-mono">median_tokens_in_delta &lt;= +20%</code>。
+            </p>
+          </div>
+        </div>
+
+        <!-- 右侧：本机 Apple M5 Pro 100~5,000 文件微基准实测曲线 SVG -->
+        <div class="lg:col-span-5 space-y-2 min-w-0">
+          <div class="text-xs font-semibold text-[var(--foreground)]">
+            本机实测：Seeded <code class="font-mono">GIT_INDEX_FILE</code> vs 空索引冷重建耗时曲线
+          </div>
+          <div class="text-xs text-[var(--muted-foreground)]">Apple M5 Pro · Node v26.3.0 / Git 2.54.0（含嵌套 Untracked 脏现场）</div>
+          <div class="w-full overflow-x-auto">
+            <svg viewBox="0 0 360 236" class="min-w-[336px] w-full h-auto select-none" role="img" aria-label="本机 Git 无损代码树快照毫秒级微基准曲线图">
+              <line x1="44" y1="26" x2="296" y2="26" stroke="var(--card-border)" stroke-width="1" stroke-dasharray="3 3" />
+              <line x1="44" y1="101" x2="296" y2="101" stroke="var(--card-border)" stroke-width="1" stroke-dasharray="3 3" />
+              <line x1="44" y1="146" x2="296" y2="146" stroke="var(--card-border)" stroke-width="1" stroke-dasharray="3 3" />
+              <line x1="44" y1="176" x2="296" y2="176" stroke="var(--card-border)" stroke-width="1" />
+
+              <text x="39" y="30" text-anchor="end" fill="var(--muted-foreground)" font-size="12.5">200</text>
+              <text x="39" y="105" text-anchor="end" fill="var(--muted-foreground)" font-size="12.5">100</text>
+              <text x="39" y="150" text-anchor="end" fill="var(--success)" font-size="12.5">40ms</text>
+              <text x="39" y="180" text-anchor="end" fill="var(--muted-foreground)" font-size="12.5">0</text>
+
+              <text x="44" y="195" text-anchor="middle" fill="var(--muted-foreground)" font-size="12.5">100</text>
+              <text x="128" y="195" text-anchor="middle" fill="var(--muted-foreground)" font-size="12.5">1,000</text>
+              <text x="212" y="195" text-anchor="middle" fill="var(--muted-foreground)" font-size="12.5">2,000</text>
+              <text x="296" y="195" text-anchor="middle" fill="var(--muted-foreground)" font-size="12.5">5,000文件</text>
+
+              <polyline points="44,157.1 128,128.5 212,34.8 296,103.6" fill="none" stroke="var(--error)" stroke-width="2" stroke-dasharray="5 4" />
+              <circle cx="212" cy="34.8" r="3.5" fill="var(--error)" />
+              <text x="212" y="23" text-anchor="middle" fill="var(--error)" font-size="12" font-weight="600">冷重建 188.3ms</text>
+              <circle cx="296" cy="103.6" r="3.5" fill="var(--error)" />
+              <text x="301" y="100" fill="var(--error)" font-size="12">96.5ms</text>
+
+              <polyline points="44,152 128,150.7 212,146.4 296,145.2" fill="none" stroke="var(--chart-1)" stroke-width="1.9" />
+              <circle cx="296" cy="145.2" r="3" fill="var(--chart-1)" />
+              <text x="301" y="144" fill="var(--chart-1)" font-size="12">41.1ms</text>
+
+              <polyline points="44,159.7 128,158.6 212,153.6 296,153.0" fill="none" stroke="var(--success)" stroke-width="2.5" />
+              <circle cx="44" cy="159.7" r="3" fill="var(--success)" />
+              <circle cx="212" cy="153.6" r="3.5" fill="var(--success)" />
+              <circle cx="296" cy="153.0" r="3.5" fill="var(--success)" />
+              <text x="301" y="162" fill="var(--success)" font-size="12.5" font-weight="700">30.7ms</text>
+
+              <line x1="20" y1="218" x2="35" y2="218" stroke="var(--success)" stroke-width="2.5" />
+              <text x="39" y="222" fill="var(--foreground)" font-size="12">热拷贝无损 tree_sha</text>
+              <line x1="164" y1="218" x2="179" y2="218" stroke="var(--chart-1)" stroke-width="1.9" />
+              <text x="183" y="222" fill="var(--muted-foreground)" font-size="12">含 commit ref</text>
+              <line x1="268" y1="218" x2="283" y2="218" stroke="var(--error)" stroke-width="2" stroke-dasharray="4 3" />
+              <text x="287" y="222" fill="var(--error)" font-size="12">空索引重建</text>
+            </svg>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 板块 05：「Ddo-Code-Flow 字段品味剃刀」：3 核心表 30 原子列逐列映射 + 被砍废字段反例 -->
+    <!-- ===================================================================== -->
+    <section id="sec-5" class="pt-8 border-t border-[var(--card-border)] space-y-8">
+      <div class="space-y-2">
+        <div class="text-xs font-mono text-[var(--primary)] tracking-wider">SECTION 05 · DDO-CODE-FLOW FIELD RAZOR — 3 TABLES / 30 ATOMIC COLUMNS &amp; ANTI-BLOAT LEDGER</div>
+        <h2 class="text-lg sm:text-xl font-semibold text-[var(--foreground)]">对标 <code class="font-mono">Ddo-Code-Flow</code> 字段品味剃刀：从草稿 4 表 46+ 列外科瘦身至 3 核心表 30 原子列</h2>
+        <p class="text-xs sm:text-sm text-[var(--muted-foreground)] leading-relaxed">
+          严格执行原仓审计提炼的六大字段克制铁律（<span class="text-[var(--foreground)]">LAW-1 状态流水物理分家 · LAW-2 宿主独占写白名单 · LAW-3 零派生冗余落盘 · LAW-4 禁空占位散文水词 · LAW-5 契约与校验同源 · LAW-6 缺失置 NULL 诚实三态</span>）：每一列都必须回答「谁唯一写入、驱动哪个确定性状态跳转或视觉通道」，答不出的列一律删除（另配 3 列极简拓扑边表 <code class="font-mono">dag_edges(run_id, from_ref, to_ref)</code>）。
+        </p>
+      </div>
+
+      <!-- 瘦身前后体量直观对比条 -->
+      <div class="border-y border-[var(--card-border)] py-3.5 grid grid-cols-1 md:grid-cols-12 gap-3 items-center text-xs font-mono">
+        <div class="md:col-span-5 flex items-center gap-3">
+          <span class="text-[var(--error)]">早期草稿: 4 表 46+ 列</span>
+          <div class="flex-1 h-2 rounded bg-[var(--error)] opacity-75"></div>
+        </div>
+        <div class="md:col-span-2 text-center text-[var(--primary)] font-sans font-semibold">━━ 砍掉 35%+ 废列 ━━▶</div>
+        <div class="md:col-span-5 flex items-center gap-3">
+          <div class="w-3/5 h-2 rounded bg-[var(--success)]"></div>
+          <span class="text-[var(--success)] font-semibold">定稿底座: 3 核心表 30 原子列 (0 冗余)</span>
+        </div>
+      </div>
+
+      <!-- 表 1 与 表 3 并排（各 6 列） -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-10 text-xs">
+        <div class="space-y-2.5">
+          <div class="border-l-2 border-[var(--primary)] pl-3">
+            <div class="font-mono font-semibold text-sm text-[var(--foreground)]">表 1 · operator_specs（不可变规格表 · 6 列）</div>
+            <div class="text-[var(--muted-foreground)]">写入权限：Daemon SpecLoader 只增独占写入（无 UPDATE、无可变状态列）</div>
+          </div>
+          <div class="border-t border-[var(--card-border)] divide-y divide-[var(--card-border)]">
+            <div class="py-2 grid grid-cols-12 gap-2"><span class="col-span-4 font-mono font-semibold text-[var(--primary)]">spec_digest</span><span class="col-span-3 font-mono text-[var(--muted-foreground)]">TEXT PK</span><span class="col-span-5 text-[var(--muted-foreground)]">规范化哈希 → spans/replay 外键与 A/B 分流主键</span></div>
+            <div class="py-2 grid grid-cols-12 gap-2"><span class="col-span-4 font-mono font-semibold text-[var(--foreground)]">operator_id</span><span class="col-span-3 font-mono text-[var(--muted-foreground)]">TEXT ENUM</span><span class="col-span-5 text-[var(--muted-foreground)]">8 类标准槽位 → 点阵标准列对齐与单算子过滤</span></div>
+            <div class="py-2 grid grid-cols-12 gap-2"><span class="col-span-4 font-mono font-semibold text-[var(--foreground)]">prompt_sha</span><span class="col-span-3 font-mono text-[var(--muted-foreground)]">TEXT CAS</span><span class="col-span-5 text-[var(--muted-foreground)]">指令模板哈希 → 重放还原精确指令与算膨胀比</span></div>
+            <div class="py-2 grid grid-cols-12 gap-2"><span class="col-span-4 font-mono font-semibold text-[var(--foreground)]">schema_sha</span><span class="col-span-3 font-mono text-[var(--muted-foreground)]">TEXT CAS</span><span class="col-span-5 text-[var(--muted-foreground)]">同源 Output Schema → L1 jsonschema.js 硬校验</span></div>
+            <div class="py-2 grid grid-cols-12 gap-2"><span class="col-span-4 font-mono font-semibold text-[var(--foreground)]">tool_policy</span><span class="col-span-3 font-mono text-[var(--muted-foreground)]">TEXT JSON</span><span class="col-span-5 text-[var(--muted-foreground)]">读写围栏声明 → Worker Runtime 启动权限剥离</span></div>
+            <div class="py-2 grid grid-cols-12 gap-2"><span class="col-span-4 font-mono font-semibold text-[var(--foreground)]">created_at</span><span class="col-span-3 font-mono text-[var(--muted-foreground)]">INTEGER ms</span><span class="col-span-5 text-[var(--muted-foreground)]">Epoch 整数毫秒 → 规避 TEXT/INT 比较坑排演进序</span></div>
+          </div>
+        </div>
+
+        <div class="space-y-2.5">
+          <div class="border-l-2 border-[var(--success)] pl-3">
+            <div class="font-mono font-semibold text-sm text-[var(--foreground)]">表 3 · replay_runs（A/B 调优重放头表 · 6 列）</div>
+            <div class="text-[var(--muted-foreground)]">写入权限：ReplayRunner 独占写入（一切通过率/退化数由自连接实时聚合）</div>
+          </div>
+          <div class="border-t border-[var(--card-border)] divide-y divide-[var(--card-border)]">
+            <div class="py-2 grid grid-cols-12 gap-2"><span class="col-span-4 font-mono font-semibold text-[var(--success)]">replay_id</span><span class="col-span-3 font-mono text-[var(--muted-foreground)]">TEXT PK</span><span class="col-span-5 text-[var(--muted-foreground)]">实验批次号 → 关联 operator_spans.run_id 拉取全格</span></div>
+            <div class="py-2 grid grid-cols-12 gap-2"><span class="col-span-4 font-mono font-semibold text-[var(--foreground)]">base_spec</span><span class="col-span-3 font-mono text-[var(--muted-foreground)]">TEXT FK</span><span class="col-span-5 text-[var(--muted-foreground)]">对照基线指纹（由此 JOIN 得 operator_id 零冗余）</span></div>
+            <div class="py-2 grid grid-cols-12 gap-2"><span class="col-span-4 font-mono font-semibold text-[var(--foreground)]">cand_spec</span><span class="col-span-3 font-mono text-[var(--muted-foreground)]">TEXT FK</span><span class="col-span-5 text-[var(--muted-foreground)]">候选规格指纹 → Diff-Matrix 右端装配与晋升目标</span></div>
+            <div class="py-2 grid grid-cols-12 gap-2"><span class="col-span-4 font-mono font-semibold text-[var(--foreground)]">k_trials</span><span class="col-span-3 font-mono text-[var(--muted-foreground)]">INT 1..5</span><span class="col-span-5 text-[var(--muted-foreground)]">每样本重复采样数 → pass_k/k_trials 抑随机侥幸</span></div>
+            <div class="py-2 grid grid-cols-12 gap-2"><span class="col-span-4 font-mono font-semibold text-[var(--foreground)]">gate_verdict</span><span class="col-span-3 font-mono text-[var(--muted-foreground)]">TEXT ENUM</span><span class="col-span-5 text-[var(--muted-foreground)]">promotable | blocked_regression/no_gain/bloat 硬门禁</span></div>
+            <div class="py-2 grid grid-cols-12 gap-2"><span class="col-span-4 font-mono font-semibold text-[var(--foreground)]">created_at</span><span class="col-span-3 font-mono text-[var(--muted-foreground)]">INTEGER ms</span><span class="col-span-5 text-[var(--muted-foreground)]">实验启动整数毫秒 → 调优历史时间序对账</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 表 2：核心枢纽表 operator_spans（18 列完整消费者映射） -->
+      <div class="space-y-2.5 text-xs">
+        <div class="border-l-2 border-[var(--chart-1)] pl-3">
+          <div class="font-mono font-semibold text-sm text-[var(--foreground)]">表 2 · operator_spans（正式运行与调优重放合一的唯一执行事实表 · 18 列）</div>
+          <div class="text-[var(--muted-foreground)]">写入权限：Swarm Daemon 状态机与宿主 L1/L2 校验器独占写入（严禁 Worker 自填状态；重放通过 <code class="font-mono">replay_of_span_id</code> 单表自连接直出 Diff-Matrix）</div>
+        </div>
+
+        <div class="border-t border-[var(--card-border)] grid grid-cols-1 md:grid-cols-2 md:gap-x-10 divide-y divide-[var(--card-border)]">
+          <div class="py-2 grid grid-cols-12 gap-2"><span class="col-span-4 font-mono font-semibold text-[var(--chart-1)]">span_id</span><span class="col-span-3 font-mono text-[var(--muted-foreground)]">TEXT PK</span><span class="col-span-5 text-[var(--muted-foreground)]">隐藏快照 ref <code class="font-mono">refs/swarm-snap/&lt;run&gt;/&lt;span&gt;</code> 与重放指针</span></div>
+          <div class="py-2 grid grid-cols-12 gap-2"><span class="col-span-4 font-mono font-semibold text-[var(--foreground)]">output_sha</span><span class="col-span-3 font-mono text-[var(--muted-foreground)]">TEXT CAS</span><span class="col-span-5 text-[var(--muted-foreground)]">L1 Schema 校验、下游装配与调优产出差异比对</span></div>
+
+          <div class="py-2 grid grid-cols-12 gap-2"><span class="col-span-4 font-mono font-semibold text-[var(--foreground)]">run_id</span><span class="col-span-3 font-mono text-[var(--muted-foreground)]">TEXT</span><span class="col-span-5 text-[var(--muted-foreground)]">单次染色 DAG 全图索引 <code class="font-mono">WHERE run_id = ?</code></span></div>
+          <div class="py-2 grid grid-cols-12 gap-2"><span class="col-span-4 font-mono font-semibold text-[var(--foreground)]">status</span><span class="col-span-3 font-mono text-[var(--muted-foreground)]">TEXT ENUM</span><span class="col-span-5 text-[var(--muted-foreground)]"><code class="font-mono">ok|fail|blocked|quarantined|aborted</code> → 调度与主色相</span></div>
+
+          <div class="py-2 grid grid-cols-12 gap-2"><span class="col-span-4 font-mono font-semibold text-[var(--foreground)]">slice_id</span><span class="col-span-3 font-mono text-[var(--muted-foreground)]">TEXT</span><span class="col-span-5 text-[var(--muted-foreground)]"><code class="font-mono">'_global'</code> 或业务切片 ID → 点阵 Row 行分组复合键</span></div>
+          <div class="py-2 grid grid-cols-12 gap-2"><span class="col-span-4 font-mono font-semibold text-[var(--foreground)]">err_kind</span><span class="col-span-3 font-mono text-[var(--muted-foreground)]">ENUM/NULL</span><span class="col-span-5 text-[var(--muted-foreground)]">7 类确定性错误 → 同错连撞熔断与 DET-R1..R4 染色</span></div>
+
+          <div class="py-2 grid grid-cols-12 gap-2"><span class="col-span-4 font-mono font-semibold text-[var(--foreground)]">operator_id</span><span class="col-span-3 font-mono text-[var(--muted-foreground)]">TEXT ENUM</span><span class="col-span-5 text-[var(--muted-foreground)]">标准算子枚举 → 点阵 Col 列投影（与 slice_id 复合唯一）</span></div>
+          <div class="py-2 grid grid-cols-12 gap-2"><span class="col-span-4 font-mono font-semibold text-[var(--foreground)]">cause_ref</span><span class="col-span-3 font-mono text-[var(--muted-foreground)]">TEXT/NULL</span><span class="col-span-5 text-[var(--muted-foreground)]">仅命中 DET-R1..R3 写 <code class="font-mono">'&lt;slice&gt;:&lt;op&gt;'</code> → 零幻觉根因弧</span></div>
+
+          <div class="py-2 grid grid-cols-12 gap-2"><span class="col-span-4 font-mono font-semibold text-[var(--foreground)]">spec_digest</span><span class="col-span-3 font-mono text-[var(--muted-foreground)]">TEXT FK</span><span class="col-span-5 text-[var(--muted-foreground)]">关联 <code class="font-mono">operator_specs</code> 精确锁定当次运行规格版本</span></div>
+          <div class="py-2 grid grid-cols-12 gap-2"><span class="col-span-4 font-mono font-semibold text-[var(--primary)]">replay_of_span_id</span><span class="col-span-3 font-mono text-[var(--muted-foreground)]">FK/NULL</span><span class="col-span-5 text-[var(--muted-foreground)]">指向历史原 Span → 单表 SQL 自连接直出 Diff-Matrix</span></div>
+
+          <div class="py-2 grid grid-cols-12 gap-2"><span class="col-span-4 font-mono font-semibold text-[var(--foreground)]">attempt_no</span><span class="col-span-3 font-mono text-[var(--muted-foreground)]">INT &gt;= 0</span><span class="col-span-5 text-[var(--muted-foreground)]">未跑记 0；驱动 &gt;=3 熔断、点阵震荡外环与黄靶点抽样</span></div>
+          <div class="py-2 grid grid-cols-12 gap-2"><span class="col-span-4 font-mono font-semibold text-[var(--foreground)]">tokens_in</span><span class="col-span-3 font-mono text-[var(--muted-foreground)]">INT/NULL</span><span class="col-span-5 text-[var(--muted-foreground)]">缺失置 NULL(LAW-6)；监控水位与调优 &lt;=+20% 膨胀门禁</span></div>
+
+          <div class="py-2 grid grid-cols-12 gap-2"><span class="col-span-4 font-mono font-semibold text-[var(--success)]">pre_tree_sha</span><span class="col-span-3 font-mono text-[var(--muted-foreground)]">40-hex</span><span class="col-span-5 text-[var(--muted-foreground)]">启动前无损树指纹 → 乒乓环路捕杀、回滚与重放沙箱还原</span></div>
+          <div class="py-2 grid grid-cols-12 gap-2"><span class="col-span-4 font-mono font-semibold text-[var(--foreground)]">tokens_out</span><span class="col-span-3 font-mono text-[var(--muted-foreground)]">INT/NULL</span><span class="col-span-5 text-[var(--muted-foreground)]">长输出死循环熔断 &amp; 点阵圆点 S/M/L 三档离散半径</span></div>
+
+          <div class="py-2 grid grid-cols-12 gap-2"><span class="col-span-4 font-mono font-semibold text-[var(--success)]">post_tree_sha</span><span class="col-span-3 font-mono text-[var(--muted-foreground)]">40-hex</span><span class="col-span-5 text-[var(--muted-foreground)]">退出后无损树指纹 → L1 <code class="font-mono">diff-tree</code> 越界核验与空转检测</span></div>
+          <div class="py-2 grid grid-cols-12 gap-2"><span class="col-span-4 font-mono font-semibold text-[var(--foreground)]">started_at</span><span class="col-span-3 font-mono text-[var(--muted-foreground)]">INTEGER ms</span><span class="col-span-5 text-[var(--muted-foreground)]">进程拉起时刻 → 并发重叠度与时间序还原</span></div>
+
+          <div class="py-2 grid grid-cols-12 gap-2"><span class="col-span-4 font-mono font-semibold text-[var(--foreground)]">input_sha</span><span class="col-span-3 font-mono text-[var(--muted-foreground)]">TEXT CAS</span><span class="col-span-5 text-[var(--muted-foreground)]">装配输入包哈希 → 单算子重放 100% 喂入同源上下文</span></div>
+          <div class="py-2 grid grid-cols-12 gap-2"><span class="col-span-4 font-mono font-semibold text-[var(--foreground)]">duration_ms</span><span class="col-span-3 font-mono text-[var(--muted-foreground)]">INT &gt;= 0</span><span class="col-span-5 text-[var(--muted-foreground)]">CRISP $O(V+E)$ 关键路径脊柱求解 &amp; DAG 节点耗时底条</span></div>
+        </div>
+      </div>
+
+      <!-- 主动砍掉的 5 大类（28+ 列）废字段反例对照清单 -->
+      <div class="space-y-3 pt-2">
+        <div class="text-sm font-semibold text-[var(--foreground)] flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-[var(--error)]"></span>
+          <span>主动挥刀砍掉的 5 大类（28+ 列）装饰/散文/冗余废字段反例清单</span>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-x-10 gap-y-3 text-xs">
+          <div class="border-l-2 border-[var(--error)] pl-3 space-y-0.5">
+            <div class="font-mono font-semibold text-[var(--foreground)]">✕ 砍整张 failure_attributions 表（10 列，含 textual_gradient / verified_by_replay）</div>
+            <p class="text-[var(--muted-foreground)]">违反 LAW-4：自由文本梯度属不可机器校验的散文水词（服务于已剥离的在线改 Prompt），自动反事实甩锅已被 Who&amp;When 14.2% 证伪。</p>
+          </div>
+
+          <div class="border-l-2 border-[var(--error)] pl-3 space-y-0.5">
+            <div class="font-mono font-semibold text-[var(--foreground)]">✕ 砍 operator_specs.{semver_tag, is_active, fewshot_demos_json, parent_spec_hash, created_source}（5 列）</div>
+            <p class="text-[var(--muted-foreground)]">违反 LAW-1/3：人工版本号易忘改失真；不可变 CAS 表塞可变 <code class="font-mono">is_active</code> 破坏并发纯洁性；其余属在线 GEPA 镀金残留。</p>
+          </div>
+
+          <div class="border-l-2 border-[var(--error)] pl-3 space-y-0.5">
+            <div class="font-mono font-semibold text-[var(--foreground)]">✕ 砍 operator_spans.{node_id 拼接列, upstream_span_ids[], parent_span_id, input/output_path}（5 列）</div>
+            <p class="text-[var(--muted-foreground)]">违反 LAW-3：<code class="font-mono">(slice_id, operator_id)</code> 已构成规范复合键无需重存拼接串；拓扑边归 <code class="font-mono">dag_edges</code>；CAS 哈希替代脆弱磁盘路径。</p>
+          </div>
+
+          <div class="border-l-2 border-[var(--error)] pl-3 space-y-0.5">
+            <div class="font-mono font-semibold text-[var(--foreground)]">✕ 砍 dag_nodes.tokens_used &amp; tuning_runs.{operator_id, pass_rate, green_regressions, spans[]}（9 列）</div>
+            <p class="text-[var(--muted-foreground)]">违反 LAW-3 DRY：<code class="font-mono">operator_id</code> 可由 <code class="font-mono">base_spec</code> JOIN 唯一得出；累计 Token 与汇总通过率完全由 <code class="font-mono">operator_spans</code> 自连接实时派生，双写必失步。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 板块 06：风险矩阵、证据缺口、待拍板决策项 (S2-DEC-1..3) 与可审计来源清单 -->
+    <!-- ===================================================================== -->
+    <section id="sec-6" class="pt-8 border-t border-[var(--card-border)] space-y-9">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-10">
+        <div class="lg:col-span-7 space-y-3">
+          <div class="text-xs font-mono text-[var(--primary)] tracking-wider">SECTION 06 · RISKS, EVIDENCE GAPS, DECISIONS &amp; SOURCES</div>
+          <h2 class="text-base sm:text-lg font-semibold text-[var(--foreground)]">风险缓解矩阵与诚实证据缺口</h2>
+          <div class="border-t border-[var(--card-border)] divide-y divide-[var(--card-border)] text-xs">
+            <div class="py-2.5 grid grid-cols-1 sm:grid-cols-12 gap-2">
+              <span class="sm:col-span-4 font-medium text-[var(--foreground)]">S2-RISK-1 · 隐藏快照 ref 累积膨胀 .git/objects</span>
+              <span class="sm:col-span-2 font-mono text-[var(--warning)]">中 / 中</span>
+              <span class="sm:col-span-6 text-[var(--muted-foreground)]">参照原仓 <code class="font-mono">ddo gc --apply</code>：已合入常规绿快照定期删 ref 交 <code class="font-mono">git gc</code> 回收，仅永久置顶红黄靶点与精选绿锚点。</span>
+            </div>
+            <div class="py-2.5 grid grid-cols-1 sm:grid-cols-12 gap-2">
+              <span class="sm:col-span-4 font-medium text-[var(--foreground)]">S2-RISK-2 · 温度采样随机致单次重跑侥幸过关</span>
+              <span class="sm:col-span-2 font-mono text-[var(--error)]">中高 / 高</span>
+              <span class="sm:col-span-6 text-[var(--muted-foreground)]"><code class="font-mono">replay_runs.k_trials</code> 支持 <code class="font-mono">K=3</code> 独立采样，要求 3/3 全绿稳定通过才计入净修复。</span>
+            </div>
+            <div class="py-2.5 grid grid-cols-1 sm:grid-cols-12 gap-2">
+              <span class="sm:col-span-4 font-medium text-[var(--foreground)]">S2-RISK-3 · 外部临时文件/本地库状态逃逸 Git 树</span>
+              <span class="sm:col-span-2 font-mono text-[var(--warning)]">低中 / 中</span>
+              <span class="sm:col-span-6 text-[var(--muted-foreground)]">重放沙箱强制注入每实例隔离 <code class="font-mono">TMPDIR</code> 与独立测试库 Schema，保证 Hermetic 密封重放。</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="lg:col-span-5 space-y-3 lg:pt-6">
+          <h3 class="text-sm font-semibold text-[var(--foreground)]">诚实证据缺口披露（绝不脑补）</h3>
+          <div class="space-y-3 text-xs">
+            <div class="border-l-2 border-[var(--warning)] pl-3 space-y-0.5">
+              <div class="font-semibold text-[var(--foreground)]">EG-S2-1 · 超大单仓 (&gt;50,000 跟踪文件) 索引热拷贝上限</div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">本机已实测验证至 5,000 文件附属工作树耗时 30.7ms；针对超 5 万文件巨型 Monorepo 的 <code class="font-mono">.git/index</code> 拷贝体积结合 Git <code class="font-mono">sparse-index</code> 延迟待后续实测标定。</p>
+            </div>
+            <div class="border-l-2 border-[var(--warning)] pl-3 space-y-0.5">
+              <div class="font-semibold text-[var(--foreground)]">EG-S2-2 · 防退化绿锚点队列（Guard-Green）最小统计样本量</div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">每次算子调优抽取多少个历史绿锚点（如 4 vs 8 vs 12 个）能在 Token 成本与防退化置信度间达到最优帕累托拐点，需随真实运行库积累标定。</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 6B: 待人类用户拍板的 3 项专题设计决策 -->
+      <div class="pt-6 border-t-2 border-[var(--primary)] space-y-4">
+        <div>
+          <div class="text-xs font-mono text-[var(--primary)] font-semibold">ACTION REQUIRED · STUDY 02 DESIGN DECISIONS</div>
+          <h3 class="text-base sm:text-lg font-semibold text-[var(--foreground)]">专题二待你拍板的 3 项核心设计抉择（仅提供条件式建议，不替你拍板）</h3>
+        </div>
+
+        <div class="divide-y divide-[var(--card-border)] border-y border-[var(--card-border)] text-xs sm:text-sm">
+          <div class="py-4 space-y-2">
+            <div class="font-semibold text-[var(--foreground)]">
+              <span class="font-mono text-[var(--primary)] mr-1.5">[S2-DEC-1]</span>跨节点故障归因染色的诚实边界：当下游节点验证失败时，染色 DAG 采取哪一级归因策略？
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div class="border-l-2 border-[var(--primary)] pl-3">
+                <div class="font-semibold text-[var(--primary)]">1A · 100% 零幻觉确定性染色</div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">仅对机器 100% 可证伪失配（DET-R1..R4）画跨节点根因弧；双盲语义分歧诚实画双端碰撞张力弧，0 LLM 归因税。</p>
+              </div>
+              <div class="border-l-2 border-[var(--border)] pl-3">
+                <div class="font-semibold text-[var(--foreground)]">1B · 确定性主染色 + 浮标异步 LLM 辅助签</div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">节点与连线颜色仍 100% 确定性决定，仅对彻底失败节点在悬停浮标附加标有 <code class="font-mono">[LLM推测·非权威]</code> 的死因摘要。</p>
+              </div>
+              <div class="border-l-2 border-[var(--chart-2)] pl-3">
+                <div class="font-semibold text-[var(--foreground)]">1C · 日常严守 1A + 手动按需二分重放子命令</div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">无人运行期严守 1A 零开销；提供开发者手动触发的多采样快照二分排障命令。</p>
+              </div>
+            </div>
+            <div class="text-xs text-[var(--muted-foreground)]"><strong class="text-[var(--foreground)]">条件式建议：</strong>坚持观测面零幻觉、零额外 Token 税与最高信号可信度时建议 <strong>1A</strong>（可按需搭配 1C 手动子命令）。</div>
+          </div>
+
+          <div class="py-4 space-y-2">
+            <div class="font-semibold text-[var(--foreground)]">
+              <span class="font-mono text-[var(--primary)] mr-1.5">[S2-DEC-2]</span>异构动态 DAG 向二维健康点阵的投影架构：面对全局阶段、合法跳过与动态裂变子切片？
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div class="border-l-2 border-[var(--primary)] pl-3">
+                <div class="font-semibold text-[var(--primary)]">2A · 顶栏全局带 + 固定 5 大标准切片算子对齐列 + 缩进子行（MAT-OPT-A）</div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">跳过标 <code class="font-mono">—</code>、重试折为外环，纵向列扫视抓系统性缺陷算子的视觉密度最高。</p>
+              </div>
+              <div class="border-l-2 border-[var(--border)] pl-3">
+                <div class="font-semibold text-[var(--foreground)]">2B · 阶段分组弹性动态列矩阵</div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">允许任意自定义非标算子拓扑动态展开新列（异构自由度更高，但空置格增多、列对齐密度下降）。</p>
+              </div>
+            </div>
+            <div class="text-xs text-[var(--muted-foreground)]"><strong class="text-[var(--foreground)]">条件式建议：</strong>聚焦软件工程自治交付主航道（具备稳定盲测/编码/硬验/审查/集成骨架）时建议 <strong>2A</strong>。</div>
+          </div>
+
+          <div class="py-4 space-y-2">
+            <div class="font-semibold text-[var(--foreground)]">
+              <span class="font-mono text-[var(--primary)] mr-1.5">[S2-DEC-3]</span>算子调优工作台的自动化边界：在 ~30ms 无损双态快照与内容寻址规格底座之上定界在哪一层？
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div class="border-l-2 border-[var(--primary)] pl-3">
+                <div class="font-semibold text-[var(--primary)]">3A · 纯确定性单算子隔离重放 + A/B 差分点阵硬门禁台</div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">人审点阵飘红列手改指令/Schema/Linter → 一键重跑红黄靶点+绿锚点 → <code class="font-mono">green_to_red === 0</code> 硬门禁把关晋升。</p>
+              </div>
+              <div class="border-l-2 border-[var(--border)] pl-3">
+                <div class="font-semibold text-[var(--foreground)]">3B · 3A 底座 + 离线大样本（&gt;=20 条同类失败）手动触发候选补丁提议器</div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">跨单积累满 20+ 同类失败后允许手动触发离线生成候选指令跑 Diff-Matrix 供人审（严禁运行期在线自改）。</p>
+              </div>
+            </div>
+            <div class="text-xs text-[var(--muted-foreground)]"><strong class="text-[var(--foreground)]">条件式建议：</strong>遵循反过度设计铁律，<strong>3A</strong> 已用最干净的确定性底座解决 90% 真实调优痛点，且三张表 100% 前向兼容未来外接 3B。</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 6C: 可审计来源与置信度清单 (10 项) -->
+      <div class="space-y-3">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 class="text-sm sm:text-base font-semibold text-[var(--foreground)]">可审计信息来源与置信度清单（专题二 10 项一手源码/微基准/文献锚点）</h3>
+          <span class="text-xs text-[var(--muted-foreground)]">本机只读核验 + 实测微基准 + 一手顶会/工业标准文档</span>
+        </div>
+
+        <div class="border-t border-[var(--card-border)] divide-y divide-[var(--card-border)] text-xs">
+          <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+            <span class="sm:col-span-2 font-mono font-semibold text-[var(--chart-2)]">INT-S2-01</span>
+            <span class="sm:col-span-4 font-mono text-[var(--foreground)] break-all">Ddo-Code-Flow STATE-SPEC.md, state-strict.js, status-view.js, rubric.md</span>
+            <span class="sm:col-span-2 text-[var(--muted-foreground)]">本机原仓 · 2026-12 · <strong class="text-[var(--success)]">高</strong></span>
+            <span class="sm:col-span-4 text-[var(--muted-foreground)]">确立状态与日志物理分家(I-1/I-J1)、写白名单、零派生落盘与非补偿门禁六大铁律。</span>
+          </div>
+          <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+            <span class="sm:col-span-2 font-mono font-semibold text-[var(--chart-2)]">INT-S2-02</span>
+            <span class="sm:col-span-4 font-mono text-[var(--foreground)] break-all">Apple M5 Pro (Node v26.3.0 / Git 2.54.0) 100~5,000 文件微基准实测</span>
+            <span class="sm:col-span-2 text-[var(--muted-foreground)]">本机实测 · 2026-12 · <strong class="text-[var(--success)]">高</strong></span>
+            <span class="sm:col-span-4 text-[var(--muted-foreground)]">证伪裸 write-tree 与裸 Tree ref Exit 128；证实 Seeded GIT_INDEX_FILE 21.7~30.7ms 零污染无损捕获。</span>
+          </div>
+          <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+            <span class="sm:col-span-2 font-mono font-semibold text-[var(--primary)]">S2-SRC-01</span>
+            <a href="https://opentelemetry.io/docs/specs/semconv/gen-ai/" target="_blank" rel="noopener noreferrer" class="sm:col-span-4 text-[var(--link)] hover:underline break-all">OpenTelemetry GenAI Agent Spans Semantic Conventions</a>
+            <span class="sm:col-span-2 text-[var(--muted-foreground)]">CNCF 标准 · 2025–2026 · <strong class="text-[var(--success)]">高</strong></span>
+            <span class="sm:col-span-4 text-[var(--muted-foreground)]">定义 invoke_agent 紧凑标量属性集与高基数提示词正文外置规范。</span>
+          </div>
+          <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+            <span class="sm:col-span-2 font-mono font-semibold text-[var(--primary)]">S2-SRC-02</span>
+            <a href="https://www.usenix.org/conference/atc22/presentation/zhang-zhizhou" target="_blank" rel="noopener noreferrer" class="sm:col-span-4 text-[var(--link)] hover:underline break-all">Uber CRISP — Critical Path Analysis (USENIX ATC '22)</a>
+            <span class="sm:col-span-2 text-[var(--muted-foreground)]">ATC 顶会论文 · 2022-07 · <strong class="text-[var(--success)]">高</strong></span>
+            <span class="sm:col-span-4 text-[var(--muted-foreground)]">支撑从 Span 起止时刻与依赖边 O(V+E) 动态求解关键路径脊柱定位真瓶颈。</span>
+          </div>
+          <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+            <span class="sm:col-span-2 font-mono font-semibold text-[var(--primary)]">S2-SRC-03</span>
+            <a href="https://airflow.apache.org/docs/apache-airflow/stable/core-concepts/tasks.html" target="_blank" rel="noopener noreferrer" class="sm:col-span-4 text-[var(--link)] hover:underline break-all">Apache Airflow Task State Semantics &amp; Buildkite Test Engine</a>
+            <span class="sm:col-span-2 text-[var(--muted-foreground)]">工业标准文档 · 2025–2026 · <strong class="text-[var(--success)]">高</strong></span>
+            <span class="sm:col-span-4 text-[var(--muted-foreground)]">确立 failed / upstream_failed / flaky 确定性状态分治视觉语义。</span>
+          </div>
+          <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+            <span class="sm:col-span-2 font-mono font-semibold text-[var(--primary)]">S2-SRC-04</span>
+            <a href="https://github.com/GoogleCloudPlatform/testgrid" target="_blank" rel="noopener noreferrer" class="sm:col-span-4 text-[var(--link)] hover:underline break-all">Kubernetes TestGrid (GoogleCloudPlatform/testgrid)</a>
+            <span class="sm:col-span-2 text-[var(--muted-foreground)]">一手开源仓 · 2024–2026 · <strong class="text-[var(--success)]">高</strong></span>
+            <span class="sm:col-span-4 text-[var(--muted-foreground)]">大规模二维状态点阵横向/纵向秒级识别系统性故障列的标杆设计。</span>
+          </div>
+          <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+            <span class="sm:col-span-2 font-mono font-semibold text-[var(--primary)]">S2-SRC-05</span>
+            <a href="https://www.braintrust.dev/docs/evals/compare-experiments" target="_blank" rel="noopener noreferrer" class="sm:col-span-4 text-[var(--link)] hover:underline break-all">Braintrust Experiment Diff Mode &amp; Promptfoo CI Guard Sets</a>
+            <span class="sm:col-span-2 text-[var(--muted-foreground)]">评测官方文档 · 2025–2026 · <strong class="text-[var(--success)]">高</strong></span>
+            <span class="sm:col-span-4 text-[var(--muted-foreground)]">支撑 Baseline vs Candidate 状态跃迁高亮（静默绿→绿）与防膨胀回归门禁。</span>
+          </div>
+          <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+            <span class="sm:col-span-2 font-mono font-semibold text-[var(--primary)]">S2-SRC-06</span>
+            <a href="https://github.com/bazelbuild/remote-apis/blob/main/build/bazel/remote/execution/v2/remote_execution.proto" target="_blank" rel="noopener noreferrer" class="sm:col-span-4 text-[var(--link)] hover:underline break-all">Bazel Remote Execution API v2 (Action &amp; Directory Merkle Digest)</a>
+            <span class="sm:col-span-2 text-[var(--muted-foreground)]">工业协议规范 · 2024–2026 · <strong class="text-[var(--success)]">高</strong></span>
+            <span class="sm:col-span-4 text-[var(--muted-foreground)]">Action Digest = 规格摘要 + 输入目录 Merkle 树根的内容寻址无损重放原型。</span>
+          </div>
+          <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+            <span class="sm:col-span-2 font-mono font-semibold text-[var(--primary)]">S2-SRC-07</span>
+            <a href="https://git-scm.com/docs/git-write-tree" target="_blank" rel="noopener noreferrer" class="sm:col-span-4 text-[var(--link)] hover:underline break-all">Git Plumbing Docs — git-write-tree / commit-tree / rev-parse</a>
+            <span class="sm:col-span-2 text-[var(--muted-foreground)]">Git 官方规范 · 2025–2026 · <strong class="text-[var(--success)]">高</strong></span>
+            <span class="sm:col-span-4 text-[var(--muted-foreground)]">GIT_INDEX_FILE 环境变量隔离与 --git-path 附属工作树真实索引路径权威依据。</span>
+          </div>
+          <div class="py-2 grid grid-cols-1 sm:grid-cols-12 gap-2 items-baseline">
+            <span class="sm:col-span-2 font-mono font-semibold text-[var(--primary)]">S2-SRC-08</span>
+            <a href="https://arxiv.org/abs/2505.00212" target="_blank" rel="noopener noreferrer" class="sm:col-span-4 text-[var(--link)] hover:underline break-all">Zhang et al. — Who&amp;When: Automated Failure Attribution (ICML 2025, arXiv:2505.00212)</a>
+            <span class="sm:col-span-2 text-[var(--muted-foreground)]">ICML Spotlight · 2025-04 · <strong class="text-[var(--success)]">高</strong></span>
+            <span class="sm:col-span-4 text-[var(--muted-foreground)]">证实多 Agent 自动步级 LLM 归因准确率仅 14.2%，奠定染色 DAG 零 LLM 瞎猜红线。</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- 纯悬停轻量浮标（Floating Tooltip）：无遮罩、非弹窗、200ms 防抖关闭、隐藏不重置坐标到 (0,0)、自动避让视口右/下边界 -->
+  <div id="floating-tooltip" class="bg-[var(--card)] text-[var(--foreground)] border border-[var(--card-border)] rounded-md px-3.5 py-2.5 shadow-lg text-xs leading-relaxed space-y-1">
+    <div id="tip-tag" class="font-mono text-[var(--primary)] font-semibold"></div>
+    <div id="tip-body" class="text-[var(--muted-foreground)] whitespace-pre-line font-mono"></div>
+  </div>
+
+  <script>
+    (function () {
+      const TIPS = {
+        law1: {
+          tag: 'Ddo-Code-Flow 六大字段铁律 [INT-S2-01]',
+          body: 'tools/STATE-SPEC.md (I-1 / I-J1)：.state.json 严锁 6 区 13 顶层键，日志单向落 .usage.jsonl 且禁状态机反向读取；v2 砍掉无界 gate.interactions[] 换单一标量 lastInteractedAt。'
+        },
+        lf1: {
+          tag: 'LF-1 · 并发交错抹杀因果偏序',
+          body: '多路只读侦察或多 Worktree 切片并发向同一 .jsonl 追加事件时，墙钟相邻的两行往往毫无因果关系，肉眼无法还原关键路径（Critical Path）。'
+        },
+        lf2: {
+          tag: 'LF-2 · 回滚废墟淹没隐性失血点（Silent Bleeders）',
+          body: '经历 3 轮报错回滚最终勉强自愈的节点（如 slice-rbac:coder 耗 84.5k tok），80% 日志是已丢弃脏补丁；不画震荡外环就会被当成普通绿点漏掉。'
+        },
+        lf3: {
+          tag: 'LF-3 · 末端报错掩盖上游契约漏锁',
+          body: '开发者习惯翻到日志末尾看编译报错（slice-audit-log:verify_l1），却难以从数万行文字前溯发现真凶是 _global:contract 冻结接口时漏导出了 AuditPayload。'
+        },
+        lf4: {
+          tag: 'LF-4 · 跨算子版本零 A/B 回归可比性',
+          body: '修改 coder 118 字节指令后，对比两份十万字轨迹文件无法一眼确认：修好了哪几个红/黄靶点？有没有把原本一次过的绿切片改挂？'
+        },
+        hubSpans: {
+          tag: 'operator_spans · 唯一执行事实表 (18 原子列)',
+          body: 'run_id + (slice_id, operator_id) + spec_digest + attempt_no + pre/post_tree_sha + input/output_sha + status + err_kind + cause_ref + replay_of_span_id + tokens_in/out + started_at + duration_ms。'
+        },
+        casArchive: {
+          tag: 'CAS 内容寻址存储 + .events.jsonl 单向解耦',
+          body: '高基数 Prompt 模板、组装输入包与原始终端流按 SHA-256 存入 <swarmDir>/cas/；仅当悬停深钻或拉起单算子重放时按哈希 O(1) 读取。'
+        },
+        projDag: {
+          tag: '投影一 · 根因染色因果 DAG (O(V+E))',
+          body: '输入 WHERE run_id = ? 的全部紧凑行 + dag_edges，前端/CLI 纯函数实时算出 CRISP 关键路径脊柱、五态节点与 DET-R1..R4 根因弧，零冗余存储。'
+        },
+        projMatrix: {
+          tag: '投影二 · 二维健康点阵 & 自连接 Diff-Matrix',
+          body: '单次按 slice_id × operator_id 对齐透视；调优时通过 cand.replay_of_span_id = base.span_id 单表 SQL 自连接直接算出全部状态跃迁与 Token Δ。'
+        },
+        src01: { tag: 'S2-SRC-01 · OTel GenAI Spans', body: 'OpenTelemetry GenAI Semantic Conventions：规范 invoke_agent 核心标量属性与高基数消息正文分离。' },
+        src02: { tag: 'S2-SRC-02 · Uber CRISP (USENIX ATC \'22)', body: '从分布式并发 Span 时间戳与依赖边动态提取 Critical Path 主脊柱——非关键路径提速对总墙钟耗时贡献为 0。' },
+        src03: { tag: 'S2-SRC-03 · Airflow & Buildkite 状态分治', body: '严格区分 failed（自身故障源）、upstream_failed（父败级联未跑）与 flaky（重试后通过），避免下游假红刷屏。' },
+        src0405: { tag: 'S2-SRC-04/05 · K8s TestGrid & Braintrust Diff', body: '二维网格纵向抓系统性故障列；A/B Diff Mode 将绿→绿稳态降噪，高对比突显红/黄→绿净修复与绿→红退化。' },
+        src06: { tag: 'S2-SRC-06 · Bazel REAPI v2 Action Digest', body: 'Action Digest = 命令环境摘要 (spec_digest) + 输入目录 Merkle 树摘要 (pre_tree_sha)，奠定无损重放理论基石。' },
+        src08: { tag: 'S2-SRC-08 · ICML 2025 Spotlight《Who&When》', body: 'arXiv:2505.00212 实证即便用推理模型读日志归因，找对故障步骤准确率仅 ~14.2%，故染色 DAG 严禁 LLM 猜测甩锅。' },
+        gitBench: {
+          tag: 'Apple M5 Pro 无损快照微基准实测详情 [INT-S2-02]',
+          body: '100 文件: 21.67ms (含 ref 32.02ms)\n1,000 文件: 23.24ms (含 ref 33.66ms vs 冷 63.27ms)\n2,000 文件: 29.86ms (含 ref 39.50ms vs 冷 188.31ms, 快 6.31×)\n5,000 文件附属 Worktree: 30.69ms (vs 空索引 96.52ms, 快 3.14×)\n主 .git/index SHA-256 零变动，100% 捕获嵌套 Untracked 新文件。'
+        },
+
+        dag_g_scout: {
+          tag: '_global : scout [CLEAN_PASS]',
+          body: 'span_id: sp-01  |  spec_digest: 9a41e0c8\nstatus: ok  |  attempt_no: 1  |  err_kind: null\ntokens_in/out: 11,200 / 2,400  |  duration_ms: 16,400\nCRISP 关键路径起点（只读并发测绘仓库先例）'
+        },
+        dag_g_contract: {
+          tag: '_global : contract [CONTRACT_OMISSION_ORIGIN]',
+          body: 'span_id: sp-02  |  spec_digest: 3b72f19d\nstatus: ok (当步通过，但被下游 DET-R2 反向锁定)\ntokens_in/out: 18,600 / 5,100  |  duration_ms: 28,500\n确定性根因：冻结共享类型文件漏导出 AuditPayload 接口符号'
+        },
+        dag_g_capsule: {
+          tag: '_global : capsule [CLEAN_PASS · 部分携证交付]',
+          body: 'span_id: sp-28  |  spec_digest: 7c10ab44\nstatus: ok  |  attempt_no: 1  |  duration_ms: 4,200\ntokens_in/out: 8,400 / 1,900\n合入 3 个全绿切片，置顶标注 2 个洁净隔离坏点与重放快照锚点'
+        },
+        dag_csv_bt: { tag: 'slice-csv-stream : blind_test [CLEAN_PASS]', body: 'status: ok  |  attempt_no: 1  |  tier: S\ntokens: 14,200  |  duration_ms: 19,000' },
+        dag_csv_coder: { tag: 'slice-csv-stream : coder [CLEAN_PASS]', body: 'status: ok  |  attempt_no: 1  |  tier: M\ntokens: 26,800  |  duration_ms: 38,000' },
+        dag_csv_l1: { tag: 'slice-csv-stream : verify_l1 [CLEAN_PASS]', body: 'status: ok  |  attempt_no: 1  |  tokens: 0 (宿主干净进程亲跑)\nduration_ms: 3,100  |  改码后实跑绿测 + 零越界核验通过' },
+        dag_csv_l2: { tag: 'slice-csv-stream : judge_l2 [CLEAN_PASS]', body: 'status: ok  |  attempt_no: 1  |  tier: S\ntokens: 15,900  |  duration_ms: 21,000 (零历史独立审查)' },
+        dag_csv_ref: { tag: 'slice-csv-stream : refinery [CLEAN_PASS]', body: 'status: ok  |  attempt_no: 1  |  tokens: 0\nduration_ms: 4,800 (串行 rebase + 全量回归全绿合入)' },
+
+        dag_rbac_bt: { tag: 'slice-rbac : blind_test [CLEAN_PASS ★关键路径]', body: 'status: ok  |  attempt_no: 1  |  tier: S\ntokens: 16,100  |  duration_ms: 22,000' },
+        dag_rbac_coder: {
+          tag: 'slice-rbac : coder [HEALED_TURBULENCE ★调优黄靶点]',
+          body: 'status: ok  |  attempt_no: 3 (经历 2 次双态硬回滚后自愈)\nerr_kind(前2轮): test_assert (与 blind_test 双盲断言碰撞)\ntokens: 84,500 (tier: L)  |  duration_ms: 112,000\npre_tree_sha: d255fa9d -> post_tree_sha: 8e41bc02'
+        },
+        dag_rbac_l1: { tag: 'slice-rbac : verify_l1 [CLEAN_PASS ★关键路径]', body: 'status: ok  |  attempt_no: 1  |  tokens: 0  |  duration_ms: 3,400' },
+        dag_rbac_l2: { tag: 'slice-rbac : judge_l2 [CLEAN_PASS ★关键路径]', body: 'status: ok  |  attempt_no: 1  |  tokens: 17,200  |  duration_ms: 24,000' },
+        dag_rbac_ref: { tag: 'slice-rbac : refinery [CLEAN_PASS ★关键路径]', body: 'status: ok  |  attempt_no: 1  |  tokens: 0  |  duration_ms: 5,100' },
+
+        dag_audit_bt: { tag: 'slice-audit-log : blind_test [CLEAN_PASS]', body: 'status: ok  |  attempt_no: 1  |  tokens: 13,800  |  duration_ms: 18,500' },
+        dag_audit_coder: {
+          tag: 'slice-audit-log : coder [HEALED_TURBULENCE ★调优黄靶点]',
+          body: 'status: ok  |  attempt_no: 2  |  tier: M\ntokens: 49,000  |  duration_ms: 64,000'
+        },
+        dag_audit_l1: {
+          tag: 'slice-audit-log : verify_l1 [UPSTREAM_CONTRACT_VICTIM]',
+          body: 'status: fail  |  attempt_no: 1  |  err_kind: compile_symbol\ncause_ref: "_global:contract" (命中 DET-R2 确定性静态核查)\ntokens: 0  |  duration_ms: 2,900\n说明：非本切片编码过失，系上游冻结契约漏导出符号所致'
+        },
+        dag_audit_l2: {
+          tag: 'slice-audit-log : judge_l2 [CASCADING_BLOCKED]',
+          body: 'status: blocked  |  attempt_no: 0  |  cause_ref: "slice-audit-log:verify_l1"\ntokens: 0  |  duration_ms: 0 (命中 DET-R1 未拉起进程，零算力浪费)'
+        },
+        dag_audit_ref: {
+          tag: 'slice-audit-log : refinery [QUARANTINED 坏点洁净隔离]',
+          body: 'status: quarantined  |  attempt_no: 0  |  cause_ref: "slice-audit-log:verify_l1"\n主干保持 100% 恒绿，本切片保留快照归档待契约补齐后重放'
+        },
+
+        dag_wh_bt: { tag: 'slice-webhook : blind_test [CLEAN_PASS]', body: 'status: ok  |  attempt_no: 1  |  tokens: 15,100  |  duration_ms: 20,100' },
+        dag_wh_coder: {
+          tag: 'slice-webhook : coder [FAULT_ORIGIN ★确定性红靶心]',
+          body: 'status: fail  |  attempt_no: 3 (4D 看门狗强杀回滚)\nerr_kind: loop_timeout (未用 AbortController 释放连接句柄致挂死)\ntokens: 96,200 (tier: L)  |  duration_ms: 145,000\npre_tree_sha: 4f901a7b (已固化至 refs/swarm-snap 供 30ms 重放)'
+        },
+        dag_wh_l1: { tag: 'slice-webhook : verify_l1 [CASCADING_BLOCKED]', body: 'status: blocked  |  attempt_no: 0  |  cause_ref: "slice-webhook:coder"\ntokens: 0  |  duration_ms: 0' },
+        dag_wh_l2: { tag: 'slice-webhook : judge_l2 [CASCADING_BLOCKED]', body: 'status: blocked  |  attempt_no: 0  |  cause_ref: "slice-webhook:coder"\ntokens: 0  |  duration_ms: 0' },
+        dag_wh_ref: { tag: 'slice-webhook : refinery [QUARANTINED 坏点洁净隔离]', body: 'status: quarantined  |  attempt_no: 0  |  cause_ref: "slice-webhook:coder"\n洁净隔离不污染交付分支，直接选入 coder 调优 TARGET_RED 靶点' },
+
+        dag_doc_bt: { tag: 'slice-cli-docs : blind_test [NOT_APPLICABLE 合法跳过]', body: 'status: na  |  attempt_no: 0  |  tokens: 0\n纯 CLI 文档切片免双盲契约对撞，点阵渲染为 "—" 且不计入成功率分母' },
+        dag_doc_coder: { tag: 'slice-cli-docs : coder [CLEAN_PASS]', body: 'status: ok  |  attempt_no: 1  |  tokens: 19,400  |  duration_ms: 25,000' },
+        dag_doc_l1: { tag: 'slice-cli-docs : verify_l1 [CLEAN_PASS]', body: 'status: ok  |  attempt_no: 1  |  tokens: 0  |  duration_ms: 1,800' },
+        dag_doc_l2: { tag: 'slice-cli-docs : judge_l2 [CLEAN_PASS]', body: 'status: ok  |  attempt_no: 1  |  tokens: 12,100  |  duration_ms: 16,000' },
+        dag_doc_ref: { tag: 'slice-cli-docs : refinery [CLEAN_PASS]', body: 'status: ok  |  attempt_no: 1  |  tokens: 0  |  duration_ms: 4,100' },
+
+        diff_webhook: {
+          tag: 'Diff-Matrix · slice-webhook [RED_TO_GREEN 净修复]',
+          body: 'replay_id: rep-20261231-coder-v2  |  pre_tree_sha: 4f901a7b\nBaseline (8f3a1c20): FAIL (attempt=3, loop_timeout, 96.2k tok)\nCandidate (c49e02b7): PASS 3/3 独立采样一次净过 (avg 29.4k tok)\n收益：根除句柄泄漏死锁，单切片 Token 骤降 -69.4%'
+        },
+        diff_rbac: {
+          tag: 'Diff-Matrix · slice-rbac [YELLOW_TO_GREEN 消震降本]',
+          body: 'replay_id: rep-20261231-coder-v2  |  pre_tree_sha: d255fa9d\nBaseline (8f3a1c20): HEALED (attempt=3 震荡自愈, 84.5k tok)\nCandidate (c49e02b7): PASS 3/3 一次净过 (attempt=1, 31.0k tok)\n收益：消除 2 轮无效回滚，关键路径提速且省 -63.3% Token'
+        },
+        diff_audit: {
+          tag: 'Diff-Matrix · slice-audit-log [YELLOW_TO_GREEN 消震降本]',
+          body: 'Baseline (8f3a1c20): HEALED (attempt=2, 49.0k tok)\nCandidate (c49e02b7): PASS 3/3 一次净过 (attempt=1, 27.2k tok)\n收益：流背压收口一次写对，Token 消耗下降 -44.5%'
+        },
+        diff_guards: {
+          tag: 'GUARD_GREEN · 3 个防退化绿锚点队列 (硬门禁: 绿→红 === 0)',
+          body: '样本：slice-csv-stream (+2.6%) / slice-cli-docs (+3.6%) / hist-parser-07 (+2.7%)\n全部 3×3=9 次重跑 100% 保持一次净过（green_to_red = 0），输入 Token 中位涨幅仅 +3.4%（远低于 +20% 防膨胀红线），判定 PROMOTABLE！'
+        }
+      };
+
+      const tooltip = document.getElementById('floating-tooltip');
+      const tipTag = document.getElementById('tip-tag');
+      const tipBody = document.getElementById('tip-body');
+      let hideTimer = null;
+      let activeTarget = null;
+
+      function cancelHide() {
+        if (hideTimer !== null) {
+          clearTimeout(hideTimer);
+          hideTimer = null;
+        }
+      }
+
+      function scheduleHide() {
+        cancelHide();
+        hideTimer = setTimeout(function () {
+          tooltip.classList.remove('is-visible');
+          activeTarget = null;
+        }, 200);
+      }
+
+      function positionTooltip(targetEl) {
+        const rect = targetEl.getBoundingClientRect();
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const pad = 12;
+        const gap = 10;
+
+        const tipRect = tooltip.getBoundingClientRect();
+        const tw = tipRect.width || 350;
+        const th = tipRect.height || 104;
+
+        let left = rect.left + rect.width / 2 - tw / 2;
+        if (left + tw > vw - pad) {
+          left = vw - tw - pad;
+        }
+        if (left < pad) {
+          left = pad;
+        }
+
+        let top = rect.bottom + gap;
+        if (top + th > vh - pad) {
+          const above = rect.top - th - gap;
+          top = above >= pad ? above : Math.max(pad, vh - th - pad);
+        }
+
+        tooltip.style.left = Math.round(left) + 'px';
+        tooltip.style.top = Math.round(top) + 'px';
+      }
+
+      function showTooltip(targetEl) {
+        const key = targetEl.getAttribute('data-tip');
+        const data = key && TIPS[key];
+        if (!data) return;
+
+        cancelHide();
+        activeTarget = targetEl;
+        tipTag.textContent = data.tag;
+        tipBody.textContent = data.body;
+
+        positionTooltip(targetEl);
+        tooltip.classList.add('is-visible');
+        positionTooltip(targetEl);
+      }
+
+      document.querySelectorAll('[data-tip]').forEach(function (el) {
+        el.addEventListener('mouseenter', function () {
+          showTooltip(el);
+        });
+        el.addEventListener('mouseleave', function () {
+          scheduleHide();
+        });
+        el.addEventListener('focus', function () {
+          showTooltip(el);
+        });
+        el.addEventListener('blur', function () {
+          scheduleHide();
+        });
+      });
+
+      tooltip.addEventListener('mouseenter', cancelHide);
+      tooltip.addEventListener('mouseleave', scheduleHide);
+
+      window.addEventListener('scroll', function () {
+        if (activeTarget && tooltip.classList.contains('is-visible')) {
+          positionTooltip(activeTarget);
+        }
+      }, { passive: true });
+
+      window.addEventListener('resize', function () {
+        if (activeTarget && tooltip.classList.contains('is-visible')) {
+          positionTooltip(activeTarget);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
