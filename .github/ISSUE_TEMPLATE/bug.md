@@ -1,6 +1,6 @@
 ---
 name: Bug 报告
-about: 命令报错 / 响应信封与契约不符 / 驱动调用异常 / 日志落盘问题
+about: 命令报错 / 行为与契约不符 / 产物落错位置等缺陷
 labels: bug
 ---
 
@@ -12,9 +12,9 @@ labels: bug
 
 ## 复现步骤
 
-<!-- 按实际执行顺序贴命令序列，如：
+<!-- 命令序列按实际执行顺序贴，如：
 1. `node bin/ddo-swarm.js config list --json`
-2. `node bin/ddo-swarm.js run --prompt "..." --profile agy-helium --json`
+2. `node bin/ddo-swarm.js run --prompt "..." --json`
 -->
 
 1.
@@ -22,19 +22,20 @@ labels: bug
 
 ## 期望行为
 
-<!-- 按契约/文档应该返回什么（可附响应码如 20000 / 40001 / 40402 或字段名） -->
+<!-- 按文档/契约应该是什么（附响应码或台账出处更佳） -->
 
 ## 实际行为
 
-<!-- stdout（{ code, message, data } JSON）/ stderr / exit code 三项均贴原文，不要转述 -->
+<!-- stdout（JSON）/ stderr（人话）/ exit code 三样都贴；报错原文不要转述 -->
 
 ```
 （贴在这里）
 ```
 
-## 现场片段（脱敏）
+## 运行现场
 
-<!-- 涉及配置时附脱敏后的 ~/.ddo-swarm/config.json；涉及调用时附 events.jsonl 对应 runId/callId 片段 -->
+<!-- 脱敏后的 ~/.ddo-swarm/config.json（或对应配置路径）；若涉及调用异常再附 events.jsonl 相关 runId/callId 片段 -->
 
-```json
-```
+## 最小复现
+
+<!-- 可选：能复现的最小任务输入 JSON / 配置 / 产物文件 -->
