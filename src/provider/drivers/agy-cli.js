@@ -69,6 +69,7 @@ export function composeAgyPrompt(input, promptTemplates = null) {
  *   hasStructuredOutput: boolean,
  *   terminalStatus: string | null,
  *   errorMessage: string | null,
+ *   deniedActions: string[],
  * }}
  */
 export function parseAgyStreamLine(line) {
@@ -89,6 +90,7 @@ export function parseAgyStreamLine(line) {
       hasStructuredOutput: false,
       terminalStatus: null,
       errorMessage: null,
+      deniedActions: [],
     };
   }
 
@@ -105,6 +107,7 @@ export function parseAgyStreamLine(line) {
       hasStructuredOutput: false,
       terminalStatus: null,
       errorMessage: null,
+      deniedActions: [],
     };
   }
 
@@ -128,6 +131,7 @@ export function parseAgyStreamLine(line) {
       hasStructuredOutput: false,
       terminalStatus: null,
       errorMessage: null,
+      deniedActions: [],
     };
   }
 
@@ -152,6 +156,7 @@ export function parseAgyStreamLine(line) {
         hasStructuredOutput: false,
         terminalStatus: null,
         errorMessage: null,
+        deniedActions: [],
       };
     }
 
@@ -168,6 +173,7 @@ export function parseAgyStreamLine(line) {
         hasStructuredOutput: false,
         terminalStatus: null,
         errorMessage: null,
+        deniedActions: [],
       };
     }
 
@@ -183,6 +189,7 @@ export function parseAgyStreamLine(line) {
       hasStructuredOutput: false,
       terminalStatus: null,
       errorMessage: null,
+      deniedActions: [],
     };
   }
 
@@ -195,6 +202,20 @@ export function parseAgyStreamLine(line) {
     const structuredOutput = hasStructured ? res.structured_output : null;
     const errMsg = typeof res.error === 'string' ? res.error : null;
     const resultResponse = typeof res.response === 'string' ? res.response : null;
+    const deniedActions = Array.isArray(res.denied_actions)
+      ? res.denied_actions
+          .map((item) => {
+            if (typeof item === 'string') return item.trim();
+            if (isPlainObject(item)) {
+              const display = typeof item.display_name === 'string' ? item.display_name.trim() : '';
+              const action = typeof item.action === 'string' ? item.action.trim() : '';
+              if (action && display && display !== action) return `${action}(${display})`;
+              return action || display;
+            }
+            return '';
+          })
+          .filter(Boolean)
+      : [];
     return {
       type: 'system',
       text: status ? `result status: ${status}` : 'result received',
@@ -207,6 +228,7 @@ export function parseAgyStreamLine(line) {
       hasStructuredOutput: hasStructured,
       terminalStatus: status,
       errorMessage: errMsg,
+      deniedActions,
     };
   }
 
@@ -222,6 +244,7 @@ export function parseAgyStreamLine(line) {
     hasStructuredOutput: false,
     terminalStatus: null,
     errorMessage: null,
+    deniedActions: [],
   };
 }
 
@@ -307,6 +330,8 @@ export const agyCliDriver = {
     let terminalStatus = null;
     /** @type {string | null} */
     let terminalError = null;
+    /** @type {string[]} */
+    const deniedActions = [];
 
     const procResult = await runProcess({
       command,
@@ -329,6 +354,11 @@ export const agyCliDriver = {
         if (parsed.hasStructuredOutput) structuredOutput = parsed.structuredOutput;
         if (parsed.terminalStatus) terminalStatus = parsed.terminalStatus;
         if (parsed.errorMessage) terminalError = parsed.errorMessage;
+        if (parsed.deniedActions.length > 0) {
+          for (const da of parsed.deniedActions) {
+            if (!deniedActions.includes(da)) deniedActions.push(da);
+          }
+        }
         onEvent({
           type: parsed.type,
           timestamp: new Date().toISOString(),
@@ -349,6 +379,16 @@ export const agyCliDriver = {
     const finalOutputText =
       outputText.length > 0 ? outputText : (resultResponse ?? (hasOutput ? outputText : null));
 
+    let effectiveStderrSummary = procResult.stderrSummary;
+    if (deniedActions.length > 0) {
+      const deniedTag = `denied_actions: ${deniedActions.join(', ')}`;
+      if (!effectiveStderrSummary) {
+        effectiveStderrSummary = deniedTag;
+      } else if (!effectiveStderrSummary.includes(deniedTag)) {
+        effectiveStderrSummary = `${deniedTag}\n${effectiveStderrSummary}`;
+      }
+    }
+
     /** @type {import('../../contracts/schemas.js').InvokeResultData} */
     const data = {
       runId: request.runId,
@@ -364,7 +404,7 @@ export const agyCliDriver = {
       outputText: finalOutputText,
       structuredOutput,
       usage,
-      stderrSummary: procResult.stderrSummary,
+      stderrSummary: effectiveStderrSummary,
       metadata: request.metadata ?? {},
     };
 

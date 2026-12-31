@@ -194,6 +194,19 @@ describe('agy-cli command building & NDJSON parsing', () => {
     assert.equal(plain.type, 'text');
     assert.equal(plain.raw, 'non-json plain line');
     assert.equal(plain.textDelta, 'non-json plain line');
+
+    const denied = parseAgyStreamLine(
+      JSON.stringify({
+        event: 'result',
+        result: {
+          conversation_id: 'conv-denied',
+          status: 'SUCCESS',
+          response: '',
+          denied_actions: [{ action: 'command', display_name: 'Bash' }],
+        },
+      })
+    );
+    assert.deepEqual(denied.deniedActions, ['command(Bash)']);
   });
 });
 

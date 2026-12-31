@@ -23,6 +23,8 @@ export const VALID_RUN_STATUS_FILTERS = new Set([
 export const VALID_EVENT_TYPES = new Set([
   'all',
   'flow_start',
+  'flow_resume',
+  'watchdog_recovery',
   'call_start',
   'driver_event',
   'call_end',
@@ -106,7 +108,13 @@ export function sanitizePayload(value, depth = 0) {
  * @returns {'orchestrator' | 'sub_agent' | 'verifier'}
  */
 export function classifyEventActor(eventName) {
-  if (eventName === 'flow_start' || eventName === 'span_decision' || eventName === 'flow_end') {
+  if (
+    eventName === 'flow_start' ||
+    eventName === 'flow_resume' ||
+    eventName === 'watchdog_recovery' ||
+    eventName === 'span_decision' ||
+    eventName === 'flow_end'
+  ) {
     return 'orchestrator';
   }
   if (eventName === 'span_snapshot' || eventName === 'span_eval') {
@@ -530,6 +538,7 @@ function enrichSpansWithEvents(spans, records) {
     const ceData = ce?.data && typeof ce.data === 'object' ? ce.data : {};
     const promptParsed = extractDispatchContext(cs);
     const rawOut = typeof ceData.outputText === 'string' ? ceData.outputText.trim() : null;
+    const csMeta = cs?.metadata && typeof cs.metadata === 'object' ? cs.metadata : {};
 
     return {
       ...sp,
@@ -540,6 +549,10 @@ function enrichSpansWithEvents(spans, records) {
       dispatchGoal: promptParsed.goal,
       priorFeedbackInjected: promptParsed.feedback,
       dispatchPrompt: promptParsed.raw,
+      isRecoveryStep: Boolean(csMeta.isRecoveryStep),
+      recoveryReason: typeof csMeta.recoveryReason === 'string' ? csMeta.recoveryReason : null,
+      isResumedStep: Boolean(csMeta.isResumedStep),
+      resumeGuidance: typeof csMeta.resumeGuidance === 'string' ? csMeta.resumeGuidance : null,
       agentOutput:
         rawOut && rawOut.length > MAX_STRING_CHARS
           ? `${rawOut.slice(0, MAX_STRING_CHARS)}…`
@@ -657,6 +670,9 @@ function hydrateRunAndSpans(runRow, spanRows, records = [], opts = {}) {
  */
 export function buildCreationContext(run, records, spans) {
   const flowStart = records.find((r) => r.event === 'flow_start') ?? null;
+  const flowResumes = records.filter((r) => r.event === 'flow_resume');
+  const watchdogRecoveries = records.filter((r) => r.event === 'watchdog_recovery');
+  const latestResume = flowResumes.length > 0 ? flowResumes[flowResumes.length - 1] : null;
   const flowEnd = [...records].reverse().find((r) => r.event === 'flow_end') ?? null;
   const callStarts = records.filter((r) => r.event === 'call_start');
   const callEndByCallId = new Map(
@@ -664,10 +680,15 @@ export function buildCreationContext(run, records, spans) {
   );
 
   const fsPayload = flowStart?.payload && typeof flowStart.payload === 'object' ? flowStart.payload : null;
-  const strategy =
-    fsPayload?.strategy && typeof fsPayload.strategy === 'object'
-      ? sanitizePayload(fsPayload.strategy)
-      : { mode: run.strategyMode };
+  const latestStratPayload =
+    latestResume?.payload?.strategy && typeof latestResume.payload.strategy === 'object'
+      ? latestResume.payload.strategy
+      : fsPayload?.strategy && typeof fsPayload.strategy === 'object'
+        ? fsPayload.strategy
+        : null;
+  const strategy = latestStratPayload
+    ? sanitizePayload(latestStratPayload)
+    : { mode: run.strategyMode };
 
   const flowIds = Array.isArray(fsPayload?.flowIds)
     ? fsPayload.flowIds.map((x) => String(x))
@@ -728,6 +749,8 @@ export function buildCreationContext(run, records, spans) {
     modelsUsed,
     startedAt: flowStart?.ts ?? run.startedAt,
     finishedAt: flowEnd?.ts ?? run.finishedAt,
+    resumeCount: flowResumes.length,
+    recoveryCount: watchdogRecoveries.length,
     eventCount: records.length,
     invocations: invocations.slice(0, 50),
   };

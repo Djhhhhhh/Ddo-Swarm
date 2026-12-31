@@ -14,6 +14,7 @@ import {
  * @param {{
  *   maxConsecutiveSameError?: number,
  *   maxNoChangeSteps?: number,
+ *   windowStartIndex?: number,
  * }} [strategy]
  * @returns {{
  *   shouldStop: boolean,
@@ -25,6 +26,12 @@ import {
 export function analyzePathology(spans, strategy = {}) {
   const maxSameErr = strategy.maxConsecutiveSameError ?? DEFAULT_MAX_CONSECUTIVE_SAME_ERROR;
   const maxNoChange = strategy.maxNoChangeSteps ?? DEFAULT_MAX_NO_CHANGE_STEPS;
+  const windowStart =
+    typeof strategy.windowStartIndex === 'number' &&
+    Number.isInteger(strategy.windowStartIndex) &&
+    strategy.windowStartIndex > 0
+      ? Math.min(strategy.windowStartIndex, spans.length)
+      : 0;
 
   const total = spans.length;
   if (total === 0) {
@@ -41,14 +48,23 @@ export function analyzePathology(spans, strategy = {}) {
   /** @type {string[]} */
   const pathologyFlags = [];
 
+  if (total <= windowStart) {
+    return {
+      shouldStop: false,
+      stopReason: null,
+      pathologyFlags,
+      wasteRatio,
+    };
+  }
+
   const latest = spans[total - 1];
   const latestPassed =
     latest.verdictClass === 'PASS' || latest.verdictClass === 'PASS_IMPROVED';
 
-  // 1. Consecutive identical error fingerprint at tail.
+  // 1. Consecutive identical error fingerprint at tail (within active recovery/resume window).
   if (!latestPassed && latest.errorFingerprint) {
     let streak = 0;
-    for (let i = total - 1; i >= 0; i -= 1) {
+    for (let i = total - 1; i >= windowStart; i -= 1) {
       if (spans[i].errorFingerprint === latest.errorFingerprint) {
         streak += 1;
       } else {
@@ -66,7 +82,7 @@ export function analyzePathology(spans, strategy = {}) {
     }
   }
 
-  // 2. Consecutive no-change steps (preTreeSha === postTreeSha) without passing.
+  // 2. Consecutive no-change steps (preTreeSha === postTreeSha) without passing (within active window).
   if (
     !latestPassed &&
     latest.preTreeSha !== null &&
@@ -74,7 +90,7 @@ export function analyzePathology(spans, strategy = {}) {
     latest.preTreeSha === latest.postTreeSha
   ) {
     let noChangeStreak = 0;
-    for (let i = total - 1; i >= 0; i -= 1) {
+    for (let i = total - 1; i >= windowStart; i -= 1) {
       const s = spans[i];
       const passed = s.verdictClass === 'PASS' || s.verdictClass === 'PASS_IMPROVED';
       if (

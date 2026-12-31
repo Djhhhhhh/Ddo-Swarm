@@ -441,6 +441,59 @@ describe('Antigravity plugin data-reader, MCP App stdio server & standalone inst
       assert.equal(customDetail.detail.run.title, '自定义结构化标题');
       assert.equal(customDetail.detail.run.goal, '自定义结构化目标');
       assert.equal(customDetail.detail.spans[1].priorFeedbackInjected, '自定义上一步反馈');
+
+      // Append flow_resume & watchdog_recovery events and verify reader + bundled dashboard UI
+      const maxSeq = customLines.reduce((m, r) => Math.max(m, r.seq ?? 0), 0);
+      const extraRecords = [
+        ...customLines,
+        {
+          seq: maxSeq + 1,
+          ts: new Date().toISOString(),
+          runId: climbRunId,
+          callId: 'flow',
+          event: 'watchdog_recovery',
+          payload: { attempt: 1, maxAttempts: 1, stopReason: 'no_change_loop', fromProfile: 'stub', toProfile: 'stub' },
+        },
+        {
+          seq: maxSeq + 2,
+          ts: new Date().toISOString(),
+          runId: climbRunId,
+          callId: 'flow',
+          event: 'flow_resume',
+          payload: { resumedFromStep: 4, bestTreeSha: 'abc12345', resetToBest: false },
+        },
+      ];
+      fs.writeFileSync(
+        legacyLogPath,
+        extraRecords.map((r) => JSON.stringify(r)).join('\n') + '\n',
+        'utf8'
+      );
+
+      const resumedDetail = getSwarmRunDetail(climbRunId, { swarmHome: tmpHome });
+      assert.equal(resumedDetail.code, OBSERVER_CODES.OK);
+      assert.equal(resumedDetail.detail.creation.recoveryCount, 1);
+      assert.equal(resumedDetail.detail.creation.resumeCount, 1);
+
+      const recEvents = getSwarmRunEvents(climbRunId, {
+        swarmHome: tmpHome,
+        eventType: 'watchdog_recovery',
+      });
+      assert.equal(recEvents.code, OBSERVER_CODES.OK);
+      assert.equal(recEvents.eventsPage.events.length, 1);
+      assert.equal(recEvents.eventsPage.events[0].actorRole, 'orchestrator');
+
+      const builtHtml = fs.readFileSync(
+        path.join(REPO_ROOT, 'plugins', 'antigravity', 'dist', 'dashboard.html'),
+        'utf8'
+      );
+      const srcUi = fs.readFileSync(
+        path.join(REPO_ROOT, 'plugins', 'antigravity', 'ui', 'src', 'app.js'),
+        'utf8'
+      );
+      assert.ok(builtHtml.includes('btn-resume-run'));
+      assert.ok(builtHtml.includes('ddo-swarm flow --resume'));
+      assert.ok(srcUi.includes('原 Run 续跑'));
+      assert.ok(srcUi.includes('不要询问底层策略参数'));
     } finally {
       fs.rmSync(tmpHome, { recursive: true, force: true });
     }

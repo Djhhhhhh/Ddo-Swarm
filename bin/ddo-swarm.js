@@ -32,9 +32,11 @@ const USAGE_TEXT = `Usage:
     [--timeout <ms>] [--json]
 
   ddo-swarm flow --spec <flow.json|->
+    [--resume <runId>] [--reset-to-best] [--guidance <text>]
     [--profile <name>] [--model <model>] [--cwd <dir>] [--config <path>]
     [--log-dir <dir>] [--ledger <path>] [--max-steps <n>] [--timebox <ms>]
-    [--strategy ratchet|window] [--window-size <n>] [--no-snapshot]
+    [--strategy ratchet|window] [--window-size <n>]
+    [--max-recovery <n>] [--fallback-profile <name>...] [--no-snapshot]
     [--json]
 
   ddo-swarm inspect [<runId|spanId>] [--ledger <path>] [--json]
@@ -88,6 +90,23 @@ function parsePositiveInt(flag, raw) {
   const num = Number(raw);
   if (!Number.isInteger(num) || num <= 0) {
     throw { code: RESPONSE_CODES.CLI_USAGE_ERROR, message: `${flag} must be a positive integer` };
+  }
+  return num;
+}
+
+/**
+ * Parse a non-negative integer flag value.
+ * @param {string} flag
+ * @param {string} raw
+ * @returns {number}
+ */
+function parseNonNegativeInt(flag, raw) {
+  if (!/^\d+$/.test(raw)) {
+    throw { code: RESPONSE_CODES.CLI_USAGE_ERROR, message: `${flag} must be a non-negative integer` };
+  }
+  const num = Number(raw);
+  if (!Number.isInteger(num) || num < 0) {
+    throw { code: RESPONSE_CODES.CLI_USAGE_ERROR, message: `${flag} must be a non-negative integer` };
   }
   return num;
 }
@@ -640,10 +659,11 @@ function formatInspectText(env) {
  */
 async function handleFlow(rest) {
   const asJsonRaw = rest.includes('--json');
-  const boolFlags = new Set(['no-snapshot', 'json', 'help']);
+  const boolFlags = new Set(['no-snapshot', 'reset-to-best', 'json', 'help']);
+  const arrayFlags = new Set(['fallback-profile']);
   let parsed;
   try {
-    parsed = parseArgs(rest, boolFlags);
+    parsed = parseArgs(rest, boolFlags, arrayFlags);
   } catch (err) {
     const e = /** @type {any} */ (err);
     return emit(
@@ -724,6 +744,15 @@ async function handleFlow(rest) {
       if (flags['window-size'] !== undefined) {
         strategyPatch.windowSize = parsePositiveInt('--window-size', flags['window-size']);
       }
+      if (flags['max-recovery'] !== undefined) {
+        strategyPatch.maxRecoveryAttempts = parseNonNegativeInt(
+          '--max-recovery',
+          flags['max-recovery']
+        );
+      }
+      if (flags['fallback-profile'] !== undefined) {
+        strategyPatch.fallbackProfiles = flags['fallback-profile'];
+      }
       if (flags.strategy !== undefined) strategyPatch.mode = flags.strategy;
     }
   } catch (err) {
@@ -741,9 +770,22 @@ async function handleFlow(rest) {
   }
   const { config, configPath, source } = /** @type {any} */ (loaded.data);
 
+  const effectiveResumeId = flags.resume ?? specObj.resumeRunId ?? null;
+  const effectiveCwd =
+    flags.cwd !== undefined
+      ? flags.cwd
+      : specObj.cwd !== undefined
+        ? specObj.cwd
+        : effectiveResumeId
+          ? undefined
+          : process.cwd();
+
   const flowRequest = {
     ...specObj,
-    cwd: flags.cwd ?? specObj.cwd ?? process.cwd(),
+    ...(effectiveResumeId ? { resumeRunId: effectiveResumeId } : {}),
+    ...(flags['reset-to-best'] ? { resetToBest: true } : {}),
+    ...(flags.guidance !== undefined ? { resumeGuidance: flags.guidance } : {}),
+    cwd: effectiveCwd,
     profileName: flags.profile ?? specObj.profileName ?? null,
     model: flags.model ?? specObj.model ?? null,
     strategy: strategyPatch,

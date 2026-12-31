@@ -140,6 +140,8 @@ const TOOLS = [
           enum: [
             'all',
             'flow_start',
+            'flow_resume',
+            'watchdog_recovery',
             'call_start',
             'driver_event',
             'call_end',

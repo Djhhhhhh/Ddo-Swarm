@@ -678,6 +678,33 @@ export function validateFlowRunRequest(value) {
   if (value.runId !== undefined && value.runId !== null && (!isNonEmptyString(value.runId) || !SAFE_ID_RE.test(value.runId))) {
     errors.push('runId must be a safe identifier or null');
   }
+  if (
+    value.resumeRunId !== undefined &&
+    value.resumeRunId !== null &&
+    (!isNonEmptyString(value.resumeRunId) || !SAFE_ID_RE.test(value.resumeRunId))
+  ) {
+    errors.push('resumeRunId must be a safe identifier or null');
+  }
+  if (
+    isNonEmptyString(value.runId) &&
+    isNonEmptyString(value.resumeRunId) &&
+    value.runId !== value.resumeRunId
+  ) {
+    errors.push('runId and resumeRunId cannot specify different IDs');
+  }
+  if (value.resetToBest !== undefined && typeof value.resetToBest !== 'boolean') {
+    errors.push('resetToBest must be a boolean');
+  }
+  if (value.resetToBest === true && !isNonEmptyString(value.resumeRunId)) {
+    errors.push('resetToBest requires resumeRunId');
+  }
+  if (
+    value.resumeGuidance !== undefined &&
+    value.resumeGuidance !== null &&
+    !isNonEmptyString(value.resumeGuidance)
+  ) {
+    errors.push('resumeGuidance must be a non-empty string or null');
+  }
   if (!isNonEmptyString(value.cwd) || !path.isAbsolute(value.cwd)) {
     errors.push('cwd must be an absolute directory path');
   }
@@ -734,6 +761,17 @@ export function validateFlowRunRequest(value) {
       }
       if (s.maxNoChangeSteps !== undefined && !isPositiveInt(s.maxNoChangeSteps)) {
         errors.push('strategy.maxNoChangeSteps must be a positive integer');
+      }
+      if (s.maxRecoveryAttempts !== undefined && !isNonNegativeInt(s.maxRecoveryAttempts)) {
+        errors.push('strategy.maxRecoveryAttempts must be a non-negative integer');
+      }
+      if (s.fallbackProfiles !== undefined) {
+        if (
+          !Array.isArray(s.fallbackProfiles) ||
+          s.fallbackProfiles.some((p) => !isNonEmptyString(p))
+        ) {
+          errors.push('strategy.fallbackProfiles must be an array of non-empty strings');
+        }
       }
       if (s.stopOnPass !== undefined && typeof s.stopOnPass !== 'boolean') {
         errors.push('strategy.stopOnPass must be a boolean');

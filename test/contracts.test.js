@@ -5,6 +5,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { RESPONSE_CODES, createEnvelope } from '../src/contracts/schemas.js';
 import {
+  validateFlowRunRequest,
   validateInvokeEvent,
   validateInvokeRequest,
   validateInvokeResultData,
@@ -172,7 +173,39 @@ describe('contracts & validation', () => {
       payload: createEnvelope(RESPONSE_CODES.OK, 'ok', resData),
     };
     assert.equal(validateLogRecord(logRec).valid, true);
+    assert.equal(validateLogRecord({ ...logRec, event: 'flow_resume', payload: { runId: 'run-1' } }).valid, true);
+    assert.equal(validateLogRecord({ ...logRec, event: 'watchdog_recovery', payload: { attempt: 1 } }).valid, true);
     assert.equal(validateLogRecord({ ...logRec, event: 'unknown' }).valid, false);
+
+    // FlowRunRequest resume & recovery fields validation
+    const baseFlowReq = {
+      cwd: '/tmp',
+      flow: { id: 'f1', prompt: 'do work' },
+      eval: { command: 'node', args: ['-v'] },
+    };
+    assert.equal(
+      validateFlowRunRequest({
+        ...baseFlowReq,
+        resumeRunId: 'run-prev-1',
+        resetToBest: true,
+        resumeGuidance: 'check error',
+        strategy: { maxRecoveryAttempts: 2, fallbackProfiles: ['stub'] },
+      }).valid,
+      true
+    );
+    assert.equal(validateFlowRunRequest({ ...baseFlowReq, resetToBest: true }).valid, false);
+    assert.equal(
+      validateFlowRunRequest({ ...baseFlowReq, runId: 'a', resumeRunId: 'b' }).valid,
+      false
+    );
+    assert.equal(
+      validateFlowRunRequest({ ...baseFlowReq, strategy: { maxRecoveryAttempts: -1 } }).valid,
+      false
+    );
+    assert.equal(
+      validateFlowRunRequest({ ...baseFlowReq, strategy: { fallbackProfiles: [''] } }).valid,
+      false
+    );
   });
 });
 

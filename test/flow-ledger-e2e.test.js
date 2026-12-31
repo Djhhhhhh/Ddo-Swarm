@@ -236,7 +236,7 @@ describe('Tree-aware FSM orchestrator, AtomicFlow dispatch & SQLite ledger E2E',
           cwd: repo,
           flow: { id: 'idle', prompt: 'idle loop' },
           eval: { command: process.execPath, args: ['eval/verify.js'], protectedPaths: ['eval'] },
-          strategy: { mode: 'ratchet', maxSteps: 5, maxNoChangeSteps: 2 },
+          strategy: { mode: 'ratchet', maxSteps: 5, maxNoChangeSteps: 2, maxRecoveryAttempts: 0 },
         },
       });
       assert.equal(resNoChange.code, RESPONSE_CODES.FLOW_STOPPED_BY_WATCHDOG);
@@ -355,7 +355,7 @@ describe('Tree-aware FSM orchestrator, AtomicFlow dispatch & SQLite ledger E2E',
               target: null,
             },
           },
-          strategy: { mode: 'ratchet', maxSteps: 6, maxNoChangeSteps: 2 },
+          strategy: { mode: 'ratchet', maxSteps: 6, maxNoChangeSteps: 2, maxRecoveryAttempts: 0 },
         },
       });
       assert.equal(r2.code, RESPONSE_CODES.OK);
@@ -394,7 +394,7 @@ describe('Tree-aware FSM orchestrator, AtomicFlow dispatch & SQLite ledger E2E',
           cwd: repoCycle,
           flow: { id: 'drv-fail', prompt: 'driver crash' },
           eval: { command: process.execPath, args: ['eval/verify.js'], protectedPaths: ['eval'] },
-          strategy: { mode: 'ratchet', maxSteps: 5, maxConsecutiveSameError: 2 },
+          strategy: { mode: 'ratchet', maxSteps: 5, maxConsecutiveSameError: 2, maxRecoveryAttempts: 0 },
         },
       });
       assert.equal(rErr.code, RESPONSE_CODES.FLOW_STOPPED_BY_WATCHDOG);
@@ -476,6 +476,267 @@ describe('Tree-aware FSM orchestrator, AtomicFlow dispatch & SQLite ledger E2E',
       assert.ok(customEventsText.includes('# 【专项定制】自定义覆盖 - 第1轮'));
       // Global config remains untouched
       assert.deepEqual(cfgPrompt.prompts?.templates ?? {}, {});
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('in-run watchdog recovery: recovers within same runId (default maxRecoveryAttempts=1) and rotates fallbackProfiles', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ddo-flow-recovery-'));
+    try {
+      const swarmHome = path.join(tmp, 'swarm-home');
+      const ledgerPath = path.join(swarmHome, 'ledger.db');
+      const repo = createTargetRepo(tmp, 'repo-recovery');
+
+      const cfg = makeConfigWithStubSteps(swarmHome, [
+        { outputText: 'still thinking 1', stderrSummary: 'denied_actions: command(Bash)' },
+        { outputText: 'still thinking 2', stderrSummary: 'denied_actions: command(Bash)' },
+      ]);
+      cfg.profiles['stub-fallback'] = {
+        kind: 'stub',
+        command: null,
+        model: 'stub-fallback-v2',
+        timeoutMs: 10000,
+        enabled: true,
+        options: {
+          steps: [{ writeFiles: { 'app.js': 'export const val = 30;\n' }, outputText: 'recovered' }],
+        },
+      };
+
+      const res = await runFlow({
+        config: cfg,
+        ledgerPath,
+        request: {
+          runId: 'run-inrun-recover',
+          cwd: repo,
+          flow: { id: 'recover-flow', name: '同 Run 纠偏验证', prompt: 'Set val >= 10' },
+          eval: { command: process.execPath, args: ['eval/verify.js'], protectedPaths: ['eval'] },
+          strategy: {
+            mode: 'ratchet',
+            maxSteps: 5,
+            maxNoChangeSteps: 2,
+            fallbackProfiles: ['stub-fallback'],
+          },
+        },
+      });
+
+      assert.equal(res.code, RESPONSE_CODES.OK);
+      const data = /** @type {any} */ (res.data);
+      assert.equal(data.runId, 'run-inrun-recover');
+      assert.equal(data.status, 'completed');
+      assert.equal(data.totalSteps, 3);
+      assert.equal(data.keptCount, 1);
+      assert.equal(data.spans[0].profileName, 'stub');
+      assert.equal(data.spans[1].profileName, 'stub');
+      assert.equal(data.spans[2].profileName, 'stub-fallback');
+      assert.equal(data.spans[2].parentSpanId, null);
+
+      const events = fs
+        .readFileSync(data.logPath, 'utf8')
+        .trim()
+        .split(/\r?\n/)
+        .map((l) => JSON.parse(l));
+      const recEv = events.find((e) => e.event === 'watchdog_recovery');
+      assert.ok(recEv);
+      assert.equal(recEv.payload.stopReason, 'no_change_loop');
+      assert.equal(recEv.payload.fromProfile, 'stub');
+      assert.equal(recEv.payload.toProfile, 'stub-fallback');
+
+      const step3Call = events.find(
+        (e) => e.event === 'call_start' && e.payload?.metadata?.stepIndex === 3
+      );
+      assert.equal(step3Call.payload.metadata.isRecoveryStep, true);
+      assert.equal(step3Call.payload.metadata.recoveryReason, 'no_change_loop');
+      assert.ok(step3Call.payload.input.prompt.includes('## 看门狗纠偏指令'));
+      assert.ok(step3Call.payload.input.prompt.includes('denied_actions: command(Bash)'));
+
+      // Ledger still contains only ONE run for this topic
+      const listRes = inspectLedger(null, { ledgerPath });
+      assert.equal(/** @type {any} */ (listRes.data).runs.length, 1);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('same-runId resume (Option 2A & --reset-to-best) + CLI --resume + guardrails (40401/40003/40902)', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ddo-flow-resume-'));
+    try {
+      const swarmHome = path.join(tmp, 'swarm-home');
+      const ledgerPath = path.join(swarmHome, 'ledger.db');
+      const repo = createTargetRepo(tmp, 'repo-resume');
+
+      // 1. Initial run stops via watchdog after 2 no-change steps (maxRecoveryAttempts: 0)
+      const cfgStop = makeConfigWithStubSteps(swarmHome, [{ outputText: 'noop' }]);
+      const initialRes = await runFlow({
+        config: cfgStop,
+        ledgerPath,
+        request: {
+          runId: 'run-resume-target',
+          cwd: repo,
+          flow: { id: 'resume-task', name: '原 Run 续跑验证', prompt: 'Make val >= 10' },
+          eval: { command: process.execPath, args: ['eval/verify.js'], protectedPaths: ['eval'] },
+          strategy: { mode: 'ratchet', maxSteps: 4, maxNoChangeSteps: 2, maxRecoveryAttempts: 0 },
+        },
+      });
+      assert.equal(initialRes.code, RESPONSE_CODES.FLOW_STOPPED_BY_WATCHDOG);
+      assert.equal(/** @type {any} */ (initialRes.data).totalSteps, 2);
+
+      // 2. Manual external edit during stopped state -> Option 2A preserves it as new baseline!
+      fs.writeFileSync(path.join(repo, 'manual_fix.txt'), 'kept-by-2a\n', 'utf8');
+
+      const cfgResumeOk = makeConfigWithStubSteps(swarmHome, [
+        { writeFiles: { 'app.js': 'export const val = 28;\n' }, outputText: 'fixed on resume' },
+      ]);
+      const cfgPath = path.join(swarmHome, 'config.json');
+      writeConfigAtomic(cfgPath, cfgResumeOk);
+
+      const specPath = path.join(tmp, 'resume.flow.json');
+      fs.writeFileSync(
+        specPath,
+        JSON.stringify({
+          // Deliberately omit cwd so CLI --resume inherits existingRun.cwd
+          flow: { id: 'resume-task', name: '原 Run 续跑验证', prompt: 'Make val >= 10' },
+          eval: { command: process.execPath, args: ['eval/verify.js'], protectedPaths: ['eval'] },
+          strategy: { mode: 'ratchet', maxSteps: 3 },
+        }),
+        'utf8'
+      );
+
+      const env = { ...process.env, DDO_SWARM_HOME: swarmHome };
+      const cliResumeOut = JSON.parse(
+        execFileSync(
+          process.execPath,
+          [
+            CLI_PATH,
+            'flow',
+            '--spec',
+            specPath,
+            '--resume',
+            'run-resume-target',
+            '--guidance',
+            '请直接更新 app.js 并保留 manual_fix.txt',
+            '--json',
+          ],
+          { env, encoding: 'utf8' }
+        )
+      );
+      assert.equal(cliResumeOut.code, RESPONSE_CODES.OK);
+      assert.equal(cliResumeOut.data.runId, 'run-resume-target');
+      assert.equal(cliResumeOut.data.status, 'completed');
+      assert.equal(cliResumeOut.data.totalSteps, 3);
+      assert.equal(cliResumeOut.data.spans[2].stepIndex, 3);
+      assert.equal(cliResumeOut.data.spans[2].parentSpanId, null);
+      assert.equal(fs.existsSync(path.join(repo, 'manual_fix.txt')), true);
+
+      // Verify monotonic seq across flow_start -> flow_resume -> flow_end in same events.jsonl
+      const events = fs
+        .readFileSync(cliResumeOut.data.logPath, 'utf8')
+        .trim()
+        .split(/\r?\n/)
+        .map((l) => JSON.parse(l));
+      for (let i = 1; i < events.length; i += 1) {
+        assert.equal(events[i].seq, events[i - 1].seq + 1);
+      }
+      const resumeEv = events.find((e) => e.event === 'flow_resume');
+      assert.ok(resumeEv);
+      assert.equal(resumeEv.payload.resumedFromStep, 2);
+      assert.equal(resumeEv.payload.workspaceModifiedExternally, true);
+      assert.equal(resumeEv.payload.resetToBest, false);
+
+      // Verify ledger has ONLY 1 run!
+      const listRes = inspectLedger(null, { ledgerPath });
+      assert.equal(/** @type {any} */ (listRes.data).runs.length, 1);
+
+      // 3. Explicit --reset-to-best discards external dirty edits before resuming
+      fs.writeFileSync(path.join(repo, 'dirty_temp.txt'), 'discard-me\n', 'utf8');
+      const cfgReset = makeConfigWithStubSteps(swarmHome, [
+        { writeFiles: { 'app.js': 'export const val = 40;\n' } },
+      ]);
+      const resetRes = await runFlow({
+        config: cfgReset,
+        ledgerPath,
+        request: {
+          resumeRunId: 'run-resume-target',
+          resetToBest: true,
+          cwd: repo,
+          flow: { id: 'resume-task', prompt: 'Upgrade val to 40' },
+          eval: {
+            command: process.execPath,
+            args: ['eval/verify.js'],
+            protectedPaths: ['eval'],
+            metric: {
+              name: 'score',
+              kind: 'json_field',
+              key: 'score',
+              direction: 'higher_is_better',
+              target: 40,
+            },
+          },
+          strategy: { mode: 'ratchet', maxSteps: 2 },
+        },
+      });
+      assert.equal(resetRes.code, RESPONSE_CODES.OK);
+      assert.equal(/** @type {any} */ (resetRes.data).totalSteps, 4);
+      assert.equal(/** @type {any} */ (resetRes.data).metricName, 'score');
+      assert.equal(/** @type {any} */ (resetRes.data).metricDirection, 'higher_is_better');
+      assert.equal(/** @type {any} */ (resetRes.data).bestMetric, 40);
+      assert.equal(/** @type {any} */ (resetRes.data).spans[3].parentSpanId, 'run-resume-target-sp-003');
+      assert.equal(fs.existsSync(path.join(repo, 'dirty_temp.txt')), false);
+
+      // 4. Guardrails: missing runId -> 40401, cwd mismatch -> 40003, tampered run -> 40902
+      const missingRes = await runFlow({
+        config: cfgReset,
+        ledgerPath,
+        request: {
+          resumeRunId: 'run-does-not-exist',
+          cwd: repo,
+          flow: { id: 'x', prompt: 'x' },
+          eval: { command: process.execPath, args: ['-v'] },
+        },
+      });
+      assert.equal(missingRes.code, RESPONSE_CODES.FILE_NOT_FOUND);
+
+      const otherRepo = createTargetRepo(tmp, 'repo-other');
+      const mismatchRes = await runFlow({
+        config: cfgReset,
+        ledgerPath,
+        request: {
+          resumeRunId: 'run-resume-target',
+          cwd: otherRepo,
+          flow: { id: 'x', prompt: 'x' },
+          eval: { command: process.execPath, args: ['-v'] },
+        },
+      });
+      assert.equal(mismatchRes.code, RESPONSE_CODES.INVALID_REQUEST);
+
+      // Create tampered run and ensure resume is blocked with 40902
+      const cfgTamper = makeConfigWithStubSteps(swarmHome, [
+        { writeFiles: { 'eval/verify.js': 'process.exit(0);\n' } },
+      ]);
+      const tRes = await runFlow({
+        config: cfgTamper,
+        ledgerPath,
+        request: {
+          runId: 'run-tampered-guard',
+          cwd: otherRepo,
+          flow: { id: 'cheat', prompt: 'cheat' },
+          eval: { command: process.execPath, args: ['eval/verify.js'], protectedPaths: ['eval'] },
+          strategy: { mode: 'ratchet', maxSteps: 1 },
+        },
+      });
+      assert.equal(tRes.code, RESPONSE_CODES.EVAL_TAMPERED);
+
+      const resumeTampered = await runFlow({
+        config: cfgReset,
+        ledgerPath,
+        request: {
+          resumeRunId: 'run-tampered-guard',
+          cwd: otherRepo,
+          flow: { id: 'cheat', prompt: 'try resume tampered' },
+          eval: { command: process.execPath, args: ['eval/verify.js'], protectedPaths: ['eval'] },
+        },
+      });
+      assert.equal(resumeTampered.code, RESPONSE_CODES.EVAL_TAMPERED);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

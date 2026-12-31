@@ -242,7 +242,11 @@ function buildPipelineDagSvg(run, spans, focusedSpanId) {
     );
 
     const isSel = sp.spanId === focusedSpanId;
-    const topLabel = sp.metricValue != null ? `#${sp.stepIndex} · ${sp.metricValue}` : `#${sp.stepIndex}`;
+    const stepTag = sp.isResumedStep ? ' · 续跑' : sp.isRecoveryStep ? ' · 纠偏' : '';
+    const topLabel =
+      sp.metricValue != null
+        ? `#${sp.stepIndex} · ${sp.metricValue}${stepTag}`
+        : `#${sp.stepIndex}${stepTag}`;
     const subLabel =
       sp.taintRole === 'TAMPER_QUARANTINED'
         ? '作弊拦截'
@@ -426,12 +430,17 @@ function renderAllStepsTimeline(spans) {
           ? `Step #${stepIndexBySpanId.get(sp.parentSpanId)}`
           : sp.parentSpanId
         : '初始代码树';
+      const stepOriginTag = sp.isResumedStep
+        ? ' · 原地续跑'
+        : sp.isRecoveryStep
+          ? ` · 看门狗纠偏(${sp.recoveryReason ?? 'watchdog'})`
+          : '';
       return `
         <article id="step-${esc(sp.spanId)}" class="step-block ${isFocused ? 'focused' : ''}">
           <div class="step-head">
             <div class="step-head-left">
               <span class="dot ${tm.dot}"></span>
-              <span class="step-num">Step #${sp.stepIndex} · ${esc(tm.label)}</span>
+              <span class="step-num">Step #${sp.stepIndex} · ${esc(tm.label)}${esc(stepOriginTag)}</span>
               <span class="step-reason">${esc(sp.taintReason)}</span>
             </div>
             ${canCtx ? `<button class="ghost-btn cta btn-attach-step" data-span-id="${esc(sp.spanId)}">发给对话排查 →</button>` : ''}
@@ -440,6 +449,11 @@ function renderAllStepsTimeline(spans) {
             <div class="col">
               <div class="col-head"><span class="dot accent"></span><span>主流程派发输入</span></div>
               <div class="col-meta">阶段 ${esc(sp.flowId)} · 基于 ${esc(parentLabel)}</div>
+              ${
+                sp.resumeGuidance
+                  ? `<div class="col-feedback">续跑补充指令：${esc(sp.resumeGuidance)}</div>`
+                  : ''
+              }
               ${
                 sp.priorFeedbackInjected
                   ? `<div class="col-feedback">带入上一步反馈：${esc(sp.priorFeedbackInjected)}</div>`
@@ -480,6 +494,12 @@ function summarizeEventBrief(ev) {
   const p = ev.payload ?? {};
   if (ev.event === 'flow_start') {
     return `策略=${p.strategy?.mode ?? '—'} · 阶段=${(p.flowIds ?? []).join(',')} · 初始树=${shortSha(p.initialTreeSha)}`;
+  }
+  if (ev.event === 'flow_resume') {
+    return `从 Step #${p.resumedFromStep ?? 0} 原地续跑 · 基线=${shortSha(p.bestTreeSha)}${p.workspaceModifiedExternally ? '（保留外部手改）' : ''}${p.resetToBest ? '（已复位至最优树）' : ''}`;
+  }
+  if (ev.event === 'watchdog_recovery') {
+    return `第 ${p.attempt ?? 1}/${p.maxAttempts ?? 1} 次同 Run 纠偏 (${p.stopReason ?? 'watchdog'}) · ${p.fromProfile ?? '—'} → ${p.toProfile ?? '—'}`;
   }
   if (ev.event === 'call_start') {
     return `派发 Step #${p.metadata?.stepIndex ?? p.attempt ?? '?'} → ${p.profileName ?? '—'} (${ev.callId ?? '—'})`;
@@ -759,13 +779,31 @@ async function requestNewRunInChat() {
       content: [
         {
           type: 'text',
-          text: '请使用 ddo-swarm skill 帮我在当前项目配置 flow.json 并启动一次 Ddo-Swarm 自主运行。先问我本次任务目标和验收命令。',
+          text: '请使用 ddo-swarm skill 帮我在当前项目启动一次 Ddo-Swarm 自主运行。我只需说明任务目标，请你先只读勘察项目自动推导客观 eval 与默认配置并直接起跑，仅在需求有重大方向歧义或无法定义 eval 时再向我提问，不要询问底层策略参数。',
         },
       ],
     });
-    setToast('已在对话中发起新任务引导');
+    setToast('已在对话中发起目标优先启动引导');
   } catch (err) {
     setToast(`无法发起对话引导：${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+async function requestResumeRunInChat(run) {
+  if (!run) return;
+  try {
+    await app.sendMessage({
+      role: 'user',
+      content: [
+        {
+          type: 'text',
+          text: `请使用 ddo-swarm skill 诊断并原地续跑已有任务 ${run.title}（runId=${run.runId}，当前状态=${run.status}/${run.stopReason ?? '—'}，仓库=${run.cwd}）。请先用 get_run_detail 查清熔断/失败根因，修正问题后务必使用 \`ddo-swarm flow --resume ${run.runId}\` 在原 run 内继续派发执行，严禁新建同名 run。`,
+        },
+      ],
+    });
+    setToast(`已在对话中发起原 Run 续跑（${run.runId}）`);
+  } catch (err) {
+    setToast(`无法发起原 Run 续跑：${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
@@ -843,6 +881,7 @@ function render() {
           <span class="dot ${activeCount > 0 ? 'accent pulse' : 'ok pulse'}"></span>
           <span>${activeCount > 0 ? '运行中 · 实时同步' : '实时监测中'}</span>
         </span>
+        ${canMsg && curRun && (curRun.status === 'stopped' || curRun.status === 'failed') ? '<button id="btn-resume-run" class="ghost-btn cta">▶ 原 Run 续跑</button>' : ''}
         ${canMsg ? '<button id="btn-new-run" class="ghost-btn cta">+ 发起运行</button>' : ''}
       </div>
     </header>
@@ -985,7 +1024,7 @@ function render() {
         <div class="kv-grid">
           <div><div class="kv-k">目标仓库 (cwd)</div><div class="kv-v">${esc(curCreation?.cwd ?? curRun.cwd)}</div></div>
           <div><div class="kv-k">步数上限 / 时间盒</div><div class="kv-v">maxSteps=${esc(strat.maxSteps ?? '—')} · timebox=${strat.timeboxMs ? `${Math.round(strat.timeboxMs / 1000)}s` : '—'}</div></div>
-          <div><div class="kv-k">看门狗阈值</div><div class="kv-v">同错=${esc(strat.maxConsecutiveSameError ?? '—')} · 无变更=${esc(strat.maxNoChangeSteps ?? '—')}</div></div>
+          <div><div class="kv-k">看门狗阈值与自愈</div><div class="kv-v">同错=${esc(strat.maxConsecutiveSameError ?? '—')} · 无变更=${esc(strat.maxNoChangeSteps ?? '—')} · 自动纠偏=${esc(strat.maxRecoveryAttempts ?? 0)}次（已纠偏 ${curCreation?.recoveryCount ?? 0} / 续跑 ${curCreation?.resumeCount ?? 0}）</div></div>
           <div><div class="kv-k">无损快照 / 目标指标</div><div class="kv-v">${curCreation?.enableSnapshot ? '开启' : '关闭'} · ${curRun.metricName ? `${esc(curRun.metricName)} (${esc(curRun.metricDirection ?? '')})` : '无数值指标'}</div></div>
         </div>
         <div class="scroll-x">
@@ -1060,6 +1099,14 @@ function bindEvents() {
   const newBtn = document.getElementById('btn-new-run');
   if (newBtn) {
     newBtn.addEventListener('click', () => requestNewRunInChat());
+  }
+
+  const resumeBtn = document.getElementById('btn-resume-run');
+  if (resumeBtn) {
+    resumeBtn.addEventListener('click', () => {
+      const curRun = state.detail?.run ?? state.overview?.runs?.[0] ?? null;
+      if (curRun) requestResumeRunInChat(curRun);
+    });
   }
 
   document.querySelectorAll('[data-jump-span]').forEach((el) => {

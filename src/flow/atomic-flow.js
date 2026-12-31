@@ -32,6 +32,8 @@ function truncateMetaText(text, limit = MAX_META_TEXT) {
  *   metricDirection: string | null,
  *   lastFeedback: string | null,
  *   lastVerdictClass: string | null,
+ *   recoveryContext?: { attempt: number, maxAttempts: number, reason: string, guidance: string } | null,
+ *   resumeGuidance?: string | null,
  * }} ctx
  * @param {Record<string, string> | null} [promptTemplates]
  * @returns {import('../contracts/schemas.js').TaskInput}
@@ -87,6 +89,25 @@ export function buildDispatchedTaskInput(flowSpec, ctx, promptTemplates = null) 
     );
   }
 
+  if (ctx.recoveryContext) {
+    blocks.push(
+      renderPromptTemplate(tpl['dispatch.recoverySection'], {
+        attempt: ctx.recoveryContext.attempt,
+        maxAttempts: ctx.recoveryContext.maxAttempts,
+        reason: ctx.recoveryContext.reason,
+        guidance: ctx.recoveryContext.guidance,
+      })
+    );
+  }
+
+  if (ctx.resumeGuidance) {
+    blocks.push(
+      renderPromptTemplate(tpl['dispatch.resumeSection'], {
+        guidance: ctx.resumeGuidance,
+      })
+    );
+  }
+
   return {
     prompt: blocks.join('\n\n'),
     systemPrompt: flowSpec.systemPrompt ?? null,
@@ -109,12 +130,16 @@ export function buildDispatchedTaskInput(flowSpec, ctx, promptTemplates = null) 
  *   cwd: string,
  *   defaultProfileName: string,
  *   defaultModel: string | null,
+ *   profileNameOverride?: string | null,
  *   sessionId: string | null,
  *   enableSnapshot: boolean,
  *   beforeDigests: Map<string, string> | null,
  *   bestMetric: number | null,
  *   lastFeedback: string | null,
  *   lastVerdictClass: string | null,
+ *   recoveryContext?: { attempt: number, maxAttempts: number, reason: string, guidance: string } | null,
+ *   isResumedStep?: boolean,
+ *   resumeGuidance?: string | null,
  *   promptLocale?: string | null,
  *   promptTemplates?: Record<string, string> | null,
  *   signal: AbortSignal | null,
@@ -125,8 +150,10 @@ export function buildDispatchedTaskInput(flowSpec, ctx, promptTemplates = null) 
 export async function executeAtomicFlowStep(opts) {
   const startMs = Date.now();
   const callId = generateId('call');
-  const profileName = opts.flowSpec.profileName ?? opts.defaultProfileName;
-  const model = opts.flowSpec.model ?? opts.defaultModel ?? null;
+  const stageDefaultProfile = opts.flowSpec.profileName ?? opts.defaultProfileName;
+  const profileName = opts.profileNameOverride ?? stageDefaultProfile;
+  const profileSwitched = Boolean(opts.profileNameOverride && opts.profileNameOverride !== stageDefaultProfile);
+  const model = profileSwitched ? null : (opts.flowSpec.model ?? opts.defaultModel ?? null);
   const tpl = opts.promptTemplates ?? getDefaultPromptTemplates();
   const promptLocale = opts.promptLocale ?? DEFAULT_PROMPT_LOCALE;
 
@@ -157,6 +184,8 @@ export async function executeAtomicFlowStep(opts) {
       metricDirection: opts.evalConfig.metric?.direction ?? null,
       lastFeedback: opts.lastFeedback,
       lastVerdictClass: opts.lastVerdictClass,
+      recoveryContext: opts.recoveryContext ?? null,
+      resumeGuidance: opts.resumeGuidance ?? null,
     },
     tpl
   );
@@ -178,6 +207,10 @@ export async function executeAtomicFlowStep(opts) {
       flowTitle: opts.flowSpec.name || opts.flowSpec.id,
       flowGoal: truncateMetaText(opts.flowSpec.prompt),
       priorFeedback: opts.lastFeedback ? truncateMetaText(opts.lastFeedback) : null,
+      isRecoveryStep: Boolean(opts.recoveryContext),
+      recoveryReason: opts.recoveryContext?.reason ?? null,
+      isResumedStep: Boolean(opts.isResumedStep),
+      resumeGuidance: opts.resumeGuidance ? truncateMetaText(opts.resumeGuidance) : null,
       promptLocale,
       stepIndex: opts.stepIndex,
     },
@@ -276,12 +309,20 @@ export async function executeAtomicFlowStep(opts) {
     summary: verdict.summary,
   });
 
+  const invokeData = /** @type {any} */ (invokeEnvelope?.data ?? {});
+  const rawStderr = typeof invokeData.stderrSummary === 'string' ? invokeData.stderrSummary.trim() : '';
+  const driverWarning = rawStderr.length > 0 ? truncateMetaText(rawStderr, 600) : null;
+  const treeUnchanged =
+    preTreeSha !== null && postTreeSha !== null && preTreeSha === postTreeSha;
+
   return {
     snapshotError: null,
     aborted: invokeEnvelope.code === RESPONSE_CODES.CLI_ABORTED,
     callId,
     preTreeSha,
     postTreeSha,
+    treeUnchanged,
+    driverWarning,
     invokeEnvelope,
     verdict,
     durationMs: Date.now() - startMs,

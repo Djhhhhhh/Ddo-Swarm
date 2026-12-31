@@ -40,6 +40,10 @@ export const PROMPT_TEMPLATE_KEYS = Object.freeze([
   'dispatch.metricDirectionLower',
   'dispatch.feedbackSection',
   'dispatch.priorVerdictFallback',
+  'dispatch.noChangeHint',
+  'dispatch.driverWarningHint',
+  'dispatch.recoverySection',
+  'dispatch.resumeSection',
   'driver.systemInstructions',
   'driver.contextFiles',
   'eval.tamperedBefore',
@@ -81,6 +85,8 @@ export const LOG_EVENTS = Object.freeze([
   'driver_event',
   'call_end',
   'flow_start',
+  'flow_resume',
+  'watchdog_recovery',
   'span_snapshot',
   'span_eval',
   'span_decision',
@@ -119,6 +125,7 @@ export const DEFAULT_FLOW_TIMEBOX_MS = 600000;
 export const DEFAULT_WINDOW_SIZE = 2;
 export const DEFAULT_MAX_CONSECUTIVE_SAME_ERROR = 3;
 export const DEFAULT_MAX_NO_CHANGE_STEPS = 2;
+export const DEFAULT_MAX_RECOVERY_ATTEMPTS = 1;
 
 export const USAGE_KEYS = Object.freeze([
   'inputTokens',
@@ -241,7 +248,7 @@ export const USAGE_KEYS = Object.freeze([
  * @property {string} ts
  * @property {string} runId
  * @property {string} callId
- * @property {'call_start' | 'driver_event' | 'call_end' | 'flow_start' | 'span_snapshot' | 'span_eval' | 'span_decision' | 'flow_end'} event
+ * @property {'call_start' | 'driver_event' | 'call_end' | 'flow_start' | 'flow_resume' | 'watchdog_recovery' | 'span_snapshot' | 'span_eval' | 'span_decision' | 'flow_end'} event
  * @property {Record<string, unknown>} payload
  */
 
@@ -301,6 +308,8 @@ export const USAGE_KEYS = Object.freeze([
  * @property {number} timeboxMs
  * @property {number} maxConsecutiveSameError
  * @property {number} maxNoChangeSteps
+ * @property {number} maxRecoveryAttempts
+ * @property {string[]} fallbackProfiles
  * @property {boolean} stopOnPass
  * @property {boolean} reuseSession
  */
@@ -330,6 +339,9 @@ export const USAGE_KEYS = Object.freeze([
 /**
  * @typedef {Object} FlowRunRequest
  * @property {string | null} [runId]
+ * @property {string | null} [resumeRunId]
+ * @property {boolean} [resetToBest]
+ * @property {string | null} [resumeGuidance]
  * @property {string} cwd
  * @property {string | null} [profileName]
  * @property {string | null} [model]

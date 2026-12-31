@@ -29,6 +29,13 @@ export const BUILTIN_PROMPT_PACKS = Object.freeze({
     'dispatch.metricDirectionLower': '越低越好（lower_is_better）',
     'dispatch.feedbackSection': '## 上一步客观反馈（{{verdictClass}}）\n{{feedback}}',
     'dispatch.priorVerdictFallback': '上一步',
+    'dispatch.noChangeHint':
+      '注意：上一步未对代码仓产生任何文件改动（代码树哈希未变化）。请勿停留在只读探测，务必直接创建或修改目标文件后再结束本步。',
+    'dispatch.driverWarningHint':
+      '注意：上一步子代理运行时出现环境/工具警告：{{warning}}。请避开受限操作，改用可直接编辑文件的方案完成任务。',
+    'dispatch.recoverySection':
+      '## 看门狗纠偏指令（第 {{attempt}}/{{maxAttempts}} 次同 Run 恢复 · 触发原因：{{reason}}）\n{{guidance}}',
+    'dispatch.resumeSection': '## 原 Run 续跑补充指令\n{{guidance}}',
     'driver.systemInstructions': '系统指令：\n{{systemPrompt}}',
     'driver.contextFiles': '上下文文件：\n{{contextFiles}}',
     'eval.tamperedBefore': '验收前检测到受保护的验收资产被篡改：{{paths}}',

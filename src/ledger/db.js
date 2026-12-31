@@ -186,6 +186,20 @@ export function openLedger(ledgerPathOverride = null, opts = {}) {
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
 
+  const reopenRunStmt = readOnly
+    ? null
+    : db.prepare(`
+        UPDATE runs
+        SET status = 'running',
+            stop_reason = NULL,
+            strategy_mode = ?,
+            best_tree_sha = ?,
+            metric_name = COALESCE(metric_name, ?),
+            metric_direction = COALESCE(metric_direction, ?),
+            finished_at = NULL
+        WHERE run_id = ?
+      `);
+
   const finishRunStmt = readOnly
     ? null
     : db.prepare(`
@@ -238,6 +252,27 @@ export function openLedger(ledgerPathOverride = null, opts = {}) {
       entry.logPath ?? null,
       entry.startedAt ?? new Date().toISOString(),
       null
+    );
+  }
+
+  /**
+   * Reopen an existing run in place so resumed steps append under the same runId.
+   * Backfills metric_name/metric_direction when the initial run had none.
+   * @param {{
+   *   runId: string,
+   *   strategyMode: string,
+   *   bestTreeSha: string | null,
+   *   metricName?: string | null,
+   *   metricDirection?: string | null,
+   * }} entry
+   */
+  function recordRunResume(entry) {
+    reopenRunStmt.run(
+      entry.strategyMode,
+      entry.bestTreeSha ?? null,
+      entry.metricName ?? null,
+      entry.metricDirection ?? null,
+      entry.runId
     );
   }
 
@@ -328,6 +363,7 @@ export function openLedger(ledgerPathOverride = null, opts = {}) {
   return {
     ledgerPath,
     recordRunStart,
+    recordRunResume,
     recordRunFinish,
     recordSpan,
     getRunWithSpans,
