@@ -14,8 +14,13 @@ export const RESPONSE_CODES = Object.freeze({
   FILE_NOT_FOUND: 40401,
   PROFILE_OR_DRIVER_NOT_FOUND: 40402,
   CLI_BINARY_MISSING: 40403,
+  GIT_REPO_REQUIRED: 40901,
+  EVAL_TAMPERED: 40902,
+  FLOW_STOPPED_BY_WATCHDOG: 42201,
   CLI_ABORTED: 49901,
   INTERNAL_ERROR: 50000,
+  SNAPSHOT_ERROR: 50001,
+  LEDGER_ERROR: 50002,
   CLI_EXEC_FAILED: 50201,
   CLI_TIMEOUT: 50401,
 });
@@ -42,7 +47,49 @@ export const INVOKE_EVENT_TYPES = Object.freeze([
   'system',
 ]);
 
-export const LOG_EVENTS = Object.freeze(['call_start', 'driver_event', 'call_end']);
+export const LOG_EVENTS = Object.freeze([
+  'call_start',
+  'driver_event',
+  'call_end',
+  'flow_start',
+  'span_snapshot',
+  'span_eval',
+  'span_decision',
+  'flow_end',
+]);
+
+export const STRATEGY_MODES = Object.freeze(['ratchet', 'window']);
+export const METRIC_KINDS = Object.freeze(['json_field', 'regex']);
+export const METRIC_DIRECTIONS = Object.freeze(['higher_is_better', 'lower_is_better']);
+export const VERDICT_CLASSES = Object.freeze([
+  'PASS',
+  'PASS_IMPROVED',
+  'METRIC_REGRESSED',
+  'ASSERT_FAILED',
+  'ENV_OR_COMPILE_BROKEN',
+  'REWARD_HACKING_SUSPECTED',
+]);
+export const BRANCH_OUTCOMES = Object.freeze([
+  'keep',
+  'window_hold',
+  'reset',
+  'quarantined',
+  'stopped',
+]);
+export const RUN_STATUSES = Object.freeze([
+  'running',
+  'completed',
+  'stopped',
+  'tampered',
+  'failed',
+]);
+
+export const DEFAULT_EVAL_TIMEOUT_MS = 60000;
+export const DEFAULT_FLOW_MAX_STEPS = 5;
+export const DEFAULT_FLOW_TIMEBOX_MS = 600000;
+export const DEFAULT_WINDOW_SIZE = 2;
+export const DEFAULT_MAX_CONSECUTIVE_SAME_ERROR = 3;
+export const DEFAULT_MAX_NO_CHANGE_STEPS = 2;
 
 export const USAGE_KEYS = Object.freeze([
   'inputTokens',
@@ -157,8 +204,103 @@ export const USAGE_KEYS = Object.freeze([
  * @property {string} ts
  * @property {string} runId
  * @property {string} callId
- * @property {'call_start' | 'driver_event' | 'call_end'} event
+ * @property {'call_start' | 'driver_event' | 'call_end' | 'flow_start' | 'span_snapshot' | 'span_eval' | 'span_decision' | 'flow_end'} event
  * @property {Record<string, unknown>} payload
+ */
+
+/**
+ * @typedef {Object} AtomicFlowSpec
+ * @property {string} id
+ * @property {string | null} [name]
+ * @property {string} prompt
+ * @property {string | null} [systemPrompt]
+ * @property {string[]} [rules]
+ * @property {string[]} [contextFiles]
+ * @property {string | null} [profileName]
+ * @property {string | null} [model]
+ * @property {number | null} [timeoutMs]
+ * @property {Record<string, unknown> | null} [outputSchema]
+ */
+
+/**
+ * @typedef {Object} MetricConfig
+ * @property {string} name
+ * @property {'json_field' | 'regex'} kind
+ * @property {string} [key]
+ * @property {string} [pattern]
+ * @property {'higher_is_better' | 'lower_is_better'} direction
+ * @property {number | null} [target]
+ */
+
+/**
+ * @typedef {Object} EvalConfig
+ * @property {string} command
+ * @property {string[]} [args]
+ * @property {string | null} [cwd]
+ * @property {number} [timeoutMs]
+ * @property {string[]} [protectedPaths]
+ * @property {MetricConfig | null} [metric]
+ * @property {string[]} [envErrorPatterns]
+ */
+
+/**
+ * @typedef {Object} EvalVerdict
+ * @property {'PASS' | 'PASS_IMPROVED' | 'METRIC_REGRESSED' | 'ASSERT_FAILED' | 'ENV_OR_COMPILE_BROKEN' | 'REWARD_HACKING_SUSPECTED'} verdictClass
+ * @property {boolean} evalDigestOk
+ * @property {string[]} tamperedPaths
+ * @property {number | null} exitCode
+ * @property {number} durationMs
+ * @property {boolean} timedOut
+ * @property {number | null} metricValue
+ * @property {string | null} errorFingerprint
+ * @property {string} summary
+ */
+
+/**
+ * @typedef {Object} FlowStrategy
+ * @property {'ratchet' | 'window'} mode
+ * @property {number} windowSize
+ * @property {number} maxSteps
+ * @property {number} timeboxMs
+ * @property {number} maxConsecutiveSameError
+ * @property {number} maxNoChangeSteps
+ * @property {boolean} stopOnPass
+ * @property {boolean} reuseSession
+ */
+
+/**
+ * @typedef {Object} OperatorSpan
+ * @property {string} spanId
+ * @property {string} runId
+ * @property {string | null} parentSpanId
+ * @property {number} stepIndex
+ * @property {string} flowId
+ * @property {string} callId
+ * @property {string} profileName
+ * @property {string | null} model
+ * @property {string | null} preTreeSha
+ * @property {string | null} postTreeSha
+ * @property {'keep' | 'window_hold' | 'reset' | 'quarantined' | 'stopped'} branchOutcome
+ * @property {'PASS' | 'PASS_IMPROVED' | 'METRIC_REGRESSED' | 'ASSERT_FAILED' | 'ENV_OR_COMPILE_BROKEN' | 'REWARD_HACKING_SUSPECTED'} verdictClass
+ * @property {number | null} metricValue
+ * @property {string | null} errorFingerprint
+ * @property {number} durationMs
+ * @property {number | null} totalTokens
+ * @property {string | null} summary
+ * @property {string} createdAt
+ */
+
+/**
+ * @typedef {Object} FlowRunRequest
+ * @property {string | null} [runId]
+ * @property {string} cwd
+ * @property {string | null} [profileName]
+ * @property {string | null} [model]
+ * @property {AtomicFlowSpec} [flow]
+ * @property {AtomicFlowSpec[]} [flows]
+ * @property {EvalConfig} eval
+ * @property {Partial<FlowStrategy>} [strategy]
+ * @property {boolean} [enableSnapshot]
  */
 
 /**

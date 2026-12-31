@@ -51,6 +51,7 @@ export function composeAgyPrompt(input) {
  *   raw: Record<string, unknown> | string | null,
  *   sessionId: string | null,
  *   textDelta: string | null,
+ *   resultResponse: string | null,
  *   usage: import('../../contracts/schemas.js').UsageMetrics | null,
  *   structuredOutput: unknown,
  *   hasStructuredOutput: boolean,
@@ -70,6 +71,7 @@ export function parseAgyStreamLine(line) {
       raw: line,
       sessionId: null,
       textDelta: line,
+      resultResponse: null,
       usage: null,
       structuredOutput: null,
       hasStructuredOutput: false,
@@ -85,6 +87,7 @@ export function parseAgyStreamLine(line) {
       raw: line,
       sessionId: null,
       textDelta: null,
+      resultResponse: null,
       usage: null,
       structuredOutput: null,
       hasStructuredOutput: false,
@@ -107,6 +110,7 @@ export function parseAgyStreamLine(line) {
       raw: parsed,
       sessionId: convId,
       textDelta: null,
+      resultResponse: null,
       usage: null,
       structuredOutput: null,
       hasStructuredOutput: false,
@@ -130,6 +134,7 @@ export function parseAgyStreamLine(line) {
         raw: parsed,
         sessionId: convId,
         textDelta: delta,
+        resultResponse: null,
         usage,
         structuredOutput: null,
         hasStructuredOutput: false,
@@ -145,6 +150,7 @@ export function parseAgyStreamLine(line) {
         raw: parsed,
         sessionId: convId,
         textDelta: null,
+        resultResponse: null,
         usage,
         structuredOutput: null,
         hasStructuredOutput: false,
@@ -159,6 +165,7 @@ export function parseAgyStreamLine(line) {
       raw: parsed,
       sessionId: convId,
       textDelta: null,
+      resultResponse: null,
       usage,
       structuredOutput: null,
       hasStructuredOutput: false,
@@ -175,12 +182,14 @@ export function parseAgyStreamLine(line) {
     const hasStructured = 'structured_output' in res && res.structured_output !== undefined;
     const structuredOutput = hasStructured ? res.structured_output : null;
     const errMsg = typeof res.error === 'string' ? res.error : null;
+    const resultResponse = typeof res.response === 'string' ? res.response : null;
     return {
       type: 'system',
       text: status ? `result status: ${status}` : 'result received',
       raw: parsed,
       sessionId: convId,
       textDelta: null,
+      resultResponse,
       usage,
       structuredOutput,
       hasStructuredOutput: hasStructured,
@@ -195,6 +204,7 @@ export function parseAgyStreamLine(line) {
     raw: parsed,
     sessionId: typeof parsed.conversation_id === 'string' ? parsed.conversation_id : null,
     textDelta: null,
+    resultResponse: null,
     usage: normalizeAgyUsage(parsed.usage),
     structuredOutput: null,
     hasStructuredOutput: false,
@@ -269,6 +279,8 @@ export const agyCliDriver = {
     let sessionId = request.sessionId ?? null;
     let outputText = '';
     let hasOutput = false;
+    /** @type {string | null} */
+    let resultResponse = null;
     /** @type {unknown} */
     let structuredOutput = null;
     /** @type {import('../../contracts/schemas.js').UsageMetrics | null} */
@@ -292,6 +304,9 @@ export const agyCliDriver = {
           hasOutput = true;
           outputText += parsed.textDelta;
         }
+        if (parsed.resultResponse !== null) {
+          resultResponse = parsed.resultResponse;
+        }
         if (parsed.usage) usage = parsed.usage;
         if (parsed.hasStructuredOutput) structuredOutput = parsed.structuredOutput;
         if (parsed.terminalStatus) terminalStatus = parsed.terminalStatus;
@@ -313,6 +328,9 @@ export const agyCliDriver = {
       },
     });
 
+    const finalOutputText =
+      outputText.length > 0 ? outputText : (resultResponse ?? (hasOutput ? outputText : null));
+
     /** @type {import('../../contracts/schemas.js').InvokeResultData} */
     const data = {
       runId: request.runId,
@@ -325,7 +343,7 @@ export const agyCliDriver = {
       sessionId,
       exitCode: procResult.exitCode,
       durationMs: procResult.durationMs,
-      outputText: hasOutput ? outputText : null,
+      outputText: finalOutputText,
       structuredOutput,
       usage,
       stderrSummary: procResult.stderrSummary,

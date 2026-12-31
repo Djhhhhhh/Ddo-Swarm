@@ -39,7 +39,7 @@ export function createEventLog(logDir, runId) {
 
   /**
    * Append a single validated LogRecord line.
-   * @param {'call_start' | 'driver_event' | 'call_end'} event
+   * @param {'call_start' | 'driver_event' | 'call_end' | 'flow_start' | 'span_snapshot' | 'span_eval' | 'span_decision' | 'flow_end'} event
    * @param {string} callId
    * @param {Record<string, unknown>} payload
    * @returns {import('../contracts/schemas.js').LogRecord}

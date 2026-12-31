@@ -15,6 +15,9 @@ import {
   setProfile,
   useProfile,
 } from '../src/config/store.js';
+import { runFlow } from '../src/flow/orchestrator.js';
+import { inspectLedger, openLedger, resolveLedgerPath } from '../src/ledger/db.js';
+import { writeRunReportHtml } from '../src/report/export-html.js';
 import { runOnce } from '../src/runner/run-once.js';
 
 const USAGE_TEXT = `Usage:
@@ -24,6 +27,15 @@ const USAGE_TEXT = `Usage:
     [--session-id <id>] [--attempt <n>] [--system-prompt <text>]
     [--context-file <path>...] [--cwd <dir>] [--log-dir <dir>]
     [--timeout <ms>] [--json]
+
+  ddo-swarm flow --spec <flow.json|->
+    [--profile <name>] [--model <model>] [--cwd <dir>] [--config <path>]
+    [--log-dir <dir>] [--ledger <path>] [--max-steps <n>] [--timebox <ms>]
+    [--strategy ratchet|window] [--window-size <n>] [--no-snapshot]
+    [--report] [--out <path>] [--json]
+
+  ddo-swarm inspect [<runId|spanId>] [--ledger <path>] [--json]
+  ddo-swarm report <runId> [--out <path>] [--ledger <path>] [--config <path>] [--json]
 
   ddo-swarm config init [--force] [--json]
   ddo-swarm config list [--config <path>] [--json]
@@ -424,6 +436,333 @@ async function handleRun(rest) {
   return emit(env, asJson, formatRunText);
 }
 
+/**
+ * @param {import('../src/contracts/schemas.js').ResponseEnvelope} env
+ */
+function formatFlowText(env) {
+  const d = /** @type {any} */ (env.data);
+  if (!d) return `[${env.code}] ${env.message}`;
+  if (env.code !== RESPONSE_CODES.OK && !d.runId) {
+    return `[${env.code}] ${env.message} ${JSON.stringify(d)}`;
+  }
+  const lines = [
+    `[${env.code}] ${env.message} run=${d.runId} status=${d.status} reason=${d.stopReason ?? '—'} steps=${d.totalSteps ?? 0} kept=${d.keptCount ?? 0} reset=${d.resetCount ?? 0}`,
+  ];
+  if (d.bestTreeSha) lines.push(`Best tree: ${d.bestTreeSha.slice(0, 12)}`);
+  if (d.bestMetric !== null && d.bestMetric !== undefined) {
+    lines.push(`Best metric (${d.metricName ?? 'metric'}): ${d.bestMetric}`);
+  }
+  if (d.logPath) lines.push(`Log: ${d.logPath}`);
+  if (d.ledgerPath) lines.push(`Ledger: ${d.ledgerPath}`);
+  if (d.reportPath) lines.push(`Report: ${d.reportPath}`);
+  return lines.join('\n');
+}
+
+/**
+ * @param {import('../src/contracts/schemas.js').ResponseEnvelope} env
+ */
+function formatInspectText(env) {
+  if (env.code !== RESPONSE_CODES.OK || !env.data) {
+    return `[${env.code}] ${env.message}`;
+  }
+  const d = /** @type {any} */ (env.data);
+  if (d.kind === 'list') {
+    const lines = [`Ledger: ${d.ledgerPath}`, `Recent runs (${d.runs.length}):`];
+    for (const r of d.runs) {
+      lines.push(
+        `  ${r.runId}  status=${r.status}(${r.stopReason ?? '—'})  steps=${r.totalSteps}  kept=${r.keptCount}  metric=${r.bestMetric ?? '—'}`
+      );
+    }
+    return lines.join('\n');
+  }
+  if (d.kind === 'run') {
+    const r = d.run;
+    const lines = [
+      `Run: ${r.runId} (${r.status} / ${r.stopReason ?? '—'}) strategy=${r.strategyMode}`,
+      `Repo: ${r.cwd}  tree=${r.initialTreeSha?.slice(0, 8) ?? '—'} -> ${r.bestTreeSha?.slice(0, 8) ?? '—'}`,
+      `Stats: steps=${r.totalSteps} kept=${r.keptCount} reset=${r.resetCount} waste=${(r.wasteRatio * 100).toFixed(1)}% bestMetric=${r.bestMetric ?? '—'}`,
+    ];
+    for (const s of d.spans ?? []) {
+      lines.push(
+        `  #${s.stepIndex} ${s.spanId} (parent=${s.parentSpanId ?? 'root'}) [${s.branchOutcome}] ${s.verdictClass} metric=${s.metricValue ?? '—'} ${s.durationMs}ms`
+      );
+    }
+    return lines.join('\n');
+  }
+  const s = d.span;
+  return [
+    `Span: ${s.spanId} (run=${s.runId} step=#${s.stepIndex} parent=${s.parentSpanId ?? 'root'})`,
+    `Flow: ${s.flowId} call=${s.callId} profile=${s.profileName}${s.model ? ` model=${s.model}` : ''}`,
+    `Tree: ${s.preTreeSha ?? '—'} -> ${s.postTreeSha ?? '—'}`,
+    `Verdict: ${s.verdictClass} -> ${s.branchOutcome} metric=${s.metricValue ?? '—'} delta=${s.metricDelta ?? '—'}`,
+    `Summary: ${s.summary ?? '—'}`,
+  ].join('\n');
+}
+
+/**
+ * @param {import('../src/contracts/schemas.js').ResponseEnvelope} env
+ */
+function formatReportText(env) {
+  if (env.code !== RESPONSE_CODES.OK || !env.data) {
+    return `[${env.code}] ${env.message}`;
+  }
+  const d = /** @type {any} */ (env.data);
+  return `[${env.code}] exported report for ${d.runId} (${d.spanCount} spans, ${d.bytes} bytes)\nReport: ${d.reportPath}`;
+}
+
+/**
+ * Handle `ddo-swarm flow`.
+ * @param {string[]} rest
+ * @returns {Promise<0 | 1 | 2>}
+ */
+async function handleFlow(rest) {
+  const asJsonRaw = rest.includes('--json');
+  const boolFlags = new Set(['no-snapshot', 'report', 'json', 'help']);
+  let parsed;
+  try {
+    parsed = parseArgs(rest, boolFlags);
+  } catch (err) {
+    const e = /** @type {any} */ (err);
+    return emit(
+      createEnvelope(e.code ?? RESPONSE_CODES.CLI_USAGE_ERROR, e.message ?? 'invalid arguments', null),
+      asJsonRaw,
+      formatFlowText
+    );
+  }
+
+  const { flags } = parsed;
+  const asJson = Boolean(flags.json);
+  if (flags.help) {
+    return emit(createEnvelope(RESPONSE_CODES.OK, USAGE_TEXT.trim(), null), asJson, (e) => e.message);
+  }
+  if (flags.spec === undefined) {
+    return emit(
+      createEnvelope(RESPONSE_CODES.CLI_USAGE_ERROR, 'flow requires --spec <flow.json|->', null),
+      asJson,
+      formatFlowText
+    );
+  }
+
+  let rawSpecText = '';
+  if (flags.spec === '-') {
+    rawSpecText = await readStdinText();
+  } else {
+    const specPath = path.resolve(flags.spec);
+    if (!fs.existsSync(specPath)) {
+      return emit(
+        createEnvelope(RESPONSE_CODES.FILE_NOT_FOUND, `spec file not found: ${specPath}`, {
+          path: specPath,
+        }),
+        asJson,
+        formatFlowText
+      );
+    }
+    rawSpecText = fs.readFileSync(specPath, 'utf8');
+  }
+
+  /** @type {Record<string, any>} */
+  let specObj;
+  try {
+    const decoded = JSON.parse(rawSpecText);
+    if (!isPlainObject(decoded)) {
+      return emit(
+        createEnvelope(RESPONSE_CODES.INVALID_REQUEST, '--spec JSON must be an object', null),
+        asJson,
+        formatFlowText
+      );
+    }
+    specObj = decoded;
+  } catch (err) {
+    return emit(
+      createEnvelope(RESPONSE_CODES.INVALID_REQUEST, 'failed to parse --spec JSON', {
+        reason: err instanceof Error ? err.message : String(err),
+      }),
+      asJson,
+      formatFlowText
+    );
+  }
+
+  const hasInvalidRawStrategy =
+    specObj.strategy !== undefined && !isPlainObject(specObj.strategy);
+  /** @type {any} */
+  const strategyPatch = hasInvalidRawStrategy
+    ? specObj.strategy
+    : isPlainObject(specObj.strategy)
+      ? { ...specObj.strategy }
+      : {};
+  try {
+    if (!hasInvalidRawStrategy) {
+      if (flags['max-steps'] !== undefined) {
+        strategyPatch.maxSteps = parsePositiveInt('--max-steps', flags['max-steps']);
+      }
+      if (flags.timebox !== undefined) {
+        strategyPatch.timeboxMs = parsePositiveInt('--timebox', flags.timebox);
+      }
+      if (flags['window-size'] !== undefined) {
+        strategyPatch.windowSize = parsePositiveInt('--window-size', flags['window-size']);
+      }
+      if (flags.strategy !== undefined) strategyPatch.mode = flags.strategy;
+    }
+  } catch (err) {
+    const e = /** @type {any} */ (err);
+    return emit(createEnvelope(e.code, e.message, null), asJson, formatFlowText);
+  }
+
+  const loaded = loadConfig({
+    configPath: flags.config ?? null,
+    logDirOverride: flags['log-dir'] ?? null,
+    timeoutOverride: null,
+  });
+  if (loaded.code !== RESPONSE_CODES.OK || !loaded.data) {
+    return emit(loaded, asJson, formatFlowText);
+  }
+  const { config } = /** @type {any} */ (loaded.data);
+
+  const flowRequest = {
+    ...specObj,
+    cwd: flags.cwd ?? specObj.cwd ?? process.cwd(),
+    profileName: flags.profile ?? specObj.profileName ?? null,
+    model: flags.model ?? specObj.model ?? null,
+    strategy: strategyPatch,
+    enableSnapshot: flags['no-snapshot'] ? false : (specObj.enableSnapshot ?? true),
+  };
+
+  const env = await runFlow({
+    config,
+    request: /** @type {any} */ (flowRequest),
+    ledgerPath: flags.ledger ?? null,
+    exportReport: Boolean(flags.report || flags.out),
+    reportPath: flags.out ? path.resolve(flags.out) : null,
+  });
+
+  return emit(env, asJson, formatFlowText);
+}
+
+/**
+ * Handle `ddo-swarm inspect [id]`.
+ * @param {string[]} rest
+ * @returns {Promise<0 | 1 | 2>}
+ */
+async function handleInspect(rest) {
+  const asJsonRaw = rest.includes('--json');
+  const boolFlags = new Set(['json', 'help']);
+  let parsed;
+  try {
+    parsed = parseArgs(rest, boolFlags);
+  } catch (err) {
+    const e = /** @type {any} */ (err);
+    return emit(
+      createEnvelope(e.code ?? RESPONSE_CODES.CLI_USAGE_ERROR, e.message ?? 'invalid arguments', null),
+      asJsonRaw,
+      formatInspectText
+    );
+  }
+  const { positionals, flags } = parsed;
+  const asJson = Boolean(flags.json);
+  if (flags.help) {
+    return emit(createEnvelope(RESPONSE_CODES.OK, USAGE_TEXT.trim(), null), asJson, (e) => e.message);
+  }
+
+  const env = inspectLedger(positionals[0] ?? null, {
+    ledgerPath: flags.ledger ?? null,
+  });
+  return emit(env, asJson, formatInspectText);
+}
+
+/**
+ * Handle `ddo-swarm report <runId>`.
+ * @param {string[]} rest
+ * @returns {Promise<0 | 1 | 2>}
+ */
+async function handleReport(rest) {
+  const asJsonRaw = rest.includes('--json');
+  const boolFlags = new Set(['json', 'help']);
+  let parsed;
+  try {
+    parsed = parseArgs(rest, boolFlags);
+  } catch (err) {
+    const e = /** @type {any} */ (err);
+    return emit(
+      createEnvelope(e.code ?? RESPONSE_CODES.CLI_USAGE_ERROR, e.message ?? 'invalid arguments', null),
+      asJsonRaw,
+      formatReportText
+    );
+  }
+  const { positionals, flags } = parsed;
+  const asJson = Boolean(flags.json);
+  if (flags.help) {
+    return emit(createEnvelope(RESPONSE_CODES.OK, USAGE_TEXT.trim(), null), asJson, (e) => e.message);
+  }
+  const runId = positionals[0];
+  if (!runId) {
+    return emit(
+      createEnvelope(RESPONSE_CODES.CLI_USAGE_ERROR, 'report requires <runId>', null),
+      asJson,
+      formatReportText
+    );
+  }
+
+  const ledgerPath = resolveLedgerPath(flags.ledger ?? null);
+  if (!fs.existsSync(ledgerPath)) {
+    return emit(
+      createEnvelope(RESPONSE_CODES.FILE_NOT_FOUND, `ledger database not found: ${ledgerPath}`, {
+        runId,
+        ledgerPath,
+      }),
+      asJson,
+      formatReportText
+    );
+  }
+
+  /** @type {string | null} */
+  let defaultLogDir = null;
+  if (!flags.out) {
+    const loadedCfg = loadConfig({ configPath: flags.config ?? null });
+    if (loadedCfg.code !== RESPONSE_CODES.OK || !loadedCfg.data) {
+      return emit(loadedCfg, asJson, formatReportText);
+    }
+    defaultLogDir = /** @type {any} */ (loadedCfg.data).config.logDir;
+  }
+
+  let ledger = null;
+  try {
+    ledger = openLedger(ledgerPath, { readOnly: true });
+    const bundle = ledger.getRunWithSpans(runId);
+    if (!bundle) {
+      return emit(
+        createEnvelope(RESPONSE_CODES.FILE_NOT_FOUND, `run not found: ${runId}`, {
+          runId,
+          ledgerPath,
+        }),
+        asJson,
+        formatReportText
+      );
+    }
+    const outPath = flags.out
+      ? path.resolve(flags.out)
+      : path.join(/** @type {string} */ (defaultLogDir), runId, 'report.html');
+    return emit(writeRunReportHtml(bundle.run, bundle.spans, outPath), asJson, formatReportText);
+  } catch (err) {
+    return emit(
+      createEnvelope(RESPONSE_CODES.LEDGER_ERROR, 'failed to read ledger for report', {
+        runId,
+        ledgerPath,
+        reason: err instanceof Error ? err.message : String(err),
+      }),
+      asJson,
+      formatReportText
+    );
+  } finally {
+    if (ledger) {
+      try {
+        ledger.close();
+      } catch {
+        // Ignore close errors.
+      }
+    }
+  }
+}
+
 async function main() {
   const argv = process.argv.slice(2);
   const asJsonRaw = argv.includes('--json');
@@ -443,6 +782,18 @@ async function main() {
     }
     if (subcommand === 'run') {
       process.exitCode = await handleRun(rest);
+      return;
+    }
+    if (subcommand === 'flow') {
+      process.exitCode = await handleFlow(rest);
+      return;
+    }
+    if (subcommand === 'inspect') {
+      process.exitCode = await handleInspect(rest);
+      return;
+    }
+    if (subcommand === 'report') {
+      process.exitCode = await handleReport(rest);
       return;
     }
     process.exitCode = emit(

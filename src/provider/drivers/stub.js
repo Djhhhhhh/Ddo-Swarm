@@ -1,4 +1,44 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { RESPONSE_CODES, createEnvelope } from '../../contracts/schemas.js';
+
+/**
+ * Safely resolve a relative path inside cwd without escaping.
+ * @param {string} cwd
+ * @param {string} relPath
+ * @returns {string}
+ */
+function resolveInsideCwd(cwd, relPath) {
+  const base = path.resolve(cwd);
+  const full = path.resolve(base, relPath);
+  if (!full.startsWith(base + path.sep)) {
+    throw new Error(`stub file action escapes or targets cwd root: ${relPath}`);
+  }
+  return full;
+}
+
+/**
+ * Apply optional scripted file mutations for deterministic offline flow E2E tests.
+ * @param {string} cwd
+ * @param {Record<string, any>} stepOpts
+ */
+function applyStubFileActions(cwd, stepOpts) {
+  if (stepOpts.writeFiles && typeof stepOpts.writeFiles === 'object') {
+    for (const [relPath, content] of Object.entries(stepOpts.writeFiles)) {
+      const target = resolveInsideCwd(cwd, relPath);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, String(content), 'utf8');
+    }
+  }
+  if (Array.isArray(stepOpts.deleteFiles)) {
+    for (const relPath of stepOpts.deleteFiles) {
+      const target = resolveInsideCwd(cwd, String(relPath));
+      if (fs.existsSync(target)) {
+        fs.rmSync(target, { recursive: true, force: true });
+      }
+    }
+  }
+}
 
 /**
  * Sleep honoring AbortSignal.
@@ -57,7 +97,16 @@ export const stubDriver = {
    */
   async execute(request, profileConfig, onEvent) {
     const startMs = Date.now();
-    const opts = /** @type {Record<string, any>} */ (profileConfig.options ?? {});
+    const baseOpts = /** @type {Record<string, any>} */ (profileConfig.options ?? {});
+    const stepIndex = Math.max(0, (request.attempt ?? 1) - 1);
+    const stepOverride =
+      Array.isArray(baseOpts.steps) && baseOpts.steps.length > 0
+        ? baseOpts.steps[Math.min(stepIndex, baseOpts.steps.length - 1)]
+        : null;
+    const opts =
+      stepOverride && typeof stepOverride === 'object'
+        ? { ...baseOpts, ...stepOverride }
+        : baseOpts;
     const effectiveModel = request.model ?? profileConfig.model ?? null;
     const delayMs = typeof opts.delayMs === 'number' && opts.delayMs > 0 ? opts.delayMs : 0;
     const simulateCode =
@@ -130,6 +179,8 @@ export const stubDriver = {
         }
       );
     }
+
+    applyStubFileActions(request.cwd, opts);
 
     const defaultText = `stub: ${request.input.prompt}`;
     const events = Array.isArray(opts.events)

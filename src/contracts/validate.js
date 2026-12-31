@@ -6,11 +6,16 @@ import {
   BUILTIN_DRIVER_KINDS,
   INVOKE_EVENT_TYPES,
   LOG_EVENTS,
+  METRIC_DIRECTIONS,
+  METRIC_KINDS,
   RESPONSE_CODES,
   SCHEMA_VERSION,
+  STRATEGY_MODES,
   USAGE_KEYS,
   VALID_RESPONSE_CODE_SET,
 } from './schemas.js';
+
+const SAFE_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
 
 /**
  * @param {unknown} value
@@ -225,7 +230,7 @@ export function validateSwarmConfig(value, opts = {}) {
     errors.push('profiles must be a non-empty plain object');
   } else {
     for (const [name, profile] of Object.entries(value.profiles)) {
-      if (!/^[a-zA-Z0-9._-]+$/.test(name)) {
+      if (!SAFE_ID_RE.test(name)) {
         errors.push(`profiles.${name} contains unsafe characters`);
       }
       const res = validateProfileConfig(profile, {
@@ -426,5 +431,249 @@ export function validateLogRecord(value) {
       for (const err of dataRes.errors) errors.push(`payload.data.${err}`);
     }
   }
+  return { valid: errors.length === 0, errors };
+}
+
+/**
+ * Check that a relative path does not escape cwd (no absolute paths, no `..` segments).
+ * @param {unknown} relPath
+ * @returns {boolean}
+ */
+export function isSafeRelativePath(relPath) {
+  if (!isNonEmptyString(relPath)) return false;
+  if (path.isAbsolute(relPath)) return false;
+  const parts = relPath.split(/[\\/]/);
+  return !parts.includes('..');
+}
+
+/**
+ * Validate an AtomicFlowSpec (native sub-agent dispatch package).
+ * @param {unknown} value
+ * @param {string} [prefix]
+ * @returns {{ valid: boolean, errors: string[] }}
+ */
+export function validateAtomicFlowSpec(value, prefix = 'flow') {
+  /** @type {string[]} */
+  const errors = [];
+  if (!isPlainObject(value)) {
+    return { valid: false, errors: [`${prefix} must be a plain object`] };
+  }
+  if (!isNonEmptyString(value.id) || !SAFE_ID_RE.test(value.id)) {
+    errors.push(`${prefix}.id must be a non-empty safe identifier`);
+  }
+  if (value.name !== undefined && value.name !== null && !isNonEmptyString(value.name)) {
+    errors.push(`${prefix}.name must be a non-empty string or null`);
+  }
+  if (!isNonEmptyString(value.prompt)) {
+    errors.push(`${prefix}.prompt must be a non-empty string`);
+  }
+  if (
+    value.systemPrompt !== undefined &&
+    value.systemPrompt !== null &&
+    !isNonEmptyString(value.systemPrompt)
+  ) {
+    errors.push(`${prefix}.systemPrompt must be a non-empty string or null`);
+  }
+  if (value.rules !== undefined) {
+    if (!Array.isArray(value.rules) || value.rules.some((r) => !isNonEmptyString(r))) {
+      errors.push(`${prefix}.rules must be an array of non-empty strings`);
+    }
+  }
+  if (value.contextFiles !== undefined) {
+    if (!Array.isArray(value.contextFiles) || value.contextFiles.some((f) => !isNonEmptyString(f))) {
+      errors.push(`${prefix}.contextFiles must be an array of non-empty strings`);
+    }
+  }
+  if (
+    value.profileName !== undefined &&
+    value.profileName !== null &&
+    !isNonEmptyString(value.profileName)
+  ) {
+    errors.push(`${prefix}.profileName must be a non-empty string or null`);
+  }
+  if (value.model !== undefined && value.model !== null && !isNonEmptyString(value.model)) {
+    errors.push(`${prefix}.model must be a non-empty string or null`);
+  }
+  if (value.timeoutMs !== undefined && value.timeoutMs !== null && !isPositiveInt(value.timeoutMs)) {
+    errors.push(`${prefix}.timeoutMs must be a positive integer or null`);
+  }
+  if (
+    value.outputSchema !== undefined &&
+    value.outputSchema !== null &&
+    !isPlainObject(value.outputSchema)
+  ) {
+    errors.push(`${prefix}.outputSchema must be a plain object or null`);
+  }
+  return { valid: errors.length === 0, errors };
+}
+
+/**
+ * Validate EvalConfig (external verification harness configuration).
+ * @param {unknown} value
+ * @param {string} [prefix]
+ * @returns {{ valid: boolean, errors: string[] }}
+ */
+export function validateEvalConfig(value, prefix = 'eval') {
+  /** @type {string[]} */
+  const errors = [];
+  if (!isPlainObject(value)) {
+    return { valid: false, errors: [`${prefix} must be a plain object`] };
+  }
+  if (!isNonEmptyString(value.command)) {
+    errors.push(`${prefix}.command must be a non-empty string`);
+  }
+  if (value.args !== undefined) {
+    if (!Array.isArray(value.args) || value.args.some((a) => typeof a !== 'string')) {
+      errors.push(`${prefix}.args must be an array of strings`);
+    }
+  }
+  if (value.cwd !== undefined && value.cwd !== null && !isNonEmptyString(value.cwd)) {
+    errors.push(`${prefix}.cwd must be a non-empty string or null`);
+  }
+  if (value.timeoutMs !== undefined && !isPositiveInt(value.timeoutMs)) {
+    errors.push(`${prefix}.timeoutMs must be a positive integer`);
+  }
+  if (value.protectedPaths !== undefined) {
+    if (
+      !Array.isArray(value.protectedPaths) ||
+      value.protectedPaths.some((p) => !isSafeRelativePath(p))
+    ) {
+      errors.push(`${prefix}.protectedPaths must be an array of safe relative paths without ".."`);
+    }
+  }
+  if (value.envErrorPatterns !== undefined) {
+    if (
+      !Array.isArray(value.envErrorPatterns) ||
+      value.envErrorPatterns.some((p) => !isNonEmptyString(p))
+    ) {
+      errors.push(`${prefix}.envErrorPatterns must be an array of non-empty regex strings`);
+    } else {
+      for (const pat of value.envErrorPatterns) {
+        try {
+          new RegExp(pat);
+        } catch {
+          errors.push(`${prefix}.envErrorPatterns contains invalid regex: ${pat}`);
+        }
+      }
+    }
+  }
+  if (value.metric !== undefined && value.metric !== null) {
+    const m = value.metric;
+    if (!isPlainObject(m)) {
+      errors.push(`${prefix}.metric must be a plain object or null`);
+    } else {
+      if (!isNonEmptyString(m.name)) errors.push(`${prefix}.metric.name must be a non-empty string`);
+      if (!METRIC_KINDS.includes(/** @type {any} */ (m.kind))) {
+        errors.push(`${prefix}.metric.kind must be one of ${METRIC_KINDS.join('|')}`);
+      }
+      if (m.kind === 'json_field' && !isNonEmptyString(m.key)) {
+        errors.push(`${prefix}.metric.key is required when kind is "json_field"`);
+      }
+      if (m.kind === 'regex') {
+        if (!isNonEmptyString(m.pattern)) {
+          errors.push(`${prefix}.metric.pattern is required when kind is "regex"`);
+        } else {
+          try {
+            new RegExp(m.pattern);
+          } catch {
+            errors.push(`${prefix}.metric.pattern is not a valid regex`);
+          }
+        }
+      }
+      if (!METRIC_DIRECTIONS.includes(/** @type {any} */ (m.direction))) {
+        errors.push(`${prefix}.metric.direction must be one of ${METRIC_DIRECTIONS.join('|')}`);
+      }
+      if (
+        m.target !== undefined &&
+        m.target !== null &&
+        (typeof m.target !== 'number' || !Number.isFinite(m.target))
+      ) {
+        errors.push(`${prefix}.metric.target must be a finite number or null`);
+      }
+    }
+  }
+  return { valid: errors.length === 0, errors };
+}
+
+/**
+ * Validate FlowRunRequest (autonomous flow run specification).
+ * @param {unknown} value
+ * @returns {{ valid: boolean, errors: string[] }}
+ */
+export function validateFlowRunRequest(value) {
+  /** @type {string[]} */
+  const errors = [];
+  if (!isPlainObject(value)) {
+    return { valid: false, errors: ['flow request must be a plain object'] };
+  }
+  if (value.runId !== undefined && value.runId !== null && (!isNonEmptyString(value.runId) || !SAFE_ID_RE.test(value.runId))) {
+    errors.push('runId must be a safe identifier or null');
+  }
+  if (!isNonEmptyString(value.cwd) || !path.isAbsolute(value.cwd)) {
+    errors.push('cwd must be an absolute directory path');
+  }
+  if (value.profileName !== undefined && value.profileName !== null && !isNonEmptyString(value.profileName)) {
+    errors.push('profileName must be a non-empty string or null');
+  }
+  if (value.model !== undefined && value.model !== null && !isNonEmptyString(value.model)) {
+    errors.push('model must be a non-empty string or null');
+  }
+  if (value.enableSnapshot !== undefined && typeof value.enableSnapshot !== 'boolean') {
+    errors.push('enableSnapshot must be a boolean');
+  }
+
+  const hasSingle = value.flow !== undefined;
+  const hasList = value.flows !== undefined;
+  if (hasSingle === hasList) {
+    errors.push('provide exactly one of flow or flows');
+  } else if (hasSingle) {
+    const res = validateAtomicFlowSpec(value.flow, 'flow');
+    errors.push(...res.errors);
+  } else {
+    if (!Array.isArray(value.flows) || value.flows.length === 0) {
+      errors.push('flows must be a non-empty array of AtomicFlowSpec');
+    } else {
+      for (let i = 0; i < value.flows.length; i += 1) {
+        const res = validateAtomicFlowSpec(value.flows[i], `flows[${i}]`);
+        errors.push(...res.errors);
+      }
+    }
+  }
+
+  const evalRes = validateEvalConfig(value.eval, 'eval');
+  errors.push(...evalRes.errors);
+
+  if (value.strategy !== undefined) {
+    const s = value.strategy;
+    if (!isPlainObject(s)) {
+      errors.push('strategy must be a plain object');
+    } else {
+      if (s.mode !== undefined && !STRATEGY_MODES.includes(/** @type {any} */ (s.mode))) {
+        errors.push(`strategy.mode must be one of ${STRATEGY_MODES.join('|')}`);
+      }
+      if (s.windowSize !== undefined && (!isPositiveInt(s.windowSize) || s.windowSize < 2)) {
+        errors.push('strategy.windowSize must be an integer >= 2');
+      }
+      if (s.maxSteps !== undefined && !isPositiveInt(s.maxSteps)) {
+        errors.push('strategy.maxSteps must be a positive integer');
+      }
+      if (s.timeboxMs !== undefined && !isPositiveInt(s.timeboxMs)) {
+        errors.push('strategy.timeboxMs must be a positive integer');
+      }
+      if (s.maxConsecutiveSameError !== undefined && !isPositiveInt(s.maxConsecutiveSameError)) {
+        errors.push('strategy.maxConsecutiveSameError must be a positive integer');
+      }
+      if (s.maxNoChangeSteps !== undefined && !isPositiveInt(s.maxNoChangeSteps)) {
+        errors.push('strategy.maxNoChangeSteps must be a positive integer');
+      }
+      if (s.stopOnPass !== undefined && typeof s.stopOnPass !== 'boolean') {
+        errors.push('strategy.stopOnPass must be a boolean');
+      }
+      if (s.reuseSession !== undefined && typeof s.reuseSession !== 'boolean') {
+        errors.push('strategy.reuseSession must be a boolean');
+      }
+    }
+  }
+
   return { valid: errors.length === 0, errors };
 }
