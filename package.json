@@ -1,0 +1,16 @@
+{
+  "name": "ddo-swarm",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Zero-dependency minimal CLI orchestration and compliant Antigravity CLI adapter baseline.",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "bin": {
+    "ddo-swarm": "./bin/ddo-swarm.js"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}
