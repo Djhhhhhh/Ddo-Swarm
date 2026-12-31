@@ -65,9 +65,10 @@ export function createDriverRegistry(opts = {}) {
    * @param {import('../contracts/schemas.js').SwarmConfig} config
    * @param {import('../contracts/schemas.js').InvokeRequest} request
    * @param {((event: import('../contracts/schemas.js').InvokeEvent) => void) | null} [onEvent]
+   * @param {{ promptTemplates?: Record<string, string> | null } | null} [invokeOpts]
    * @returns {Promise<import('../contracts/schemas.js').ResponseEnvelope>}
    */
-  async function invoke(config, request, onEvent = null) {
+  async function invoke(config, request, onEvent = null, invokeOpts = null) {
     const reqCheck = validateInvokeRequest(request);
     if (!reqCheck.valid) {
       return createEnvelope(RESPONSE_CODES.INVALID_REQUEST, 'invalid invoke request', {
@@ -154,7 +155,8 @@ export function createDriverRegistry(opts = {}) {
 
     const startMs = Date.now();
     try {
-      const envelope = await driver.execute(normalizedRequest, profile, emitEvent);
+      const driverCtx = { promptTemplates: invokeOpts?.promptTemplates ?? null };
+      const envelope = await driver.execute(normalizedRequest, profile, emitEvent, driverCtx);
       const envCheck = validateResponseEnvelope(envelope);
       if (!envCheck.valid) {
         return createEnvelope(

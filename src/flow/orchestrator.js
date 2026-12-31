@@ -12,6 +12,7 @@ import { validateFlowRunRequest } from '../contracts/validate.js';
 import { analyzePathology } from '../diag/pathology.js';
 import { openLedger } from '../ledger/db.js';
 import { createEventLog } from '../log/event-log.js';
+import { resolvePromptCatalog } from '../prompts/catalog.js';
 import { createDriverRegistry } from '../provider/registry.js';
 import { writeRunReportHtml } from '../report/export-html.js';
 import { generateId } from '../runner/run-once.js';
@@ -52,6 +53,7 @@ function makeSpanId(runId, stepIndex) {
  *
  * @param {{
  *   config: import('../contracts/schemas.js').SwarmConfig,
+ *   configPath?: string | null,
  *   request: import('../contracts/schemas.js').FlowRunRequest,
  *   ledgerPath?: string | null,
  *   exportReport?: boolean,
@@ -104,6 +106,18 @@ export async function runFlow(opts) {
       );
     }
   }
+
+  // Resolve and validate global + run-level prompt templates upfront before touching Git/ledger.
+  const resolvedPrompts = resolvePromptCatalog(config?.prompts, {
+    configBaseDir: opts.configPath ? path.dirname(opts.configPath) : normalizedReq.cwd,
+    overridePrompts: normalizedReq.prompts ?? null,
+    overrideBaseDir: normalizedReq.cwd,
+  });
+  if (resolvedPrompts.code !== RESPONSE_CODES.OK || !resolvedPrompts.data) {
+    return resolvedPrompts;
+  }
+  const promptLocale = /** @type {any} */ (resolvedPrompts.data).locale;
+  const promptTemplates = /** @type {any} */ (resolvedPrompts.data).templates;
 
   const enableSnapshot = normalizedReq.enableSnapshot !== false;
   const evalCfg = normalizedReq.eval;
@@ -185,6 +199,7 @@ export async function runFlow(opts) {
     flowIds: flows.map((f) => f.id),
     initialTreeSha,
     enableSnapshot,
+    promptLocale,
   });
 
   const runStartMs = Date.now();
@@ -245,6 +260,8 @@ export async function runFlow(opts) {
         bestMetric,
         lastFeedback,
         lastVerdictClass,
+        promptLocale,
+        promptTemplates,
         signal: opts.signal ?? null,
         registry,
         eventLog,

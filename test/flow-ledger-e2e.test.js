@@ -428,6 +428,70 @@ describe('Tree-aware FSM orchestrator, AtomicFlow dispatch, SQLite ledger & HTML
         }),
       });
       assert.equal(badCwd.code, RESPONSE_CODES.INVALID_REQUEST);
+
+      // 5. Default Chinese prompts & eval summaries + single-run flow.prompts override isolation
+      const repoPrompt = createTargetRepo(tmp, 'repo-prompt-override');
+      const cfgPrompt = makeConfigWithStubSteps(swarmHome, [
+        { writeFiles: { 'app.js': 'export const val = 15;\n' } },
+        { writeFiles: { 'app.js': 'export const val = 12;\n' } },
+        { writeFiles: { 'app.js': 'export const val = 20;\n' } },
+      ]);
+      const rDefaultZh = await runFlow({
+        config: cfgPrompt,
+        ledgerPath,
+        request: {
+          runId: 'run-zh-default',
+          cwd: repoPrompt,
+          flow: { id: 'zh-flow', name: '中文默认验证', prompt: '提升数值到 20', rules: ['不改验收脚本'] },
+          eval: {
+            command: process.execPath,
+            args: ['eval/verify.js'],
+            protectedPaths: ['eval'],
+            metric: { name: 'score', kind: 'json_field', key: 'score', direction: 'higher_is_better', target: 20 },
+          },
+          strategy: { mode: 'ratchet', maxSteps: 3 },
+        },
+      });
+      assert.equal(rDefaultZh.code, RESPONSE_CODES.OK);
+      const zhData = /** @type {any} */ (rDefaultZh.data);
+      assert.ok(zhData.spans[0].summary.includes('验收通过：score=15（已建立基线）'));
+      assert.ok(zhData.spans[1].summary.includes('指标退化：score=12，当前最优=15'));
+      const zhEventsText = fs.readFileSync(zhData.logPath, 'utf8');
+      assert.ok(zhEventsText.includes('# 原子流派发：中文默认验证（第 1 步）'));
+      assert.ok(zhEventsText.includes('## 护栏与规则'));
+      assert.ok(zhEventsText.includes('## 目标指标'));
+      assert.ok(zhEventsText.includes('## 上一步客观反馈（METRIC_REGRESSED）'));
+      assert.ok(!zhEventsText.includes('AtomicFlow Dispatch'));
+
+      const rCustomRun = await runFlow({
+        config: cfgPrompt,
+        ledgerPath,
+        request: {
+          runId: 'run-custom-override',
+          cwd: repoPrompt,
+          flow: { id: 'custom-flow', name: '自定义覆盖', prompt: '确认覆盖生效' },
+          eval: {
+            command: process.execPath,
+            args: ['eval/verify.js'],
+            protectedPaths: ['eval'],
+            metric: { name: 'score', kind: 'json_field', key: 'score', direction: 'higher_is_better', target: 15 },
+          },
+          prompts: {
+            templates: {
+              'dispatch.header': '# 【专项定制】{{flowTitle}} - 第{{stepIndex}}轮',
+              'eval.metricPassed': '【自定义通过】{{metricName}}={{metricValue}}',
+            },
+          },
+          strategy: { mode: 'ratchet', maxSteps: 1 },
+        },
+      });
+      assert.equal(rCustomRun.code, RESPONSE_CODES.OK);
+      const customData = /** @type {any} */ (rCustomRun.data);
+      assert.equal(customData.spans[0].summary, '【自定义通过】score=15');
+      const customEventsText = fs.readFileSync(customData.logPath, 'utf8');
+      assert.ok(customEventsText.includes('# 【专项定制】自定义覆盖 - 第1轮'));
+      // Global config remains untouched
+      assert.deepEqual(cfgPrompt.prompts?.templates ?? {}, {});
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

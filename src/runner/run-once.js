@@ -3,6 +3,7 @@ import path from 'node:path';
 import { RESPONSE_CODES, createEnvelope } from '../contracts/schemas.js';
 import { validateInvokeRequest } from '../contracts/validate.js';
 import { createEventLog } from '../log/event-log.js';
+import { resolvePromptCatalog } from '../prompts/catalog.js';
 import { createDriverRegistry } from '../provider/registry.js';
 
 /**
@@ -55,6 +56,8 @@ function serializeRequestSnapshot(request) {
  *   timeoutMs?: number | null,
  *   metadata?: Record<string, string | number | boolean | null> | null,
  *   signal?: AbortSignal | null,
+ *   configPath?: string | null,
+ *   promptTemplates?: Record<string, string> | null,
  *   registry?: ReturnType<typeof createDriverRegistry>,
  *   eventLog?: ReturnType<typeof createEventLog>,
  * }} opts
@@ -124,12 +127,28 @@ export async function runOnce(opts) {
     );
   }
 
+  let promptTemplates = opts.promptTemplates ?? null;
+  if (!promptTemplates) {
+    const resolvedPrompts = resolvePromptCatalog(config?.prompts, {
+      configBaseDir: opts.configPath ? path.dirname(opts.configPath) : cwd,
+    });
+    if (resolvedPrompts.code !== RESPONSE_CODES.OK || !resolvedPrompts.data) {
+      return resolvedPrompts;
+    }
+    promptTemplates = /** @type {any} */ (resolvedPrompts.data).templates;
+  }
+
   const eventLog = opts.eventLog ?? createEventLog(config.logDir, runId);
   eventLog.append('call_start', callId, serializeRequestSnapshot(request));
 
-  const envelope = await registry.invoke(config, request, (event) => {
-    eventLog.append('driver_event', callId, /** @type {any} */ (event));
-  });
+  const envelope = await registry.invoke(
+    config,
+    request,
+    (event) => {
+      eventLog.append('driver_event', callId, /** @type {any} */ (event));
+    },
+    { promptTemplates }
+  );
 
   eventLog.append('call_end', callId, /** @type {any} */ (envelope));
 

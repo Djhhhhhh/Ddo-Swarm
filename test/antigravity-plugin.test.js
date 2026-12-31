@@ -365,4 +365,84 @@ describe('Antigravity plugin data-reader, MCP App stdio server & standalone inst
       fs.rmSync(emptyHome, { recursive: true, force: true });
     }
   });
+
+  it('parses custom prompt templates via structured metadata and remains compatible with legacy English logs', async () => {
+    const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'ddo-swarm-compat-home-'));
+    try {
+      const seeded = await seedDemoRuns({ swarmHome: tmpHome });
+      const climbRunId = seeded.runs[0].runId;
+
+      // Overwrite events.jsonl with a legacy English-only log (no flowTitle/flowGoal/priorFeedback metadata)
+      const legacyLogPath = path.join(tmpHome, 'runs', climbRunId, 'events.jsonl');
+      const originalLines = fs
+        .readFileSync(legacyLogPath, 'utf8')
+        .trim()
+        .split(/\r?\n/)
+        .map((l) => JSON.parse(l));
+
+      let callIdx = 0;
+      const legacyLines = originalLines.map((rec) => {
+        if (rec.event !== 'call_start') return rec;
+        callIdx += 1;
+        const nextPayload = {
+          ...rec.payload,
+          metadata: { flowId: 'perf-climb', stepIndex: callIdx },
+          input: {
+            ...rec.payload.input,
+            prompt:
+              callIdx === 1
+                ? '# AtomicFlow Dispatch: Legacy English Title (Step 1)\n\nLegacy English goal body\n\n## Guardrails & Rules\n- Keep clean'
+                : '# AtomicFlow Dispatch: Legacy English Title (Step 2)\n\nLegacy English goal body\n\n## Previous Step Objective Feedback (ASSERT_FAILED)\nLegacy failure feedback line',
+          },
+        };
+        return { ...rec, payload: nextPayload };
+      });
+      fs.writeFileSync(
+        legacyLogPath,
+        legacyLines.map((r) => JSON.stringify(r)).join('\n') + '\n',
+        'utf8'
+      );
+
+      const legacyDetail = getSwarmRunDetail(climbRunId, { swarmHome: tmpHome });
+      assert.equal(legacyDetail.code, OBSERVER_CODES.OK);
+      assert.equal(legacyDetail.detail.run.title, 'Legacy English Title');
+      assert.equal(legacyDetail.detail.run.goal, 'Legacy English goal body');
+      assert.equal(legacyDetail.detail.spans[1].priorFeedbackInjected, 'Legacy failure feedback line');
+
+      // Overwrite with wildly custom template + structured metadata -> metadata takes precedence cleanly
+      const customLines = originalLines.map((rec) => {
+        if (rec.event !== 'call_start') return rec;
+        return {
+          ...rec,
+          payload: {
+            ...rec.payload,
+            metadata: {
+              flowId: 'perf-climb',
+              flowTitle: '自定义结构化标题',
+              flowGoal: '自定义结构化目标',
+              priorFeedback: '自定义上一步反馈',
+              stepIndex: rec.payload?.metadata?.stepIndex ?? 1,
+            },
+            input: {
+              ...rec.payload.input,
+              prompt: '完全无标准标题格式的自定义 Prompt 正文',
+            },
+          },
+        };
+      });
+      fs.writeFileSync(
+        legacyLogPath,
+        customLines.map((r) => JSON.stringify(r)).join('\n') + '\n',
+        'utf8'
+      );
+
+      const customDetail = getSwarmRunDetail(climbRunId, { swarmHome: tmpHome });
+      assert.equal(customDetail.code, OBSERVER_CODES.OK);
+      assert.equal(customDetail.detail.run.title, '自定义结构化标题');
+      assert.equal(customDetail.detail.run.goal, '自定义结构化目标');
+      assert.equal(customDetail.detail.spans[1].priorFeedbackInjected, '自定义上一步反馈');
+    } finally {
+      fs.rmSync(tmpHome, { recursive: true, force: true });
+    }
+  });
 });

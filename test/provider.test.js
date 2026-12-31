@@ -110,9 +110,19 @@ describe('agy-cli command building & NDJSON parsing', () => {
     const { command, args } = agyCliDriver.buildCommand(request, config.profiles['agy-dev']);
     assert.equal(command, 'agy');
     assert.equal(args[0], '-p');
-    assert.ok(args[1].includes('read only'));
-    assert.ok(args[1].includes('README.md'));
+    assert.ok(args[1].includes('系统指令：\nread only'));
+    assert.ok(args[1].includes('上下文文件：\n- README.md'));
+    assert.ok(!args[1].includes('System instructions:'));
+    assert.ok(!args[1].includes('Context files:'));
     assert.ok(args[1].includes('summarize files'));
+
+    // Supports custom prompt templates override
+    const customCmd = agyCliDriver.buildCommand(request, config.profiles['agy-dev'], {
+      'driver.systemInstructions': '【系统约束】\n{{systemPrompt}}',
+      'driver.contextFiles': '【参考文件】\n{{contextFiles}}',
+    });
+    assert.ok(customCmd.args[1].includes('【系统约束】\nread only'));
+    assert.ok(customCmd.args[1].includes('【参考文件】\n- README.md'));
     assert.ok(args.includes('--output-format'));
     assert.equal(args[args.indexOf('--output-format') + 1], 'stream-json');
     assert.equal(args[args.indexOf('--model') + 1], 'gemini-4-neon-high');

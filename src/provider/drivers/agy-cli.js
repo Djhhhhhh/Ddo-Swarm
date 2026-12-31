@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { RESPONSE_CODES, createEnvelope } from '../../contracts/schemas.js';
 import { isPlainObject } from '../../contracts/validate.js';
+import { getDefaultPromptTemplates, renderPromptTemplate } from '../../prompts/catalog.js';
 import { runProcess } from '../process-runner.js';
 
 /**
@@ -25,17 +26,28 @@ export function normalizeAgyUsage(rawUsage) {
 
 /**
  * Compose prompt text by prepending optional systemPrompt and contextFiles list
+ * using configurable prompt templates (defaulting to builtin zh-CN)
  * without mutating any user CLI settings.
  * @param {import('../../contracts/schemas.js').TaskInput} input
+ * @param {Record<string, string> | null} [promptTemplates]
  * @returns {string}
  */
-export function composeAgyPrompt(input) {
+export function composeAgyPrompt(input, promptTemplates = null) {
+  const tpl = promptTemplates ?? getDefaultPromptTemplates();
   const sections = [];
   if (input.systemPrompt) {
-    sections.push(`System instructions:\n${input.systemPrompt}`);
+    sections.push(
+      renderPromptTemplate(tpl['driver.systemInstructions'], {
+        systemPrompt: input.systemPrompt,
+      })
+    );
   }
   if (input.contextFiles && input.contextFiles.length > 0) {
-    sections.push(`Context files:\n${input.contextFiles.map((f) => `- ${f}`).join('\n')}`);
+    sections.push(
+      renderPromptTemplate(tpl['driver.contextFiles'], {
+        contextFiles: input.contextFiles.map((f) => `- ${f}`).join('\n'),
+      })
+    );
   }
   sections.push(input.prompt);
   return sections.join('\n\n');
@@ -224,14 +236,15 @@ export const agyCliDriver = {
    * Build exact argv for `agy` aligned with `agy --help`.
    * @param {import('../../contracts/schemas.js').InvokeRequest} request
    * @param {import('../../contracts/schemas.js').ProfileConfig} profileConfig
+   * @param {Record<string, string> | null} [promptTemplates]
    */
-  buildCommand(request, profileConfig) {
+  buildCommand(request, profileConfig, promptTemplates = null) {
     const command = profileConfig.command ?? 'agy';
     const options = /** @type {import('../../contracts/schemas.js').AgyCliOptions} */ (
       profileConfig.options ?? {}
     );
     const effectiveModel = request.model ?? profileConfig.model ?? null;
-    const promptText = composeAgyPrompt(request.input);
+    const promptText = composeAgyPrompt(request.input, promptTemplates);
 
     const args = ['-p', promptText, '--output-format', 'stream-json'];
 
@@ -270,10 +283,15 @@ export const agyCliDriver = {
    * @param {import('../../contracts/schemas.js').InvokeRequest} request
    * @param {import('../../contracts/schemas.js').ProfileConfig} profileConfig
    * @param {(ev: { type: 'text' | 'tool_use' | 'tool_result' | 'stderr' | 'system', timestamp: string, text: string | null, raw: Record<string, unknown> | string | null }) => void} onEvent
+   * @param {{ promptTemplates?: Record<string, string> | null } | null} [driverCtx]
    * @returns {Promise<import('../../contracts/schemas.js').ResponseEnvelope>}
    */
-  async execute(request, profileConfig, onEvent) {
-    const { command, args } = this.buildCommand(request, profileConfig);
+  async execute(request, profileConfig, onEvent, driverCtx = null) {
+    const { command, args } = this.buildCommand(
+      request,
+      profileConfig,
+      driverCtx?.promptTemplates ?? null
+    );
     const effectiveModel = request.model ?? profileConfig.model ?? null;
 
     let sessionId = request.sessionId ?? null;

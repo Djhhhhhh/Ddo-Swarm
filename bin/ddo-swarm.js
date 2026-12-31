@@ -8,11 +8,15 @@ import {
 } from '../src/contracts/schemas.js';
 import { isPlainObject } from '../src/contracts/validate.js';
 import {
+  getPromptConfig,
   initConfig,
   listProfiles,
   loadConfig,
   removeProfile,
+  resetPromptConfig,
   setProfile,
+  setPromptConfig,
+  unsetPromptTemplate,
   useProfile,
 } from '../src/config/store.js';
 import { runFlow } from '../src/flow/orchestrator.js';
@@ -45,6 +49,11 @@ const USAGE_TEXT = `Usage:
     [--sandbox] [--disable-slash-commands] [--no-server]
     [--extra-arg <arg>...] [--timeout <ms>] [--disabled] [--activate] [--json]
   ddo-swarm config remove <name> [--json]
+  ddo-swarm config prompts [list] [--config <path>] [--json]
+  ddo-swarm config prompts set [--locale <locale>] [--file <path> | --clear-file]
+    [--key <templateKey> --value <text>] [--json]
+  ddo-swarm config prompts unset <templateKey> [--json]
+  ddo-swarm config prompts reset [--json]
 `;
 
 /**
@@ -153,6 +162,12 @@ function formatConfigText(env) {
   }
   const d = /** @type {any} */ (env.data);
   const lines = [`Config (${d.source}): ${d.configPath}`, `Active profile: ${d.activeProfile}`];
+  if (d.prompts) {
+    const fileInfo = d.prompts.templateFile ? ` file=${d.prompts.templateFile}` : '';
+    lines.push(
+      `Prompts: locale=${d.prompts.locale} overrides=${d.prompts.overrideCount}${fileInfo}`
+    );
+  }
   for (const p of d.profiles ?? []) {
     const marker = p.isActive ? '*' : ' ';
     const status = p.enabled ? '' : ' [disabled]';
@@ -160,6 +175,124 @@ function formatConfigText(env) {
     lines.push(`  ${marker} ${p.name} (${p.kind})${model}${status}`);
   }
   return lines.join('\n');
+}
+
+/**
+ * @param {import('../src/contracts/schemas.js').ResponseEnvelope} env
+ */
+function formatPromptsConfigText(env) {
+  if (env.code !== RESPONSE_CODES.OK || !env.data) {
+    const detail = env.data ? ` ${JSON.stringify(env.data)}` : '';
+    return `[${env.code}] ${env.message}${detail}`;
+  }
+  const d = /** @type {any} */ (env.data);
+  const lines = [
+    `Config (${d.source}): ${d.configPath}`,
+    `Prompt locale: ${d.locale} (supported: ${(d.supportedLocales ?? []).join(', ')})`,
+    `Template file: ${d.templateFile ?? '(none)'}${d.resolvedTemplateFile && d.resolvedTemplateFile !== d.templateFile ? ` -> ${d.resolvedTemplateFile}` : ''}`,
+    `Templates (${(d.templates ?? []).length}):`,
+  ];
+  for (const item of d.templates ?? []) {
+    const preview = String(item.value).replace(/\n/g, '\\n');
+    lines.push(`  [${item.source}] ${item.key} = ${preview}`);
+  }
+  return lines.join('\n');
+}
+
+/**
+ * Handle `ddo-swarm config prompts <subaction>`.
+ * @param {string[]} rest
+ * @returns {Promise<0 | 1 | 2>}
+ */
+async function handleConfigPrompts(rest) {
+  const asJsonRaw = rest.includes('--json');
+  const boolFlags = new Set(['clear-file', 'json', 'help']);
+  let parsed;
+  try {
+    parsed = parseArgs(rest, boolFlags);
+  } catch (err) {
+    const e = /** @type {any} */ (err);
+    return emit(
+      createEnvelope(e.code ?? RESPONSE_CODES.CLI_USAGE_ERROR, e.message ?? 'invalid arguments', null),
+      asJsonRaw,
+      formatPromptsConfigText
+    );
+  }
+
+  const { positionals, flags } = parsed;
+  const asJson = Boolean(flags.json);
+  if (flags.help) {
+    return emit(createEnvelope(RESPONSE_CODES.OK, USAGE_TEXT.trim(), null), asJson, (e) => e.message);
+  }
+
+  const subaction = positionals[0] ?? 'list';
+  if (subaction === 'list') {
+    return emit(getPromptConfig({ configPath: flags.config ?? null }), asJson, formatPromptsConfigText);
+  }
+  if (subaction === 'reset') {
+    return emit(resetPromptConfig(), asJson, formatPromptsConfigText);
+  }
+  if (subaction === 'unset') {
+    const key = positionals[1];
+    if (!key) {
+      return emit(
+        createEnvelope(RESPONSE_CODES.CLI_USAGE_ERROR, 'config prompts unset requires <templateKey>', null),
+        asJson,
+        formatPromptsConfigText
+      );
+    }
+    return emit(unsetPromptTemplate(key), asJson, formatPromptsConfigText);
+  }
+  if (subaction === 'set') {
+    if (flags.file !== undefined && flags['clear-file']) {
+      return emit(
+        createEnvelope(RESPONSE_CODES.CLI_USAGE_ERROR, '--file and --clear-file are mutually exclusive', null),
+        asJson,
+        formatPromptsConfigText
+      );
+    }
+    const hasKey = flags.key !== undefined;
+    const hasValue = flags.value !== undefined;
+    if (hasKey !== hasValue) {
+      return emit(
+        createEnvelope(RESPONSE_CODES.CLI_USAGE_ERROR, '--key and --value must be provided together', null),
+        asJson,
+        formatPromptsConfigText
+      );
+    }
+    if (
+      flags.locale === undefined &&
+      flags.file === undefined &&
+      !flags['clear-file'] &&
+      !hasKey
+    ) {
+      return emit(
+        createEnvelope(
+          RESPONSE_CODES.CLI_USAGE_ERROR,
+          'config prompts set requires at least one of --locale, --file, --clear-file, or --key/--value',
+          null
+        ),
+        asJson,
+        formatPromptsConfigText
+      );
+    }
+    /** @type {any} */
+    const patch = {};
+    if (flags.locale !== undefined) patch.locale = flags.locale;
+    if (flags.file !== undefined) patch.templateFile = flags.file;
+    if (flags['clear-file']) patch.clearFile = true;
+    if (hasKey) {
+      patch.key = flags.key;
+      patch.value = flags.value;
+    }
+    return emit(setPromptConfig(patch), asJson, formatPromptsConfigText);
+  }
+
+  return emit(
+    createEnvelope(RESPONSE_CODES.CLI_USAGE_ERROR, `unknown config prompts action: ${subaction}`, null),
+    asJson,
+    formatPromptsConfigText
+  );
 }
 
 /**
@@ -190,6 +323,9 @@ function formatRunText(env) {
  * @returns {Promise<0 | 1 | 2>}
  */
 async function handleConfig(rest) {
+  if (rest[0] === 'prompts') {
+    return handleConfigPrompts(rest.slice(1));
+  }
   const asJsonRaw = rest.includes('--json');
   const boolFlags = new Set(['force', 'sandbox', 'disable-slash-commands', 'no-server', 'disabled', 'activate', 'json', 'help']);
   const arrayFlags = new Set(['extra-arg']);
@@ -405,7 +541,7 @@ async function handleRun(rest) {
   if (loaded.code !== RESPONSE_CODES.OK || !loaded.data) {
     return emit(loaded, asJson, formatRunText);
   }
-  const { config } = /** @type {any} */ (loaded.data);
+  const { config, configPath, source } = /** @type {any} */ (loaded.data);
 
   const taskInput = isPlainObject(taskObj.input) ? taskObj.input : {};
   const mergedContextFiles = [
@@ -415,6 +551,7 @@ async function handleRun(rest) {
 
   const env = await runOnce({
     config,
+    configPath: source === 'builtin-default' ? null : configPath,
     runId: flags['run-id'] ?? taskObj.runId ?? null,
     callId: flags['call-id'] ?? taskObj.callId ?? null,
     parentCallId: flags['parent-call-id'] ?? taskObj.parentCallId ?? null,
@@ -616,7 +753,7 @@ async function handleFlow(rest) {
   if (loaded.code !== RESPONSE_CODES.OK || !loaded.data) {
     return emit(loaded, asJson, formatFlowText);
   }
-  const { config } = /** @type {any} */ (loaded.data);
+  const { config, configPath, source } = /** @type {any} */ (loaded.data);
 
   const flowRequest = {
     ...specObj,
@@ -629,6 +766,7 @@ async function handleFlow(rest) {
 
   const env = await runFlow({
     config,
+    configPath: source === 'builtin-default' ? null : configPath,
     request: /** @type {any} */ (flowRequest),
     ledgerPath: flags.ledger ?? null,
     exportReport: Boolean(flags.report || flags.out),

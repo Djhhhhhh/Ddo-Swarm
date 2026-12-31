@@ -8,9 +8,12 @@ import {
   LOG_EVENTS,
   METRIC_DIRECTIONS,
   METRIC_KINDS,
+  PROMPT_CONFIG_KEYS,
+  PROMPT_TEMPLATE_KEY_SET,
   RESPONSE_CODES,
   SCHEMA_VERSION,
   STRATEGY_MODES,
+  SUPPORTED_PROMPT_LOCALES,
   USAGE_KEYS,
   VALID_RESPONSE_CODE_SET,
 } from './schemas.js';
@@ -203,6 +206,68 @@ export function validateProfileConfig(value, opts = {}) {
 }
 
 /**
+ * Validate a map of Prompt template key -> non-empty template string.
+ * @param {unknown} value
+ * @param {string} [prefix]
+ * @returns {{ valid: boolean, errors: string[] }}
+ */
+export function validatePromptTemplatesMap(value, prefix = 'prompts.templates') {
+  /** @type {string[]} */
+  const errors = [];
+  if (!isPlainObject(value)) {
+    return { valid: false, errors: [`${prefix} must be a plain object`] };
+  }
+  for (const [key, tpl] of Object.entries(value)) {
+    if (!PROMPT_TEMPLATE_KEY_SET.has(key)) {
+      errors.push(`${prefix}.${key} is not a supported prompt template key`);
+      continue;
+    }
+    if (!isNonEmptyString(tpl)) {
+      errors.push(`${prefix}.${key} must be a non-empty string`);
+    }
+  }
+  return { valid: errors.length === 0, errors };
+}
+
+/**
+ * Validate PromptsConfig (used by SwarmConfig.prompts and FlowRunRequest.prompts).
+ * @param {unknown} value
+ * @param {string} [prefix]
+ * @returns {{ valid: boolean, errors: string[] }}
+ */
+export function validatePromptsConfig(value, prefix = 'prompts') {
+  /** @type {string[]} */
+  const errors = [];
+  if (!isPlainObject(value)) {
+    return { valid: false, errors: [`${prefix} must be a plain object`] };
+  }
+  for (const key of Object.keys(value)) {
+    if (!PROMPT_CONFIG_KEYS.has(key)) {
+      errors.push(`${prefix}.${key} is not a supported prompts config key`);
+    }
+  }
+  if (value.locale !== undefined) {
+    if (!isNonEmptyString(value.locale) || !SUPPORTED_PROMPT_LOCALES.includes(/** @type {any} */ (value.locale))) {
+      errors.push(
+        `${prefix}.locale must be one of ${SUPPORTED_PROMPT_LOCALES.join('|')} (multi-language packs planned for 1.0.0)`
+      );
+    }
+  }
+  if (
+    value.templateFile !== undefined &&
+    value.templateFile !== null &&
+    !isNonEmptyString(value.templateFile)
+  ) {
+    errors.push(`${prefix}.templateFile must be a non-empty string or null`);
+  }
+  if (value.templates !== undefined) {
+    const mapRes = validatePromptTemplatesMap(value.templates, `${prefix}.templates`);
+    errors.push(...mapRes.errors);
+  }
+  return { valid: errors.length === 0, errors };
+}
+
+/**
  * Validate SwarmConfig JSON.
  * @param {unknown} value
  * @param {{ knownKinds?: Iterable<string> }} [opts]
@@ -247,6 +312,10 @@ export function validateSwarmConfig(value, opts = {}) {
         errors.push(`activeProfile "${value.activeProfile}" cannot be disabled`);
       }
     }
+  }
+  if (value.prompts !== undefined) {
+    const promptRes = validatePromptsConfig(value.prompts, 'prompts');
+    errors.push(...promptRes.errors);
   }
   return { valid: errors.length === 0, errors };
 }
@@ -673,6 +742,11 @@ export function validateFlowRunRequest(value) {
         errors.push('strategy.reuseSession must be a boolean');
       }
     }
+  }
+
+  if (value.prompts !== undefined) {
+    const promptRes = validatePromptsConfig(value.prompts, 'prompts');
+    errors.push(...promptRes.errors);
   }
 
   return { valid: errors.length === 0, errors };

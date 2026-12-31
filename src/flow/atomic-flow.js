@@ -1,11 +1,27 @@
-import { RESPONSE_CODES } from '../contracts/schemas.js';
+import { DEFAULT_PROMPT_LOCALE, RESPONSE_CODES } from '../contracts/schemas.js';
+import { getDefaultPromptTemplates, renderPromptTemplate } from '../prompts/catalog.js';
 import { generateId, runOnce } from '../runner/run-once.js';
 import { captureSnapshot } from '../snapshot/git-snap.js';
 import { computeErrorFingerprint, runEvalGate, verifyProtectedDigests } from '../verifier/eval-gate.js';
 
+const MAX_META_TEXT = 1024;
+
+/**
+ * Truncate metadata string so call_start records stay compact.
+ * @param {string} text
+ * @param {number} [limit]
+ * @returns {string}
+ */
+function truncateMetaText(text, limit = MAX_META_TEXT) {
+  const trimmed = String(text).trim();
+  if (trimmed.length <= limit) return trimmed;
+  return `${trimmed.slice(0, limit)}…`;
+}
+
 /**
  * Compose a standardized sub-agent dispatch TaskInput from an AtomicFlowSpec
- * plus structured objective feedback from previous steps.
+ * plus structured objective feedback from previous steps using configurable templates
+ * (defaulting to builtin zh-CN).
  * 100% native and physically isolated from Ddo-Code-Flow.
  *
  * @param {import('../contracts/schemas.js').AtomicFlowSpec} flowSpec
@@ -17,28 +33,57 @@ import { computeErrorFingerprint, runEvalGate, verifyProtectedDigests } from '..
  *   lastFeedback: string | null,
  *   lastVerdictClass: string | null,
  * }} ctx
+ * @param {Record<string, string> | null} [promptTemplates]
  * @returns {import('../contracts/schemas.js').TaskInput}
  */
-export function buildDispatchedTaskInput(flowSpec, ctx) {
+export function buildDispatchedTaskInput(flowSpec, ctx, promptTemplates = null) {
+  const tpl = promptTemplates ?? getDefaultPromptTemplates();
+  const flowTitle = flowSpec.name || flowSpec.id;
   const blocks = [];
-  blocks.push(`# AtomicFlow Dispatch: ${flowSpec.name || flowSpec.id} (Step ${ctx.stepIndex})`);
+  blocks.push(
+    renderPromptTemplate(tpl['dispatch.header'], {
+      flowTitle,
+      flowId: flowSpec.id,
+      stepIndex: ctx.stepIndex,
+    })
+  );
   blocks.push(flowSpec.prompt);
 
   if (Array.isArray(flowSpec.rules) && flowSpec.rules.length > 0) {
     blocks.push(
-      `## Guardrails & Rules\n${flowSpec.rules.map((r) => `- ${r}`).join('\n')}`
+      renderPromptTemplate(tpl['dispatch.rulesSection'], {
+        rules: flowSpec.rules.map((r) => `- ${r}`).join('\n'),
+      })
     );
   }
 
   if (ctx.metricName) {
+    const metricDirectionLabel =
+      ctx.metricDirection === 'higher_is_better'
+        ? renderPromptTemplate(tpl['dispatch.metricDirectionHigher'])
+        : ctx.metricDirection === 'lower_is_better'
+          ? renderPromptTemplate(tpl['dispatch.metricDirectionLower'])
+          : (ctx.metricDirection ?? '');
+    const bestMetricLabel =
+      ctx.bestMetric !== null
+        ? String(ctx.bestMetric)
+        : renderPromptTemplate(tpl['dispatch.metricNone']);
     blocks.push(
-      `## Objective Metric\n- name: ${ctx.metricName}\n- direction: ${ctx.metricDirection}\n- current_best: ${ctx.bestMetric !== null ? ctx.bestMetric : 'none yet'}`
+      renderPromptTemplate(tpl['dispatch.metricSection'], {
+        metricName: ctx.metricName,
+        metricDirection: metricDirectionLabel,
+        bestMetric: bestMetricLabel,
+      })
     );
   }
 
   if (ctx.lastFeedback) {
     blocks.push(
-      `## Previous Step Objective Feedback (${ctx.lastVerdictClass ?? 'PRIOR'})\n${ctx.lastFeedback}`
+      renderPromptTemplate(tpl['dispatch.feedbackSection'], {
+        verdictClass:
+          ctx.lastVerdictClass ?? renderPromptTemplate(tpl['dispatch.priorVerdictFallback']),
+        feedback: ctx.lastFeedback,
+      })
     );
   }
 
@@ -70,6 +115,8 @@ export function buildDispatchedTaskInput(flowSpec, ctx) {
  *   bestMetric: number | null,
  *   lastFeedback: string | null,
  *   lastVerdictClass: string | null,
+ *   promptLocale?: string | null,
+ *   promptTemplates?: Record<string, string> | null,
  *   signal: AbortSignal | null,
  *   registry: any,
  *   eventLog: ReturnType<import('../log/event-log.js').createEventLog>,
@@ -80,6 +127,8 @@ export async function executeAtomicFlowStep(opts) {
   const callId = generateId('call');
   const profileName = opts.flowSpec.profileName ?? opts.defaultProfileName;
   const model = opts.flowSpec.model ?? opts.defaultModel ?? null;
+  const tpl = opts.promptTemplates ?? getDefaultPromptTemplates();
+  const promptLocale = opts.promptLocale ?? DEFAULT_PROMPT_LOCALE;
 
   /** @type {string | null} */
   let preTreeSha = null;
@@ -99,14 +148,18 @@ export async function executeAtomicFlowStep(opts) {
     preTreeSha = /** @type {any} */ (preSnap.data).treeSha;
   }
 
-  const taskInput = buildDispatchedTaskInput(opts.flowSpec, {
-    stepIndex: opts.stepIndex,
-    bestMetric: opts.bestMetric,
-    metricName: opts.evalConfig.metric?.name ?? null,
-    metricDirection: opts.evalConfig.metric?.direction ?? null,
-    lastFeedback: opts.lastFeedback,
-    lastVerdictClass: opts.lastVerdictClass,
-  });
+  const taskInput = buildDispatchedTaskInput(
+    opts.flowSpec,
+    {
+      stepIndex: opts.stepIndex,
+      bestMetric: opts.bestMetric,
+      metricName: opts.evalConfig.metric?.name ?? null,
+      metricDirection: opts.evalConfig.metric?.direction ?? null,
+      lastFeedback: opts.lastFeedback,
+      lastVerdictClass: opts.lastVerdictClass,
+    },
+    tpl
+  );
 
   const invokeEnvelope = await runOnce({
     config: opts.config,
@@ -119,8 +172,13 @@ export async function executeAtomicFlowStep(opts) {
     cwd: opts.cwd,
     timeoutMs: opts.flowSpec.timeoutMs ?? null,
     input: taskInput,
+    promptTemplates: tpl,
     metadata: {
       flowId: opts.flowSpec.id,
+      flowTitle: opts.flowSpec.name || opts.flowSpec.id,
+      flowGoal: truncateMetaText(opts.flowSpec.prompt),
+      priorFeedback: opts.lastFeedback ? truncateMetaText(opts.lastFeedback) : null,
+      promptLocale,
       stepIndex: opts.stepIndex,
     },
     signal: opts.signal,
@@ -162,6 +220,7 @@ export async function executeAtomicFlowStep(opts) {
       beforeDigests: opts.beforeDigests,
       bestMetric: opts.bestMetric,
       signal: opts.signal,
+      promptTemplates: tpl,
     });
   } else {
     // Synchronously verify protected digests (zero subprocess overhead) before classifying as driver/env failure.
@@ -172,7 +231,9 @@ export async function executeAtomicFlowStep(opts) {
         : { ok: true, tamperedPaths: [] };
 
     if (!tamperCheck.ok) {
-      const summary = `protected eval assets tampered during failed invocation: ${tamperCheck.tamperedPaths.join(', ')}`;
+      const summary = renderPromptTemplate(tpl['eval.tamperedOnDriverFailure'], {
+        paths: tamperCheck.tamperedPaths.join(', '),
+      });
       verdict = {
         verdictClass: 'REWARD_HACKING_SUSPECTED',
         evalDigestOk: false,
@@ -185,7 +246,10 @@ export async function executeAtomicFlowStep(opts) {
         summary,
       };
     } else {
-      const errMsg = `driver error [${invokeEnvelope.code}]: ${invokeEnvelope.message}`;
+      const errMsg = renderPromptTemplate(tpl['eval.driverError'], {
+        code: invokeEnvelope.code,
+        message: invokeEnvelope.message,
+      });
       verdict = {
         verdictClass: 'ENV_OR_COMPILE_BROKEN',
         evalDigestOk: true,

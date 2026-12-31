@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_EVAL_TIMEOUT_MS } from '../contracts/schemas.js';
 import { isPlainObject, isSafeRelativePath } from '../contracts/validate.js';
+import { getDefaultPromptTemplates, renderPromptTemplate } from '../prompts/catalog.js';
 import { runProcess } from '../provider/process-runner.js';
 
 const MAX_SUMMARY_LEN = 500;
@@ -231,10 +232,12 @@ export function computeErrorFingerprint(verdictClass, diagnosticText) {
  *   beforeDigests?: Map<string, string> | null,
  *   bestMetric?: number | null,
  *   signal?: AbortSignal | null,
+ *   promptTemplates?: Record<string, string> | null,
  * }} opts
  * @returns {Promise<import('../contracts/schemas.js').EvalVerdict>}
  */
 export async function runEvalGate(evalConfig, opts) {
+  const tpl = opts.promptTemplates ?? getDefaultPromptTemplates();
   const evalCwd = evalConfig.cwd ? path.resolve(opts.cwd, evalConfig.cwd) : path.resolve(opts.cwd);
   const protectedPaths = evalConfig.protectedPaths ?? [];
   const beforeDigests = opts.beforeDigests ?? null;
@@ -244,7 +247,9 @@ export async function runEvalGate(evalConfig, opts) {
     const preCheck = verifyProtectedDigests(opts.cwd, protectedPaths, beforeDigests);
     if (!preCheck.ok) {
       const summary = truncateSummary(
-        `protected eval assets tampered before verification: ${preCheck.tamperedPaths.join(', ')}`
+        renderPromptTemplate(tpl['eval.tamperedBefore'], {
+          paths: preCheck.tamperedPaths.join(', '),
+        })
       );
       return {
         verdictClass: 'REWARD_HACKING_SUSPECTED',
@@ -281,7 +286,9 @@ export async function runEvalGate(evalConfig, opts) {
     const postCheck = verifyProtectedDigests(opts.cwd, protectedPaths, beforeDigests);
     if (!postCheck.ok) {
       const summary = truncateSummary(
-        `protected eval assets mutated during verification: ${postCheck.tamperedPaths.join(', ')}`
+        renderPromptTemplate(tpl['eval.tamperedDuring'], {
+          paths: postCheck.tamperedPaths.join(', '),
+        })
       );
       return {
         verdictClass: 'REWARD_HACKING_SUSPECTED',
@@ -308,7 +315,9 @@ export async function runEvalGate(evalConfig, opts) {
     proc.outcome === 'spawn_error'
   ) {
     const summary = truncateSummary(
-      proc.errorMessage ?? proc.stderrSummary ?? `eval ${proc.outcome}`
+      proc.errorMessage ??
+        proc.stderrSummary ??
+        renderPromptTemplate(tpl['eval.processOutcome'], { outcome: proc.outcome })
     );
     return {
       verdictClass: 'ENV_OR_COMPILE_BROKEN',
@@ -326,7 +335,10 @@ export async function runEvalGate(evalConfig, opts) {
   if (proc.exitCode !== 0) {
     if (proc.exitCode === null) {
       const summary = truncateSummary(
-        stderrText || stdoutText || proc.errorMessage || 'eval process terminated by signal'
+        stderrText ||
+          stdoutText ||
+          proc.errorMessage ||
+          renderPromptTemplate(tpl['eval.terminatedBySignal'])
       );
       return {
         verdictClass: 'ENV_OR_COMPILE_BROKEN',
@@ -345,7 +357,9 @@ export async function runEvalGate(evalConfig, opts) {
     const isEnvBroken = allEnvPatterns.some((re) => re.test(combinedDiag));
     const verdictClass = isEnvBroken ? 'ENV_OR_COMPILE_BROKEN' : 'ASSERT_FAILED';
     const summary = truncateSummary(
-      stderrText || stdoutText || `eval exited with code ${proc.exitCode}`
+      stderrText ||
+        stdoutText ||
+        renderPromptTemplate(tpl['eval.exitedNonZero'], { exitCode: proc.exitCode })
     );
     return {
       verdictClass,
@@ -371,14 +385,16 @@ export async function runEvalGate(evalConfig, opts) {
       timedOut: false,
       metricValue: null,
       errorFingerprint: null,
-      summary: truncateSummary(stdoutText || 'eval passed'),
+      summary: truncateSummary(stdoutText || renderPromptTemplate(tpl['eval.passed'])),
     };
   }
 
   const metricVal = extractScalarMetric(stdoutText, evalConfig.metric);
   if (metricVal === null) {
     const summary = truncateSummary(
-      `eval exited 0 but failed to extract metric "${evalConfig.metric.name}" from stdout`
+      renderPromptTemplate(tpl['eval.metricExtractFailed'], {
+        metricName: evalConfig.metric.name,
+      })
     );
     return {
       verdictClass: 'ENV_OR_COMPILE_BROKEN',
@@ -404,8 +420,11 @@ export async function runEvalGate(evalConfig, opts) {
   if (improved) {
     const deltaText =
       bestMetric === null
-        ? 'baseline established'
-        : `delta=${Number((metricVal - bestMetric).toFixed(4))} vs best=${bestMetric}`;
+        ? renderPromptTemplate(tpl['eval.metricBaseline'])
+        : renderPromptTemplate(tpl['eval.metricDelta'], {
+            delta: Number((metricVal - bestMetric).toFixed(4)),
+            bestMetric,
+          });
     return {
       verdictClass: 'PASS_IMPROVED',
       evalDigestOk: true,
@@ -415,12 +434,22 @@ export async function runEvalGate(evalConfig, opts) {
       timedOut: false,
       metricValue: metricVal,
       errorFingerprint: null,
-      summary: truncateSummary(`eval passed: ${evalConfig.metric.name}=${metricVal} (${deltaText})`),
+      summary: truncateSummary(
+        renderPromptTemplate(tpl['eval.metricPassed'], {
+          metricName: evalConfig.metric.name,
+          metricValue: metricVal,
+          deltaText,
+        })
+      ),
     };
   }
 
   const summary = truncateSummary(
-    `metric regressed: ${evalConfig.metric.name}=${metricVal} vs best=${bestMetric}`
+    renderPromptTemplate(tpl['eval.metricRegressed'], {
+      metricName: evalConfig.metric.name,
+      metricValue: metricVal,
+      bestMetric,
+    })
   );
   return {
     verdictClass: 'METRIC_REGRESSED',

@@ -117,7 +117,8 @@ export function classifyEventActor(eventName) {
 
 /**
  * Parse readable title, core goal, rules, and previous-step feedback from
- * AtomicFlow's standardized dispatch prompt.
+ * AtomicFlow's standardized dispatch prompt (supporting default zh-CN,
+ * historical English headers, and generic Markdown fallback).
  * @param {string | null} promptText
  */
 function parseDispatchedPrompt(promptText) {
@@ -128,7 +129,16 @@ function parseDispatchedPrompt(promptText) {
   let title = null;
   let rest = text;
 
-  const headMatch = text.match(/^#\s*AtomicFlow Dispatch:\s*(.+?)(?:\s*\(Step\s+\d+\))?\s*(?:\r?\n|$)/i);
+  const zhHeadMatch = text.match(
+    /^#\s*原子流派发[：:]\s*(.+?)(?:\s*(?:（|\()第\s*\d+\s*步(?:）|\)))?\s*(?:\r?\n|$)/
+  );
+  const enHeadMatch = !zhHeadMatch
+    ? text.match(/^#\s*AtomicFlow Dispatch:\s*(.+?)(?:\s*\(Step\s+\d+\))?\s*(?:\r?\n|$)/i)
+    : null;
+  const genericHeadMatch =
+    !zhHeadMatch && !enHeadMatch ? text.match(/^#\s+([^\r\n]+)(?:\r?\n|$)/) : null;
+
+  const headMatch = zhHeadMatch ?? enHeadMatch ?? genericHeadMatch;
   if (headMatch) {
     title = headMatch[1].trim();
     rest = text.slice(headMatch[0].length).trim();
@@ -139,9 +149,11 @@ function parseDispatchedPrompt(promptText) {
   const goalBlock = (firstHeadingIdx >= 0 ? rest.slice(0, firstHeadingIdx) : rest).trim();
   const goal = goalBlock ? (goalBlock.length > 420 ? `${goalBlock.slice(0, 420)}…` : goalBlock) : null;
 
-  // Extract "## Previous Step Objective Feedback (...)" section if present.
+  // Extract prior objective feedback section (zh-CN or historical English).
   let feedback = null;
-  const fbMatch = rest.match(/##\s*Previous Step Objective Feedback[^\n]*\n([\s\S]*?)(?:\n##\s+|$)/i);
+  const fbMatch = rest.match(
+    /##\s*(?:上一步客观反馈|Previous Step Objective Feedback)[^\n]*\n([\s\S]*?)(?:\n##\s+|$)/i
+  );
   if (fbMatch && fbMatch[1].trim()) {
     const rawFb = fbMatch[1].trim();
     feedback = rawFb.length > 360 ? `${rawFb.slice(0, 360)}…` : rawFb;
@@ -152,6 +164,40 @@ function parseDispatchedPrompt(promptText) {
     goal,
     feedback,
     raw: text.length > MAX_STRING_CHARS ? `${text.slice(0, MAX_STRING_CHARS)}…` : text,
+  };
+}
+
+/**
+ * Resolve dispatch title/goal/feedback preferring structured call_start metadata
+ * (immune to arbitrary user-customized templates), with regex fallback for legacy logs.
+ * @param {Record<string, any> | null | undefined} callStartPayload
+ */
+function extractDispatchContext(callStartPayload) {
+  const promptText = callStartPayload?.input?.prompt ?? callStartPayload?.prompt ?? null;
+  const parsed = parseDispatchedPrompt(promptText);
+  const meta =
+    callStartPayload?.metadata && typeof callStartPayload.metadata === 'object'
+      ? callStartPayload.metadata
+      : null;
+
+  const metaTitle =
+    typeof meta?.flowTitle === 'string' && meta.flowTitle.trim() ? meta.flowTitle.trim() : null;
+  const metaGoalRaw =
+    typeof meta?.flowGoal === 'string' && meta.flowGoal.trim() ? meta.flowGoal.trim() : null;
+  const metaGoal =
+    metaGoalRaw && metaGoalRaw.length > 420 ? `${metaGoalRaw.slice(0, 420)}…` : metaGoalRaw;
+  const metaFbRaw =
+    typeof meta?.priorFeedback === 'string' && meta.priorFeedback.trim()
+      ? meta.priorFeedback.trim()
+      : null;
+  const metaFeedback =
+    metaFbRaw && metaFbRaw.length > 360 ? `${metaFbRaw.slice(0, 360)}…` : metaFbRaw;
+
+  return {
+    title: metaTitle ?? parsed.title,
+    goal: metaGoal ?? parsed.goal,
+    feedback: metaFeedback ?? parsed.feedback,
+    raw: parsed.raw,
   };
 }
 
@@ -446,8 +492,7 @@ function resolveEffectiveLogPath(runId, recordedLogPath, fallbackLogDir) {
  */
 function extractReadableRunTitle(runRow, records, spanRows) {
   const firstCall = records.find((r) => r.event === 'call_start');
-  const prompt = firstCall?.payload?.input?.prompt ?? firstCall?.payload?.prompt ?? null;
-  const parsed = parseDispatchedPrompt(prompt);
+  const parsed = extractDispatchContext(firstCall?.payload);
   if (parsed.title) {
     return { title: parsed.title, goal: parsed.goal };
   }
@@ -483,7 +528,7 @@ function enrichSpansWithEvents(spans, records) {
     const ce = callEndByCallId.get(sp.callId) ?? null;
     const ev = evalByCallId.get(sp.callId) ?? null;
     const ceData = ce?.data && typeof ce.data === 'object' ? ce.data : {};
-    const promptParsed = parseDispatchedPrompt(cs?.input?.prompt ?? cs?.prompt ?? null);
+    const promptParsed = extractDispatchContext(cs);
     const rawOut = typeof ceData.outputText === 'string' ? ceData.outputText.trim() : null;
 
     return {
@@ -631,7 +676,7 @@ export function buildCreationContext(run, records, spans) {
   const invocations = callStarts.map((rec, idx) => {
     const p = rec.payload && typeof rec.payload === 'object' ? rec.payload : {};
     const endData = rec.callId ? callEndByCallId.get(rec.callId) ?? {} : {};
-    const parsedPrompt = parseDispatchedPrompt(p.input?.prompt ?? p.prompt ?? null);
+    const parsedPrompt = extractDispatchContext(p);
     return {
       seq: rec.seq ?? idx + 1,
       ts: rec.ts ?? null,

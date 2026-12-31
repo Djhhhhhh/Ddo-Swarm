@@ -28,6 +28,35 @@ export const RESPONSE_CODES = Object.freeze({
 export const VALID_RESPONSE_CODE_SET = new Set(Object.values(RESPONSE_CODES));
 
 export const BUILTIN_DRIVER_KINDS = Object.freeze(['agy-cli', 'stub']);
+export const DEFAULT_PROMPT_LOCALE = 'zh-CN';
+export const SUPPORTED_PROMPT_LOCALES = Object.freeze(['zh-CN']);
+export const PROMPT_CONFIG_KEYS = new Set(['locale', 'templateFile', 'templates']);
+export const PROMPT_TEMPLATE_KEYS = Object.freeze([
+  'dispatch.header',
+  'dispatch.rulesSection',
+  'dispatch.metricSection',
+  'dispatch.metricNone',
+  'dispatch.metricDirectionHigher',
+  'dispatch.metricDirectionLower',
+  'dispatch.feedbackSection',
+  'dispatch.priorVerdictFallback',
+  'driver.systemInstructions',
+  'driver.contextFiles',
+  'eval.tamperedBefore',
+  'eval.tamperedDuring',
+  'eval.tamperedOnDriverFailure',
+  'eval.driverError',
+  'eval.processOutcome',
+  'eval.terminatedBySignal',
+  'eval.exitedNonZero',
+  'eval.passed',
+  'eval.metricExtractFailed',
+  'eval.metricBaseline',
+  'eval.metricDelta',
+  'eval.metricPassed',
+  'eval.metricRegressed',
+]);
+export const PROMPT_TEMPLATE_KEY_SET = new Set(PROMPT_TEMPLATE_KEYS);
 export const AGY_EFFORTS = Object.freeze(['none', 'low', 'medium', 'high', 'xhigh', 'max']);
 export const AGY_MODES = Object.freeze(['accept-edits', 'auto', 'plan']);
 export const AGY_OPTION_KEYS = new Set([
@@ -127,12 +156,20 @@ export const USAGE_KEYS = Object.freeze([
  */
 
 /**
+ * @typedef {Object} PromptsConfig
+ * @property {'zh-CN'} [locale]
+ * @property {string | null} [templateFile]
+ * @property {Record<string, string>} [templates]
+ */
+
+/**
  * @typedef {Object} SwarmConfig
  * @property {string} schemaVersion
  * @property {string} activeProfile
  * @property {string} logDir
  * @property {number} defaultTimeoutMs
  * @property {Record<string, ProfileConfig>} profiles
+ * @property {PromptsConfig} [prompts]
  */
 
 /**
@@ -301,6 +338,7 @@ export const USAGE_KEYS = Object.freeze([
  * @property {EvalConfig} eval
  * @property {Partial<FlowStrategy>} [strategy]
  * @property {boolean} [enableSnapshot]
+ * @property {PromptsConfig} [prompts]
  */
 
 /**

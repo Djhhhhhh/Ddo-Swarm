@@ -31,6 +31,7 @@ src/
   flow/{atomic-flow,orchestrator}.js  # 原生子 Agent AtomicFlow 派发与树感知 FSM（width=1）
   ledger/db.js               # Node 内置 node:sqlite WAL 双表账本（runs + operator_spans）
   log/event-log.js           # 追加式 JSONL 事件流（events.jsonl，严格递增 seq）
+  prompts/catalog.js         # 执行期 Prompt 模板目录（默认内置 zh-CN，支持配置/文件覆盖与 1.0.0 多语言预留）
   provider/                  # 两层合规驱动底座（registry、process-runner、agy-cli、stub）
   report/export-html.js      # 离线单页 HTML 报告（SVG 演化 DAG + 指标折线 + 明细表）
   runner/run-once.js         # 单次调用编排器
@@ -62,6 +63,15 @@ node bin/ddo-swarm.js config use stub
 
 # 新增或更新 profile（支持 agy-cli / stub）
 node bin/ddo-swarm.js config set my-agy --kind agy-cli --model gemini-helium-high --effort high --activate
+
+# 查看当前生效的中文 Prompt 模板（默认内置 zh-CN，1.0.0 将扩展多语言包）
+node bin/ddo-swarm.js config prompts list
+
+# 自定义内联 Prompt 模板或绑定外部模板 JSON 文件（未覆盖项自动回退默认中文）
+node bin/ddo-swarm.js config prompts set --key dispatch.header --value "# 专项任务：{{flowTitle}}（第 {{stepIndex}} 步）"
+node bin/ddo-swarm.js config prompts set --file ./my-prompts.json
+node bin/ddo-swarm.js config prompts unset dispatch.header
+node bin/ddo-swarm.js config prompts reset
 ```
 
 ### 2. 单次调用（`run`）

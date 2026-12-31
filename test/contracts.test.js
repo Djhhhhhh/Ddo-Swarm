@@ -13,6 +13,7 @@ import {
   validateSwarmConfig,
 } from '../src/contracts/validate.js';
 import {
+  buildDefaultConfig,
   initConfig,
   listProfiles,
   loadConfig,
@@ -234,5 +235,33 @@ describe('user-level config store (~/.ddo-swarm isolation)', () => {
   it('returns 40401 when explicit --config does not exist', () => {
     const missing = loadConfig({ configPath: path.join(tmpHome, 'does-not-exist.json') });
     assert.equal(missing.code, RESPONSE_CODES.FILE_NOT_FOUND);
+  });
+
+  it('smoothly loads legacy config.json without prompts field and validates prompts schema', () => {
+    const legacyCfg = buildDefaultConfig();
+    delete legacyCfg.prompts;
+    const legacyPath = path.join(tmpHome, 'legacy.json');
+    fs.writeFileSync(legacyPath, JSON.stringify(legacyCfg, null, 2), 'utf8');
+
+    const loaded = loadConfig({ configPath: legacyPath });
+    assert.equal(loaded.code, RESPONSE_CODES.OK);
+    assert.equal(loaded.data.config.prompts.locale, 'zh-CN');
+    assert.equal(loaded.data.config.prompts.templateFile, null);
+    assert.deepEqual(loaded.data.config.prompts.templates, {});
+
+    assert.equal(
+      validateSwarmConfig({
+        ...legacyCfg,
+        prompts: { locale: 'en-US' },
+      }).valid,
+      false
+    );
+    assert.equal(
+      validateSwarmConfig({
+        ...legacyCfg,
+        prompts: { templates: { 'nonexistent.key': 'abc' } },
+      }).valid,
+      false
+    );
   });
 });
