@@ -36,6 +36,7 @@ export const VALID_EVENT_TYPES = new Set([
 
 const MAX_EVENTS_BYTES = 256 * 1024;
 const MAX_STRING_CHARS = 2048;
+const MAX_READABLE_TEXT_CHARS = 8192;
 const MAX_ARRAY_ITEMS = 24;
 const MAX_OBJECT_DEPTH = 5;
 
@@ -155,7 +156,24 @@ function parseDispatchedPrompt(promptText) {
   // Extract core goal paragraph before first "## " section.
   const firstHeadingIdx = rest.search(/^##\s+/m);
   const goalBlock = (firstHeadingIdx >= 0 ? rest.slice(0, firstHeadingIdx) : rest).trim();
-  const goal = goalBlock ? (goalBlock.length > 420 ? `${goalBlock.slice(0, 420)}…` : goalBlock) : null;
+  const goal = goalBlock
+    ? goalBlock.length > MAX_READABLE_TEXT_CHARS
+      ? `${goalBlock.slice(0, MAX_READABLE_TEXT_CHARS)}…`
+      : goalBlock
+    : null;
+
+  // Extract guardrails/rules section if present so UI can display complete task spec.
+  let guardrails = null;
+  const grMatch = rest.match(
+    /##\s*(?:护栏与规则|Guardrails[^\n]*)[^\n]*\n([\s\S]*?)(?:\n##\s+|$)/i
+  );
+  if (grMatch && grMatch[1].trim()) {
+    const rawGr = grMatch[1].trim();
+    guardrails =
+      rawGr.length > MAX_READABLE_TEXT_CHARS
+        ? `${rawGr.slice(0, MAX_READABLE_TEXT_CHARS)}…`
+        : rawGr;
+  }
 
   // Extract prior objective feedback section (zh-CN or historical English).
   let feedback = null;
@@ -164,14 +182,18 @@ function parseDispatchedPrompt(promptText) {
   );
   if (fbMatch && fbMatch[1].trim()) {
     const rawFb = fbMatch[1].trim();
-    feedback = rawFb.length > 360 ? `${rawFb.slice(0, 360)}…` : rawFb;
+    feedback = rawFb.length > 1600 ? `${rawFb.slice(0, 1600)}…` : rawFb;
   }
 
   return {
     title,
     goal,
+    guardrails,
     feedback,
-    raw: text.length > MAX_STRING_CHARS ? `${text.slice(0, MAX_STRING_CHARS)}…` : text,
+    raw:
+      text.length > MAX_READABLE_TEXT_CHARS
+        ? `${text.slice(0, MAX_READABLE_TEXT_CHARS)}…`
+        : text,
   };
 }
 
@@ -193,17 +215,20 @@ function extractDispatchContext(callStartPayload) {
   const metaGoalRaw =
     typeof meta?.flowGoal === 'string' && meta.flowGoal.trim() ? meta.flowGoal.trim() : null;
   const metaGoal =
-    metaGoalRaw && metaGoalRaw.length > 420 ? `${metaGoalRaw.slice(0, 420)}…` : metaGoalRaw;
+    metaGoalRaw && metaGoalRaw.length > MAX_READABLE_TEXT_CHARS
+      ? `${metaGoalRaw.slice(0, MAX_READABLE_TEXT_CHARS)}…`
+      : metaGoalRaw;
   const metaFbRaw =
     typeof meta?.priorFeedback === 'string' && meta.priorFeedback.trim()
       ? meta.priorFeedback.trim()
       : null;
   const metaFeedback =
-    metaFbRaw && metaFbRaw.length > 360 ? `${metaFbRaw.slice(0, 360)}…` : metaFbRaw;
+    metaFbRaw && metaFbRaw.length > 1600 ? `${metaFbRaw.slice(0, 1600)}…` : metaFbRaw;
 
   return {
     title: metaTitle ?? parsed.title,
     goal: metaGoal ?? parsed.goal,
+    guardrails: parsed.guardrails ?? null,
     feedback: metaFeedback ?? parsed.feedback,
     raw: parsed.raw,
   };
@@ -619,12 +644,13 @@ function extractReadableRunTitle(runRow, records, spanRows) {
   const firstCall = records.find((r) => r.event === 'call_start');
   const parsed = extractDispatchContext(firstCall?.payload);
   if (parsed.title) {
-    return { title: parsed.title, goal: parsed.goal };
+    return { title: parsed.title, goal: parsed.goal, guardrails: parsed.guardrails };
   }
   const flowId = spanRows[0]?.flow_id ?? null;
   return {
     title: flowId ? `${flowId} (${runRow.strategy_mode})` : runRow.run_id,
     goal: parsed.goal,
+    guardrails: parsed.guardrails,
   };
 }
 
@@ -671,8 +697,8 @@ function enrichSpansWithEvents(spans, records) {
       isResumedStep: Boolean(csMeta.isResumedStep),
       resumeGuidance: typeof csMeta.resumeGuidance === 'string' ? csMeta.resumeGuidance : null,
       agentOutput:
-        rawOut && rawOut.length > MAX_STRING_CHARS
-          ? `${rawOut.slice(0, MAX_STRING_CHARS)}…`
+        rawOut && rawOut.length > MAX_READABLE_TEXT_CHARS
+          ? `${rawOut.slice(0, MAX_READABLE_TEXT_CHARS)}…`
           : rawOut,
       agentExitCode: typeof ceData.exitCode === 'number' ? ceData.exitCode : null,
       evalExitCode: typeof ev?.exitCode === 'number' ? ev.exitCode : null,
@@ -742,7 +768,7 @@ function hydrateRunAndSpans(runRow, spanRows, records = [], opts = {}) {
 
   const taintedSpans = applyRootCauseTainting(withWaste);
   const fullSpans = opts.enrich === false ? taintedSpans : enrichSpansWithEvents(taintedSpans, records);
-  const { title, goal } = extractReadableRunTitle(runRow, records, spanRows);
+  const { title, goal, guardrails } = extractReadableRunTitle(runRow, records, spanRows);
 
   const rootCauseCount = fullSpans.filter((s) => s.taintRole === 'ROOT_CAUSE_FAIL').length;
   const propagatedCount = fullSpans.filter((s) => s.taintRole === 'PROPAGATED_FAIL').length;
@@ -751,6 +777,7 @@ function hydrateRunAndSpans(runRow, spanRows, records = [], opts = {}) {
     runId: runRow.run_id,
     title,
     goal,
+    guardrails,
     cwd: runRow.cwd,
     strategyMode: runRow.strategy_mode,
     status: runRow.status,

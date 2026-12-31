@@ -606,7 +606,7 @@ export function createDagController(wrapEl, opts = {}) {
 
       const titleTxt = svgEl('text', {
         x,
-        y: y - 25,
+        y: y - 24,
         'text-anchor': 'middle',
         'font-size': 12,
         'font-weight': 600,
@@ -615,29 +615,12 @@ export function createDagController(wrapEl, opts = {}) {
       titleTxt.textContent = '主流程';
       g.appendChild(titleTxt);
 
-      // Subtle SHA micro-pill below root orb
-      const shaW = 72;
-      g.appendChild(
-        svgEl('rect', {
-          x: x - shaW / 2,
-          y: y + 23,
-          width: shaW,
-          height: 18,
-          rx: 9,
-          ry: 9,
-          fill: 'var(--accent)',
-          'fill-opacity': 0.08,
-          stroke: 'var(--accent)',
-          'stroke-opacity': 0.22,
-          'stroke-width': 0.9,
-        })
-      );
       const shaTxt = svgEl('text', {
         class: 'dag-root-sha',
         x,
-        y: y + 36,
+        y: y + 32,
         'text-anchor': 'middle',
-        'font-size': 11,
+        'font-size': 11.5,
         'font-family': 'monospace',
         fill: 'var(--fg-muted)',
       });
@@ -709,85 +692,27 @@ export function createDagController(wrapEl, opts = {}) {
 
     appendOrbGlyph(g, node, isLatestWinner);
 
-    // Top step & metric label (+ subtle micro-tag pill for 续跑 / 纠偏)
-    const topY = node.y - 25;
-    if (node.badgeTag) {
-      const topTxt = svgEl('text', {
-        x: node.x - 16,
-        y: topY,
-        'text-anchor': 'middle',
-        'font-size': 12,
-        'font-weight': 600,
-        fill: node.isInFlight ? 'var(--accent)' : 'var(--fg)',
-        class: 'dag-label-top',
-      });
-      topTxt.textContent = node.topLabel;
-      g.appendChild(topTxt);
+    // Clean top step & metric label (no heavy pill boxes)
+    const topY = node.y - 24;
+    const topLabelFull = node.badgeTag ? `${node.topLabel} · ${node.badgeTag}` : node.topLabel;
+    const topTxt = svgEl('text', {
+      x: node.x,
+      y: topY,
+      'text-anchor': 'middle',
+      'font-size': 12,
+      'font-weight': 600,
+      fill: node.isInFlight ? 'var(--accent)' : 'var(--fg)',
+      class: 'dag-label-top',
+    });
+    topTxt.textContent = topLabelFull;
+    g.appendChild(topTxt);
 
-      const badgeW = 30;
-      const bx = node.x + 24;
-      g.appendChild(
-        svgEl('rect', {
-          x: bx,
-          y: topY - 11.5,
-          width: badgeW,
-          height: 15,
-          rx: 5,
-          ry: 5,
-          fill: node.color,
-          'fill-opacity': 0.14,
-          stroke: node.color,
-          'stroke-opacity': 0.3,
-          'stroke-width': 0.8,
-        })
-      );
-      const bTxt = svgEl('text', {
-        x: bx + badgeW / 2,
-        y: topY - 0.5,
-        'text-anchor': 'middle',
-        'font-size': 10,
-        'font-weight': 600,
-        fill: node.color,
-      });
-      bTxt.textContent = node.badgeTag;
-      g.appendChild(bTxt);
-    } else {
-      const topTxt = svgEl('text', {
-        x: node.x,
-        y: topY,
-        'text-anchor': 'middle',
-        'font-size': 12,
-        'font-weight': 600,
-        fill: node.isInFlight ? 'var(--accent)' : 'var(--fg)',
-        class: 'dag-label-top',
-      });
-      topTxt.textContent = node.topLabel;
-      g.appendChild(topTxt);
-    }
-
-    // Sleek micro-pill status tag underneath the circular orb (elevates beyond bare text)
-    const pillW = node.subPillW;
-    g.appendChild(
-      svgEl('rect', {
-        class: 'dag-sub-pill',
-        x: node.x - pillW / 2,
-        y: node.y + 23,
-        width: pillW,
-        height: 19,
-        rx: 9.5,
-        ry: 9.5,
-        fill: node.color,
-        'fill-opacity': 0.09,
-        stroke: node.color,
-        'stroke-opacity': 0.24,
-        'stroke-width': 0.9,
-      })
-    );
+    // Clean semantic text underneath orb (no pill box clutter)
     const subTxt = svgEl('text', {
       x: node.x,
-      y: node.y + 36.5,
+      y: node.y + 32,
       'text-anchor': 'middle',
-      'font-size': 11.5,
+      'font-size': 12,
       'font-weight': 500,
       fill: node.color,
       class: 'dag-label-sub',
