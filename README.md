@@ -2,7 +2,7 @@
 
 面向 **AI-Native 零人工自迭代** 与 **Research 宽搜及快速实践** 的自主多 Agent 编码集群引擎（与只读保留的 Human-First 仓库 `Ddo-Code-Flow` 物理分治，运行时零外部依赖纯 ESM）。
 
-> 当前状态：**Phase 1 最小自治内核（`width=1`）已落地并通过全部 23 项自动化测试**；下一步将按「**引擎闭环 + 零依赖只读实时观测 UI**」双轨推进 Phase 1 实战准出与 Phase 2 轻量化并发集群。
+> 当前状态：**Phase 1 最小自治内核（`width=1`）与首款反重力（Antigravity）单页实时观测插件已落地并通过全量自动化测试**；下一步将推进 Phase 1 实战准出与 Phase 2 轻量化并发集群。
 
 ## 核心特点
 
@@ -36,7 +36,8 @@ src/
   runner/run-once.js         # 单次调用编排器
   snapshot/git-snap.js       # Seeded GIT_INDEX_FILE 无损快照与复位
   verifier/eval-gate.js      # SHA-256 防篡改保护与三态外部验收门禁
-test/                        # 5 组原生 node:test 自动化测试（8 suites / 23 tests 全绿）
+test/                        # 6 组原生 node:test 自动化测试（核心引擎 + 反重力插件）
+plugins/                     # 多宿主定制插件体系（首轮已落地 Antigravity MCP App 可视化插件，预留 vscode/codex）
 docs/research/               # 8 份单页交互式调研与架构设计 HTML
 .github/                     # Issue / PR / Commit 规范模板
 ```
@@ -96,14 +97,26 @@ node bin/ddo-swarm.js inspect <runId-or-spanId> --json
 node bin/ddo-swarm.js report <runId> --out ./report.html --json
 ```
 
+### 5. 反重力（Antigravity）原生可视化插件一键安装
+
+```bash
+# 独立拷贝安装到 ~/.gemini/config/plugins/ddo-swarm/（自包含，零运行时 node_modules）
+node plugins/antigravity/scripts/install.mjs
+
+# （可选）生成 2 条真实离线演示轨迹，立即在反重力侧栏/全页查看分支 DAG、4 维评估点阵与三角色审计明细
+node plugins/antigravity/scripts/seed-demo-run.mjs
+```
+
+更多多宿主插件约定与入口说明详见 [`plugins/README.md`](./plugins/README.md) 与 [`plugins/antigravity/README.md`](./plugins/antigravity/README.md)。
+
 ## 测试与语法检查
 
 ```bash
-# 运行全部 5 组原生自动化测试（8 suites / 23 tests）
+# 运行全部 6 组原生自动化测试（9 suites / 28 tests）
 npm test
 
-# 全量 JS 语法检查
-find bin src test -name '*.js' -print0 | xargs -0 -n1 node --check
+# 全量 JS / MJS 语法检查
+find bin src test plugins/antigravity/server plugins/antigravity/scripts plugins/antigravity/ui -maxdepth 2 \( -name '*.js' -o -name '*.mjs' \) -not -path '*/node_modules/*' -print0 | xargs -0 -n1 node --check
 ```
 
 ## 交互式调研与架构设计文档

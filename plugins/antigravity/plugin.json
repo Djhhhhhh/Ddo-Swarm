@@ -1,0 +1,12 @@
+{
+  "name": "ddo-swarm",
+  "displayName": "Ddo-Swarm",
+  "version": "0.1.0",
+  "description": "Ddo-Swarm visual review and observability plugin: single-page real-time workbench with branching Pipeline DAG, single-run 4-dimension evaluation lattice, per-step 3-actor audit, and role-badged event streams.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "打开 Ddo-Swarm 观测审阅面板，查看近期运行的分支 DAG 与 4 维评估点阵",
+    "分析最近一次 Ddo-Swarm run 是怎么创建的以及每步主流程/子Agent/裁判结论",
+    "检查 Ddo-Swarm 账本里是否存在防篡改拦截或看门狗熔断记录"
+  ]
+}

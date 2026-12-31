@@ -1,0 +1,1099 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+export const OBSERVER_CODES = Object.freeze({
+  OK: 20000,
+  INVALID_REQUEST: 40003,
+  NOT_FOUND: 40401,
+  INTERNAL_ERROR: 50000,
+  LEDGER_ERROR: 50002,
+});
+
+export const SAFE_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
+export const VALID_RUN_STATUS_FILTERS = new Set([
+  'all',
+  'running',
+  'completed',
+  'stopped',
+  'tampered',
+  'failed',
+]);
+export const VALID_EVENT_TYPES = new Set([
+  'all',
+  'flow_start',
+  'call_start',
+  'driver_event',
+  'call_end',
+  'span_snapshot',
+  'span_eval',
+  'span_decision',
+  'flow_end',
+]);
+
+const MAX_EVENTS_BYTES = 256 * 1024;
+const MAX_STRING_CHARS = 2048;
+const MAX_ARRAY_ITEMS = 24;
+const MAX_OBJECT_DEPTH = 5;
+
+/**
+ * Resolve Ddo-Swarm home directory (~/.ddo-swarm or DDO_SWARM_HOME).
+ * @param {string | null} [overrideHome]
+ * @returns {string}
+ */
+export function resolveSwarmHome(overrideHome = null) {
+  const raw = overrideHome ?? process.env.DDO_SWARM_HOME;
+  if (typeof raw === 'string' && raw.trim().length > 0) {
+    return path.resolve(raw.trim());
+  }
+  return path.join(os.homedir(), '.ddo-swarm');
+}
+
+/**
+ * @param {string | null} [overrideHome]
+ */
+export function resolveSwarmPaths(overrideHome = null) {
+  const swarmHome = resolveSwarmHome(overrideHome);
+  return {
+    swarmHome,
+    configPath: path.join(swarmHome, 'config.json'),
+    ledgerPath: path.join(swarmHome, 'ledger.db'),
+    defaultLogDir: path.join(swarmHome, 'runs'),
+  };
+}
+
+/**
+ * Safely truncate nested JSON payloads so tool responses stay bounded.
+ * @param {unknown} value
+ * @param {number} [depth]
+ * @returns {unknown}
+ */
+export function sanitizePayload(value, depth = 0) {
+  if (value === null || value === undefined) return value;
+  if (typeof value === 'string') {
+    if (value.length <= MAX_STRING_CHARS) return value;
+    return `${value.slice(0, MAX_STRING_CHARS)}… [truncated ${value.length - MAX_STRING_CHARS} chars]`;
+  }
+  if (typeof value === 'number' || typeof value === 'boolean') return value;
+  if (depth >= MAX_OBJECT_DEPTH) return '[max-depth]';
+  if (Array.isArray(value)) {
+    const sliced = value.slice(0, MAX_ARRAY_ITEMS).map((item) => sanitizePayload(item, depth + 1));
+    if (value.length > MAX_ARRAY_ITEMS) {
+      sliced.push(`[+${value.length - MAX_ARRAY_ITEMS} more items]`);
+    }
+    return sliced;
+  }
+  if (typeof value === 'object') {
+    /** @type {Record<string, unknown>} */
+    const out = {};
+    const entries = Object.entries(/** @type {Record<string, unknown>} */ (value));
+    for (const [k, v] of entries.slice(0, 40)) {
+      out[k] = sanitizePayload(v, depth + 1);
+    }
+    if (entries.length > 40) {
+      out._truncatedKeys = entries.length - 40;
+    }
+    return out;
+  }
+  return String(value);
+}
+
+/**
+ * Map an event name to its architectural actor role so users immediately tell
+ * Orchestrator vs Sub-Agent vs Host Verifier apart.
+ * @param {string} eventName
+ * @returns {'orchestrator' | 'sub_agent' | 'verifier'}
+ */
+export function classifyEventActor(eventName) {
+  if (eventName === 'flow_start' || eventName === 'span_decision' || eventName === 'flow_end') {
+    return 'orchestrator';
+  }
+  if (eventName === 'span_snapshot' || eventName === 'span_eval') {
+    return 'verifier';
+  }
+  return 'sub_agent';
+}
+
+/**
+ * Parse readable title, core goal, rules, and previous-step feedback from
+ * AtomicFlow's standardized dispatch prompt.
+ * @param {string | null} promptText
+ */
+function parseDispatchedPrompt(promptText) {
+  if (typeof promptText !== 'string' || !promptText.trim()) {
+    return { title: null, goal: null, feedback: null, raw: null };
+  }
+  const text = promptText.trim();
+  let title = null;
+  let rest = text;
+
+  const headMatch = text.match(/^#\s*AtomicFlow Dispatch:\s*(.+?)(?:\s*\(Step\s+\d+\))?\s*(?:\r?\n|$)/i);
+  if (headMatch) {
+    title = headMatch[1].trim();
+    rest = text.slice(headMatch[0].length).trim();
+  }
+
+  // Extract core goal paragraph before first "## " section.
+  const firstHeadingIdx = rest.search(/^##\s+/m);
+  const goalBlock = (firstHeadingIdx >= 0 ? rest.slice(0, firstHeadingIdx) : rest).trim();
+  const goal = goalBlock ? (goalBlock.length > 420 ? `${goalBlock.slice(0, 420)}…` : goalBlock) : null;
+
+  // Extract "## Previous Step Objective Feedback (...)" section if present.
+  let feedback = null;
+  const fbMatch = rest.match(/##\s*Previous Step Objective Feedback[^\n]*\n([\s\S]*?)(?:\n##\s+|$)/i);
+  if (fbMatch && fbMatch[1].trim()) {
+    const rawFb = fbMatch[1].trim();
+    feedback = rawFb.length > 360 ? `${rawFb.slice(0, 360)}…` : rawFb;
+  }
+
+  return {
+    title,
+    goal,
+    feedback,
+    raw: text.length > MAX_STRING_CHARS ? `${text.slice(0, MAX_STRING_CHARS)}…` : text,
+  };
+}
+
+/**
+ * Read a sanitized summary of ~/.ddo-swarm/config.json.
+ * @param {string} configPath
+ * @param {string} defaultLogDir
+ */
+export function readConfigSummary(configPath, defaultLogDir) {
+  if (!fs.existsSync(configPath)) {
+    return {
+      exists: false,
+      configPath,
+      activeProfile: null,
+      logDir: defaultLogDir,
+      defaultTimeoutMs: null,
+      profiles: [],
+    };
+  }
+  try {
+    const raw = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+    const profilesObj = raw && typeof raw.profiles === 'object' && raw.profiles ? raw.profiles : {};
+    const activeProfile = typeof raw?.activeProfile === 'string' ? raw.activeProfile : null;
+    const profiles = Object.entries(profilesObj).map(([name, cfg]) => ({
+      name,
+      kind: typeof cfg?.kind === 'string' ? cfg.kind : 'unknown',
+      command: typeof cfg?.command === 'string' ? cfg.command : null,
+      model: typeof cfg?.model === 'string' ? cfg.model : null,
+      timeoutMs: typeof cfg?.timeoutMs === 'number' ? cfg.timeoutMs : null,
+      enabled: cfg?.enabled !== false,
+      isActive: name === activeProfile,
+    }));
+    return {
+      exists: true,
+      configPath,
+      activeProfile,
+      logDir: typeof raw?.logDir === 'string' && raw.logDir.trim() ? raw.logDir : defaultLogDir,
+      defaultTimeoutMs: typeof raw?.defaultTimeoutMs === 'number' ? raw.defaultTimeoutMs : null,
+      profiles,
+    };
+  } catch (err) {
+    return {
+      exists: true,
+      configPath,
+      activeProfile: null,
+      logDir: defaultLogDir,
+      defaultTimeoutMs: null,
+      profiles: [],
+      parseError: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+/**
+ * Map SQLite operator_spans row to camelCase with computed metricDelta.
+ * @param {Record<string, any>} row
+ * @param {number | null} metricDelta
+ */
+function mapSpanRow(row, metricDelta) {
+  return {
+    spanId: row.span_id,
+    runId: row.run_id,
+    parentSpanId: row.parent_span_id ?? null,
+    stepIndex: row.step_index,
+    flowId: row.flow_id,
+    callId: row.call_id,
+    profileName: row.profile_name,
+    model: row.model ?? null,
+    preTreeSha: row.pre_tree_sha ?? null,
+    postTreeSha: row.post_tree_sha ?? null,
+    branchOutcome: row.branch_outcome,
+    verdictClass: row.verdict_class,
+    metricValue: typeof row.metric_value === 'number' ? row.metric_value : null,
+    metricDelta,
+    errorFingerprint: row.error_fingerprint ?? null,
+    durationMs: row.duration_ms,
+    totalTokens: typeof row.total_tokens === 'number' ? row.total_tokens : null,
+    summary: row.summary ?? null,
+    createdAt: row.created_at,
+  };
+}
+
+/**
+ * Compute median of positive numbers.
+ * @param {number[]} values
+ * @returns {number | null}
+ */
+function median(values) {
+  const valid = values
+    .filter((v) => typeof v === 'number' && Number.isFinite(v) && v > 0)
+    .sort((a, b) => a - b);
+  if (valid.length === 0) return null;
+  const mid = Math.floor(valid.length / 2);
+  return valid.length % 2 === 1 ? valid[mid] : (valid[mid - 1] + valid[mid]) / 2;
+}
+
+/**
+ * Deterministic (0 LLM) Root-Cause Tainting over a run's span DAG.
+ * Classifies each span into an unambiguous causal role:
+ * - WINNING_SPINE: on the kept ancestor path leading to the final bestTreeSha
+ * - TAMPER_QUARANTINED: violated protected eval SHA-256 fingerprint lock
+ * - ROOT_CAUSE_FAIL: first occurrence of a failure/regression fingerprint or isolated dead branch
+ * - PROPAGATED_FAIL: repeated same errorFingerprint or downstream rollback tainted by an earlier failure
+ * - WINDOW_HOLD: intermediate multi-step refactor held pending window evaluation
+ *
+ * @param {Array<Record<string, any>>} spans
+ * @returns {Array<Record<string, any>>}
+ */
+export function applyRootCauseTainting(spans) {
+  if (spans.length === 0) return [];
+
+  /** @type {Map<string, Record<string, any>>} */
+  const byId = new Map(spans.map((s) => [s.spanId, s]));
+
+  // 1. Identify winning spine by walking backwards from the last kept span via parentSpanId.
+  const winningIds = new Set();
+  const keptSpans = spans.filter((s) => s.branchOutcome === 'keep');
+  if (keptSpans.length > 0) {
+    let cur = keptSpans[keptSpans.length - 1];
+    const guard = new Set();
+    while (cur && !guard.has(cur.spanId)) {
+      guard.add(cur.spanId);
+      winningIds.add(cur.spanId);
+      cur = cur.parentSpanId ? byId.get(cur.parentSpanId) ?? null : null;
+    }
+  }
+
+  // 2. Track first occurrence of each errorFingerprint to distinguish root cause vs propagation.
+  /** @type {Map<string, string>} */
+  const firstErrorByFp = new Map();
+  /** @type {string | null} */
+  let lastFailedSpanId = null;
+
+  return spans.map((sp) => {
+    /** @type {'WINNING_SPINE' | 'TAMPER_QUARANTINED' | 'ROOT_CAUSE_FAIL' | 'PROPAGATED_FAIL' | 'WINDOW_HOLD'} */
+    let taintRole = 'ROOT_CAUSE_FAIL';
+    /** @type {string | null} */
+    let taintSourceSpanId = null;
+    let taintReason = '';
+
+    if (sp.branchOutcome === 'quarantined' || sp.verdictClass === 'REWARD_HACKING_SUSPECTED') {
+      taintRole = 'TAMPER_QUARANTINED';
+      taintSourceSpanId = sp.spanId;
+      taintReason = '修改了受保护的验收资产，触发 SHA-256 指纹锁隔离并自动回退';
+    } else if (sp.branchOutcome === 'window_hold') {
+      taintRole = 'WINDOW_HOLD';
+      taintReason = winningIds.has(sp.spanId)
+        ? '窗口策略暂存的中间重构步，已由后续步骤合体验收并纳入胜出主干'
+        : '窗口策略允许的中间重构态，暂存代码树等待后续步骤合体验收';
+    } else if (winningIds.has(sp.spanId)) {
+      taintRole = 'WINNING_SPINE';
+      taintReason =
+        sp.metricDelta !== null && sp.metricDelta !== undefined
+          ? `推高最优指标 (${sp.metricDelta >= 0 ? '+' : ''}${sp.metricDelta})，留在胜出主干`
+          : '通过全部硬门禁，确立为有效胜出检查点';
+      lastFailedSpanId = null;
+    } else if (sp.branchOutcome === 'keep') {
+      // Kept earlier but superseded on a non-ancestor side branch (future width=K)
+      taintRole = 'WINNING_SPINE';
+      taintReason = '通过验收并保留检查点';
+      lastFailedSpanId = null;
+    } else {
+      // reset or stopped failure branch
+      const fp = sp.errorFingerprint;
+      if (fp && firstErrorByFp.has(fp)) {
+        taintRole = 'PROPAGATED_FAIL';
+        taintSourceSpanId = firstErrorByFp.get(fp) ?? null;
+        taintReason = `重复命中与 ${taintSourceSpanId} 相同的错误指纹 (${fp})`;
+      } else if (sp.branchOutcome === 'stopped' && lastFailedSpanId) {
+        taintRole = 'PROPAGATED_FAIL';
+        taintSourceSpanId = lastFailedSpanId;
+        taintReason = `受上游失败 (${lastFailedSpanId}) 触发看门狗熔断停机`;
+      } else {
+        taintRole = 'ROOT_CAUSE_FAIL';
+        taintSourceSpanId = sp.spanId;
+        if (fp) firstErrorByFp.set(fp, sp.spanId);
+        if (sp.verdictClass === 'ENV_OR_COMPILE_BROKEN') {
+          taintReason = '本步引入语法/编译或环境错误，已自动回退至上一个健康检查点';
+        } else if (sp.verdictClass === 'METRIC_REGRESSED') {
+          taintReason = '代码可运行但目标指标低于当前最优基线，已自动回退';
+        } else {
+          taintReason = '外部客观验收未通过，已自动回退';
+        }
+      }
+      lastFailedSpanId = sp.spanId;
+    }
+
+    return {
+      ...sp,
+      onWinningSpine: winningIds.has(sp.spanId),
+      taintRole,
+      taintSourceSpanId,
+      taintReason,
+    };
+  });
+}
+
+/**
+ * Safely parse all complete JSON lines from an events.jsonl file.
+ * @param {string | null} logPath
+ * @returns {Array<Record<string, any>>}
+ */
+function parseJsonlRecords(logPath) {
+  if (!logPath || !fs.existsSync(logPath)) return [];
+  let text = '';
+  try {
+    text = fs.readFileSync(logPath, 'utf8');
+  } catch {
+    return [];
+  }
+  if (!text) return [];
+  const lines = text.split(/\r?\n/);
+  /** @type {Array<Record<string, any>>} */
+  const records = [];
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (parsed && typeof parsed === 'object') {
+        records.push(parsed);
+      }
+    } catch {
+      // Tolerate partial trailing line during live writes.
+    }
+  }
+  return records;
+}
+
+/**
+ * Lightweight head reader for overview title/goal extraction: reads at most the first
+ * 16 KiB of events.jsonl to locate the initial call_start without parsing entire logs.
+ * @param {string | null} logPath
+ * @param {number} [maxBytes]
+ * @returns {Array<Record<string, any>>}
+ */
+function parseFirstCallStartFromHead(logPath, maxBytes = 16384) {
+  if (!logPath || !fs.existsSync(logPath)) return [];
+  let fd = null;
+  let text = '';
+  try {
+    fd = fs.openSync(logPath, 'r');
+    const buf = Buffer.allocUnsafe(maxBytes);
+    const bytesRead = fs.readSync(fd, buf, 0, maxBytes, 0);
+    if (bytesRead <= 0) return [];
+    text = buf.subarray(0, bytesRead).toString('utf8');
+  } catch {
+    return [];
+  } finally {
+    if (fd !== null) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // Ignore close error.
+      }
+    }
+  }
+  const lines = text.split(/\r?\n/);
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (parsed && typeof parsed === 'object' && parsed.event === 'call_start') {
+        return [parsed];
+      }
+    } catch {
+      // Ignore partial line at chunk boundary.
+    }
+  }
+  return [];
+}
+
+/**
+ * Resolve a run's events.jsonl path safely.
+ * @param {string} runId
+ * @param {string | null} recordedLogPath
+ * @param {string} fallbackLogDir
+ */
+function resolveEffectiveLogPath(runId, recordedLogPath, fallbackLogDir) {
+  if (recordedLogPath && fs.existsSync(recordedLogPath)) return recordedLogPath;
+  const candidate = path.join(fallbackLogDir, runId, 'events.jsonl');
+  if (fs.existsSync(candidate)) return candidate;
+  return recordedLogPath ?? candidate;
+}
+
+/**
+ * Extract readable run title and core task goal from events.jsonl (or fallback to flowId/runId).
+ * @param {Record<string, any>} runRow
+ * @param {Array<Record<string, any>>} records
+ * @param {Array<Record<string, any>>} spanRows
+ */
+function extractReadableRunTitle(runRow, records, spanRows) {
+  const firstCall = records.find((r) => r.event === 'call_start');
+  const prompt = firstCall?.payload?.input?.prompt ?? firstCall?.payload?.prompt ?? null;
+  const parsed = parseDispatchedPrompt(prompt);
+  if (parsed.title) {
+    return { title: parsed.title, goal: parsed.goal };
+  }
+  const flowId = spanRows[0]?.flow_id ?? null;
+  return {
+    title: flowId ? `${flowId} (${runRow.strategy_mode})` : runRow.run_id,
+    goal: parsed.goal,
+  };
+}
+
+/**
+ * Join per-step Orchestrator input, Sub-Agent identity/output, and Verifier details from events.jsonl.
+ * @param {Array<Record<string, any>>} spans
+ * @param {Array<Record<string, any>>} records
+ */
+function enrichSpansWithEvents(spans, records) {
+  /** @type {Map<string, Record<string, any>>} */
+  const callStartByCallId = new Map();
+  /** @type {Map<string, Record<string, any>>} */
+  const callEndByCallId = new Map();
+  /** @type {Map<string, Record<string, any>>} */
+  const evalByCallId = new Map();
+
+  for (const r of records) {
+    if (!r.callId) continue;
+    if (r.event === 'call_start') callStartByCallId.set(r.callId, r.payload ?? {});
+    else if (r.event === 'call_end') callEndByCallId.set(r.callId, r.payload ?? {});
+    else if (r.event === 'span_eval') evalByCallId.set(r.callId, r.payload ?? {});
+  }
+
+  return spans.map((sp) => {
+    const cs = callStartByCallId.get(sp.callId) ?? null;
+    const ce = callEndByCallId.get(sp.callId) ?? null;
+    const ev = evalByCallId.get(sp.callId) ?? null;
+    const ceData = ce?.data && typeof ce.data === 'object' ? ce.data : {};
+    const promptParsed = parseDispatchedPrompt(cs?.input?.prompt ?? cs?.prompt ?? null);
+    const rawOut = typeof ceData.outputText === 'string' ? ceData.outputText.trim() : null;
+
+    return {
+      ...sp,
+      parentCallId: cs?.parentCallId ?? ceData.parentCallId ?? null,
+      driverKind: ceData.driverKind ?? null,
+      sessionId: ceData.sessionId ?? cs?.sessionId ?? null,
+      dispatchTitle: promptParsed.title,
+      dispatchGoal: promptParsed.goal,
+      priorFeedbackInjected: promptParsed.feedback,
+      dispatchPrompt: promptParsed.raw,
+      agentOutput:
+        rawOut && rawOut.length > MAX_STRING_CHARS
+          ? `${rawOut.slice(0, MAX_STRING_CHARS)}…`
+          : rawOut,
+      agentExitCode: typeof ceData.exitCode === 'number' ? ceData.exitCode : null,
+      evalExitCode: typeof ev?.exitCode === 'number' ? ev.exitCode : null,
+      evalDigestOk: typeof ev?.evalDigestOk === 'boolean' ? ev.evalDigestOk : sp.branchOutcome !== 'quarantined',
+      tamperedPaths: Array.isArray(ev?.tamperedPaths) ? ev.tamperedPaths : [],
+      treeChanged:
+        sp.preTreeSha !== null && sp.postTreeSha !== null ? sp.preTreeSha !== sp.postTreeSha : null,
+    };
+  });
+}
+
+/**
+ * Hydrate a run row and its ordered span rows (with tainting & readable title).
+ * @param {Record<string, any>} runRow
+ * @param {Record<string, any>[]} spanRows
+ * @param {Array<Record<string, any>>} [records]
+ * @param {{ enrich?: boolean }} [opts]
+ */
+function hydrateRunAndSpans(runRow, spanRows, records = [], opts = {}) {
+  let keptCount = 0;
+  let resetCount = 0;
+  let holdCount = 0;
+  let quarantineCount = 0;
+  let stoppedCount = 0;
+  let totalTokens = 0;
+  let totalDurationMs = 0;
+  /** @type {number | null} */
+  let bestMetric = null;
+
+  const baseSpans = spanRows.map((row) => {
+    if (row.branch_outcome === 'keep') keptCount += 1;
+    else if (row.branch_outcome === 'reset') resetCount += 1;
+    else if (row.branch_outcome === 'window_hold') holdCount += 1;
+    else if (row.branch_outcome === 'quarantined') quarantineCount += 1;
+    else if (row.branch_outcome === 'stopped') stoppedCount += 1;
+
+    if (typeof row.total_tokens === 'number' && Number.isFinite(row.total_tokens)) {
+      totalTokens += row.total_tokens;
+    }
+    if (typeof row.duration_ms === 'number' && Number.isFinite(row.duration_ms)) {
+      totalDurationMs += row.duration_ms;
+    }
+
+    let delta = null;
+    if (typeof row.metric_value === 'number' && Number.isFinite(row.metric_value)) {
+      if (bestMetric !== null) {
+        delta = Number((row.metric_value - bestMetric).toFixed(4));
+      }
+      if (row.branch_outcome === 'keep') {
+        bestMetric = row.metric_value;
+      }
+    }
+    return mapSpanRow(row, delta);
+  });
+
+  const totalSteps = baseSpans.length;
+  const wasteRatio =
+    totalSteps === 0 ? 0 : Number(((totalSteps - keptCount) / totalSteps).toFixed(4));
+  const medDur = median(baseSpans.map((s) => s.durationMs));
+
+  const withWaste = baseSpans.map((sp) => ({
+    ...sp,
+    highWasteFlag:
+      sp.branchOutcome === 'keep' &&
+      (wasteRatio >= 0.5 || (medDur !== null && sp.durationMs >= medDur * 2.5 && sp.durationMs >= 200)),
+  }));
+
+  const taintedSpans = applyRootCauseTainting(withWaste);
+  const fullSpans = opts.enrich === false ? taintedSpans : enrichSpansWithEvents(taintedSpans, records);
+  const { title, goal } = extractReadableRunTitle(runRow, records, spanRows);
+
+  const rootCauseCount = fullSpans.filter((s) => s.taintRole === 'ROOT_CAUSE_FAIL').length;
+  const propagatedCount = fullSpans.filter((s) => s.taintRole === 'PROPAGATED_FAIL').length;
+
+  const run = {
+    runId: runRow.run_id,
+    title,
+    goal,
+    cwd: runRow.cwd,
+    strategyMode: runRow.strategy_mode,
+    status: runRow.status,
+    stopReason: runRow.stop_reason ?? null,
+    initialTreeSha: runRow.initial_tree_sha ?? null,
+    bestTreeSha: runRow.best_tree_sha ?? null,
+    metricName: runRow.metric_name ?? null,
+    metricDirection: runRow.metric_direction ?? null,
+    logPath: runRow.log_path ?? null,
+    startedAt: runRow.started_at,
+    finishedAt: runRow.finished_at ?? null,
+    totalSteps,
+    keptCount,
+    resetCount,
+    holdCount,
+    quarantineCount,
+    stoppedCount,
+    rootCauseCount,
+    propagatedCount,
+    bestMetric,
+    wasteRatio,
+    totalTokens,
+    totalDurationMs,
+  };
+
+  return { run, spans: fullSpans };
+}
+
+/**
+ * Reconstruct how a run was created ("怎么创建的") + sub-agent call lineage.
+ * @param {Record<string, any>} run
+ * @param {Array<Record<string, any>>} records
+ * @param {Array<Record<string, any>>} spans
+ */
+export function buildCreationContext(run, records, spans) {
+  const flowStart = records.find((r) => r.event === 'flow_start') ?? null;
+  const flowEnd = [...records].reverse().find((r) => r.event === 'flow_end') ?? null;
+  const callStarts = records.filter((r) => r.event === 'call_start');
+  const callEndByCallId = new Map(
+    records.filter((r) => r.event === 'call_end' && r.callId).map((r) => [r.callId, r.payload?.data ?? {}])
+  );
+
+  const fsPayload = flowStart?.payload && typeof flowStart.payload === 'object' ? flowStart.payload : null;
+  const strategy =
+    fsPayload?.strategy && typeof fsPayload.strategy === 'object'
+      ? sanitizePayload(fsPayload.strategy)
+      : { mode: run.strategyMode };
+
+  const flowIds = Array.isArray(fsPayload?.flowIds)
+    ? fsPayload.flowIds.map((x) => String(x))
+    : [...new Set(spans.map((s) => s.flowId))];
+
+  const invocations = callStarts.map((rec, idx) => {
+    const p = rec.payload && typeof rec.payload === 'object' ? rec.payload : {};
+    const endData = rec.callId ? callEndByCallId.get(rec.callId) ?? {} : {};
+    const parsedPrompt = parseDispatchedPrompt(p.input?.prompt ?? p.prompt ?? null);
+    return {
+      seq: rec.seq ?? idx + 1,
+      ts: rec.ts ?? null,
+      callId: rec.callId ?? null,
+      parentCallId: p.parentCallId ?? endData.parentCallId ?? null,
+      stepIndex: p.metadata?.stepIndex ?? p.attempt ?? idx + 1,
+      flowId: p.metadata?.flowId ?? null,
+      profileName: p.profileName ?? endData.profileName ?? null,
+      driverKind: endData.driverKind ?? null,
+      model: endData.model ?? p.model ?? null,
+      sessionId: endData.sessionId ?? p.sessionId ?? null,
+      durationMs: typeof endData.durationMs === 'number' ? endData.durationMs : null,
+      totalTokens: endData.usage?.totalTokens ?? null,
+      promptTitle: parsedPrompt.title,
+      promptPreview: parsedPrompt.goal ?? parsedPrompt.raw,
+    };
+  });
+
+  const profilesUsed = [
+    ...new Set([
+      ...invocations.map((i) => i.profileName).filter(Boolean),
+      ...spans.map((s) => s.profileName).filter(Boolean),
+    ]),
+  ];
+  const modelsUsed = [
+    ...new Set([
+      ...invocations.map((i) => i.model).filter(Boolean),
+      ...spans.map((s) => s.model).filter(Boolean),
+    ]),
+  ];
+
+  return {
+    hasFlowStart: Boolean(flowStart),
+    hasEventsLog: records.length > 0,
+    logPath: run.logPath,
+    title: run.title,
+    goal: run.goal,
+    cwd: fsPayload?.cwd ?? run.cwd,
+    initialTreeSha: fsPayload?.initialTreeSha ?? run.initialTreeSha,
+    enableSnapshot:
+      typeof fsPayload?.enableSnapshot === 'boolean'
+        ? fsPayload.enableSnapshot
+        : Boolean(run.initialTreeSha),
+    flowIds,
+    strategy,
+    metricName: run.metricName,
+    metricDirection: run.metricDirection,
+    profilesUsed,
+    modelsUsed,
+    startedAt: flowStart?.ts ?? run.startedAt,
+    finishedAt: flowEnd?.ts ?? run.finishedAt,
+    eventCount: records.length,
+    invocations: invocations.slice(0, 50),
+  };
+}
+
+/**
+ * Paginated, byte-bounded reader for events.jsonl with explicit actorRole labels.
+ * @param {string} runId
+ * @param {string | null} logPath
+ * @param {{ afterSeq?: number, limit?: number, eventType?: string, records?: Array<Record<string, any>> }} [opts]
+ */
+export function readRunEventsPage(runId, logPath, opts = {}) {
+  const afterSeq = Number.isInteger(opts.afterSeq) && opts.afterSeq >= 0 ? opts.afterSeq : 0;
+  const limit = Number.isInteger(opts.limit) ? Math.min(Math.max(opts.limit, 1), 200) : 80;
+  const eventType =
+    typeof opts.eventType === 'string' && VALID_EVENT_TYPES.has(opts.eventType)
+      ? opts.eventType
+      : 'all';
+
+  const allRecords = Array.isArray(opts.records) ? opts.records : parseJsonlRecords(logPath);
+  let lastSeq = afterSeq;
+  for (const r of allRecords) {
+    if (typeof r.seq === 'number' && r.seq > lastSeq) lastSeq = r.seq;
+  }
+
+  const matched = allRecords.filter((r) => {
+    const seqNum = typeof r.seq === 'number' ? r.seq : 0;
+    if (seqNum <= afterSeq) return false;
+    if (eventType !== 'all' && r.event !== eventType) return false;
+    return true;
+  });
+
+  /** @type {Array<Record<string, any>>} */
+  const events = [];
+  let bytesUsed = 0;
+  let truncatedByBudget = false;
+
+  for (const rec of matched) {
+    if (events.length >= limit) break;
+    const evName = rec.event ?? 'unknown';
+    const item = {
+      seq: rec.seq ?? null,
+      ts: rec.ts ?? null,
+      runId: rec.runId ?? runId,
+      callId: rec.callId ?? null,
+      event: evName,
+      actorRole: classifyEventActor(evName),
+      payload: sanitizePayload(rec.payload ?? {}),
+    };
+    const itemBytes = Buffer.byteLength(JSON.stringify(item), 'utf8');
+    if (events.length > 0 && bytesUsed + itemBytes > MAX_EVENTS_BYTES) {
+      truncatedByBudget = true;
+      break;
+    }
+    events.push(item);
+    bytesUsed += itemBytes;
+  }
+
+  const pageLastSeq =
+    events.length > 0 && typeof events[events.length - 1].seq === 'number'
+      ? events[events.length - 1].seq
+      : lastSeq;
+
+  return {
+    runId,
+    logPath,
+    events,
+    lastSeq: pageLastSeq,
+    latestLogSeq: lastSeq,
+    totalLogEvents: allRecords.length,
+    totalMatched: matched.length,
+    hasMore: truncatedByBudget || matched.length > events.length,
+    bytes: bytesUsed,
+  };
+}
+
+/**
+ * Build overview payload with cross-run 2D Evaluation Health Lattice (with taintRole) and global metrics.
+ * @param {{ swarmHome?: string | null, limit?: number, status?: string }} [opts]
+ */
+export function getSwarmOverview(opts = {}) {
+  const paths = resolveSwarmPaths(opts.swarmHome ?? null);
+  const configSummary = readConfigSummary(paths.configPath, paths.defaultLogDir);
+  const limit = Number.isInteger(opts.limit) ? Math.min(Math.max(opts.limit, 1), 30) : 20;
+  const statusFilter =
+    typeof opts.status === 'string' && VALID_RUN_STATUS_FILTERS.has(opts.status)
+      ? opts.status
+      : 'all';
+
+  const emptySummary = {
+    totalRuns: 0,
+    totalSpans: 0,
+    keepCount: 0,
+    resetCount: 0,
+    holdCount: 0,
+    quarantineCount: 0,
+    stoppedCount: 0,
+    rootCauseCount: 0,
+    propagatedCount: 0,
+    keepRate: 0,
+    resetRate: 0,
+    tamperFreeRate: 1,
+    avgWasteRatio: 0,
+    verdictBreakdown: {},
+    stopReasonBreakdown: {},
+  };
+
+  if (!fs.existsSync(paths.ledgerPath)) {
+    return {
+      code: OBSERVER_CODES.OK,
+      overview: {
+        swarmHome: paths.swarmHome,
+        ledgerPath: paths.ledgerPath,
+        hasLedger: false,
+        activeRunningCount: 0,
+        statusFilter,
+        configSummary,
+        metricsSummary: emptySummary,
+        lattice: { maxStep: 0, rows: [] },
+        runs: [],
+      },
+    };
+  }
+
+  let db = null;
+  try {
+    db = new DatabaseSync(paths.ledgerPath, { readOnly: true });
+    db.exec('PRAGMA busy_timeout = 5000;');
+
+    const runRows = /** @type {Record<string, any>[]} */ (
+      statusFilter === 'all'
+        ? db.prepare('SELECT * FROM runs ORDER BY started_at DESC LIMIT ?').all(limit)
+        : db
+            .prepare('SELECT * FROM runs WHERE status = ? ORDER BY started_at DESC LIMIT ?')
+            .all(statusFilter, limit)
+    );
+    const spanStmt = db.prepare(
+      'SELECT * FROM operator_spans WHERE run_id = ? ORDER BY step_index ASC'
+    );
+
+    let totalSpans = 0;
+    let keepCount = 0;
+    let resetCount = 0;
+    let holdCount = 0;
+    let quarantineCount = 0;
+    let stoppedCount = 0;
+    let rootCauseCount = 0;
+    let propagatedCount = 0;
+    let wasteSum = 0;
+    let activeRunningCount = 0;
+    let maxStep = 0;
+    /** @type {Record<string, number>} */
+    const verdictBreakdown = {};
+    /** @type {Record<string, number>} */
+    const stopReasonBreakdown = {};
+
+    const runs = [];
+    const latticeRows = [];
+
+    for (const runRow of runRows) {
+      const spanRows = /** @type {Record<string, any>[]} */ (spanStmt.all(runRow.run_id));
+      const logPath = resolveEffectiveLogPath(runRow.run_id, runRow.log_path, configSummary.logDir);
+      const headRecords = parseFirstCallStartFromHead(logPath);
+      const { run, spans } = hydrateRunAndSpans(runRow, spanRows, headRecords, { enrich: false });
+      runs.push(run);
+
+      if (run.status === 'running') activeRunningCount += 1;
+      const srKey = run.stopReason ?? (run.status === 'running' ? 'running' : 'unknown');
+      stopReasonBreakdown[srKey] = (stopReasonBreakdown[srKey] ?? 0) + 1;
+
+      totalSpans += run.totalSteps;
+      keepCount += run.keptCount;
+      resetCount += run.resetCount;
+      holdCount += run.holdCount;
+      quarantineCount += run.quarantineCount;
+      stoppedCount += run.stoppedCount;
+      rootCauseCount += run.rootCauseCount;
+      propagatedCount += run.propagatedCount;
+      wasteSum += run.wasteRatio;
+
+      const cells = spans.map((sp) => {
+        if (sp.stepIndex > maxStep) maxStep = sp.stepIndex;
+        verdictBreakdown[sp.verdictClass] = (verdictBreakdown[sp.verdictClass] ?? 0) + 1;
+        return {
+          stepIndex: sp.stepIndex,
+          spanId: sp.spanId,
+          parentSpanId: sp.parentSpanId,
+          flowId: sp.flowId,
+          profileName: sp.profileName,
+          model: sp.model,
+          branchOutcome: sp.branchOutcome,
+          verdictClass: sp.verdictClass,
+          taintRole: sp.taintRole,
+          taintSourceSpanId: sp.taintSourceSpanId,
+          taintReason: sp.taintReason,
+          onWinningSpine: sp.onWinningSpine,
+          metricValue: sp.metricValue,
+          metricDelta: sp.metricDelta,
+          durationMs: sp.durationMs,
+          totalTokens: sp.totalTokens,
+          errorFingerprint: sp.errorFingerprint,
+          summary: sp.summary,
+          highWasteFlag: sp.highWasteFlag,
+        };
+      });
+
+      latticeRows.push({
+        runId: run.runId,
+        title: run.title,
+        status: run.status,
+        stopReason: run.stopReason,
+        strategyMode: run.strategyMode,
+        cwd: run.cwd,
+        metricName: run.metricName,
+        metricDirection: run.metricDirection,
+        bestMetric: run.bestMetric,
+        wasteRatio: run.wasteRatio,
+        totalSteps: run.totalSteps,
+        keptCount: run.keptCount,
+        rootCauseCount: run.rootCauseCount,
+        propagatedCount: run.propagatedCount,
+        startedAt: run.startedAt,
+        cells,
+      });
+    }
+
+    const totalRuns = runs.length;
+    const metricsSummary = {
+      totalRuns,
+      totalSpans,
+      keepCount,
+      resetCount,
+      holdCount,
+      quarantineCount,
+      stoppedCount,
+      rootCauseCount,
+      propagatedCount,
+      keepRate: totalSpans === 0 ? 0 : Number((keepCount / totalSpans).toFixed(4)),
+      resetRate: totalSpans === 0 ? 0 : Number((resetCount / totalSpans).toFixed(4)),
+      tamperFreeRate:
+        totalSpans === 0 ? 1 : Number(((totalSpans - quarantineCount) / totalSpans).toFixed(4)),
+      avgWasteRatio: totalRuns === 0 ? 0 : Number((wasteSum / totalRuns).toFixed(4)),
+      verdictBreakdown,
+      stopReasonBreakdown,
+    };
+
+    return {
+      code: OBSERVER_CODES.OK,
+      overview: {
+        swarmHome: paths.swarmHome,
+        ledgerPath: paths.ledgerPath,
+        hasLedger: true,
+        activeRunningCount,
+        statusFilter,
+        configSummary,
+        metricsSummary,
+        lattice: { maxStep, rows: latticeRows },
+        runs,
+      },
+    };
+  } catch (err) {
+    return {
+      code: OBSERVER_CODES.LEDGER_ERROR,
+      message: `failed to read ledger: ${err instanceof Error ? err.message : String(err)}`,
+      overview: null,
+    };
+  } finally {
+    if (db) {
+      try {
+        db.close();
+      } catch {
+        // Ignore close error.
+      }
+    }
+  }
+}
+
+/**
+ * Fetch full detail for one run: hydrated run (with readable title), creation context,
+ * tainted & event-enriched spans, and initial events page.
+ * @param {string} runId
+ * @param {{ swarmHome?: string | null, eventLimit?: number }} [opts]
+ */
+export function getSwarmRunDetail(runId, opts = {}) {
+  if (typeof runId !== 'string' || !SAFE_ID_RE.test(runId)) {
+    return {
+      code: OBSERVER_CODES.INVALID_REQUEST,
+      message: `invalid runId: ${String(runId)}`,
+      detail: null,
+    };
+  }
+
+  const paths = resolveSwarmPaths(opts.swarmHome ?? null);
+  const configSummary = readConfigSummary(paths.configPath, paths.defaultLogDir);
+  if (!fs.existsSync(paths.ledgerPath)) {
+    return {
+      code: OBSERVER_CODES.NOT_FOUND,
+      message: `ledger not found at ${paths.ledgerPath}`,
+      detail: null,
+    };
+  }
+
+  let db = null;
+  try {
+    db = new DatabaseSync(paths.ledgerPath, { readOnly: true });
+    db.exec('PRAGMA busy_timeout = 5000;');
+    const runRow = /** @type {Record<string, any> | undefined} */ (
+      db.prepare('SELECT * FROM runs WHERE run_id = ?').get(runId)
+    );
+    if (!runRow) {
+      return {
+        code: OBSERVER_CODES.NOT_FOUND,
+        message: `run not found: ${runId}`,
+        detail: null,
+      };
+    }
+    const spanRows = /** @type {Record<string, any>[]} */ (
+      db.prepare('SELECT * FROM operator_spans WHERE run_id = ? ORDER BY step_index ASC').all(runId)
+    );
+    const effectiveLogPath = resolveEffectiveLogPath(runId, runRow.log_path, configSummary.logDir);
+    const records = parseJsonlRecords(effectiveLogPath);
+    const { run, spans } = hydrateRunAndSpans(runRow, spanRows, records);
+    const creation = buildCreationContext({ ...run, logPath: effectiveLogPath }, records, spans);
+    const eventsPage = readRunEventsPage(runId, effectiveLogPath, {
+      afterSeq: 0,
+      limit: opts.eventLimit ?? 80,
+      eventType: 'all',
+      records,
+    });
+
+    return {
+      code: OBSERVER_CODES.OK,
+      detail: {
+        run: { ...run, logPath: effectiveLogPath },
+        creation,
+        spans,
+        eventsPage,
+      },
+    };
+  } catch (err) {
+    return {
+      code: OBSERVER_CODES.LEDGER_ERROR,
+      message: `failed to read run detail: ${err instanceof Error ? err.message : String(err)}`,
+      detail: null,
+    };
+  } finally {
+    if (db) {
+      try {
+        db.close();
+      } catch {
+        // Ignore close error.
+      }
+    }
+  }
+}
+
+/**
+ * Fetch paginated/incremental events for a run.
+ * @param {string} runId
+ * @param {{ swarmHome?: string | null, afterSeq?: number, limit?: number, eventType?: string }} [opts]
+ */
+export function getSwarmRunEvents(runId, opts = {}) {
+  if (typeof runId !== 'string' || !SAFE_ID_RE.test(runId)) {
+    return {
+      code: OBSERVER_CODES.INVALID_REQUEST,
+      message: `invalid runId: ${String(runId)}`,
+      eventsPage: null,
+    };
+  }
+
+  const paths = resolveSwarmPaths(opts.swarmHome ?? null);
+  const configSummary = readConfigSummary(paths.configPath, paths.defaultLogDir);
+
+  /** @type {string | null} */
+  let recordedLogPath = null;
+  if (fs.existsSync(paths.ledgerPath)) {
+    let db = null;
+    try {
+      db = new DatabaseSync(paths.ledgerPath, { readOnly: true });
+      db.exec('PRAGMA busy_timeout = 5000;');
+      const row = /** @type {Record<string, any> | undefined} */ (
+        db.prepare('SELECT log_path FROM runs WHERE run_id = ?').get(runId)
+      );
+      if (row && typeof row.log_path === 'string') {
+        recordedLogPath = row.log_path;
+      }
+    } catch {
+      // Fallback to default logDir path below.
+    } finally {
+      if (db) {
+        try {
+          db.close();
+        } catch {
+          // Ignore close error.
+        }
+      }
+    }
+  }
+
+  const effectiveLogPath = resolveEffectiveLogPath(runId, recordedLogPath, configSummary.logDir);
+  if (!fs.existsSync(effectiveLogPath)) {
+    return {
+      code: OBSERVER_CODES.NOT_FOUND,
+      message: `events log not found for run: ${runId}`,
+      eventsPage: null,
+    };
+  }
+
+  const eventsPage = readRunEventsPage(runId, effectiveLogPath, opts);
+  return {
+    code: OBSERVER_CODES.OK,
+    eventsPage,
+  };
+}

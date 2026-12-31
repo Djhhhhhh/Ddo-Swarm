@@ -1,0 +1,14 @@
+{
+  "name": "ddo-swarm-antigravity-ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Isolated build workspace for Ddo-Swarm Antigravity MCP App single-file HTML bundle.",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/ext-apps": "^2.2.0",
+    "esbuild": "^0.28.2"
+  }
+}
