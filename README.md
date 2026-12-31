@@ -1,10 +1,114 @@
 # Ddo-Swarm
 
-面向自主协同交付的多 Agent 编码集群（与只读保留的 Human-First 仓库 `Ddo-Code-Flow` 物理分治，当前处于架构规划与交互式调研阶段）。
+面向 **AI-Native 零人工自迭代** 与 **Research 宽搜及快速实践** 的自主多 Agent 编码集群引擎（与只读保留的 Human-First 仓库 `Ddo-Code-Flow` 物理分治，运行时零外部依赖纯 ESM）。
 
-## 当前已沉淀的交互式调研与架构设计文档
+> 当前状态：**Phase 1 最小自治内核（`width=1`）已落地并通过全部 23 项自动化测试**；下一步将按「**引擎闭环 + 零依赖只读实时观测 UI**」双轨推进 Phase 1 实战准出与 Phase 2 轻量化并发集群。
 
-所有文档均保存在 [`docs/research/`](./docs/research/) 目录下（均为单页独立交互式 HTML）：
+## 核心特点
+
+- **非补偿宿主机硬证据**：拒绝 LLM 口头自评分数与加权和稀泥；由宿主机独立运行外部 `eval-gate`，基于 SHA-256 守卫受保护验收路径，精确区分环境/编译异常、断言/指标退化与疑似篡改作弊。
+- **`Seeded GIT_INDEX_FILE` 无损代码树快照与单表投影**：连未跟踪新文件一并捕获且零污染主暂存区与 `.gitignore` 产物；依托 Node 22+ 内置 `node:sqlite` WAL 零冗余双表（`runs` + `operator_spans`）实时聚合指标，并导出离线单页 SVG 演化 DAG 报告。
+- **零外部依赖与坏点隔离守恒绿**：纯 ESM（`Node.js >= 22`），合规接入官方 `agy-cli`（零代理、不改宿主全局配置）与离线 `stub` 驱动；确定性病理看门狗自动拦截连续同错、无变更空转与树哈希环路，异常即复位，保证主工作树始终洁净。
+
+## 演进进度与双轨路线
+
+| 阶段 | 状态 | 引擎能力 | 观测 UI（同步演进） |
+|---|---|---|---|
+| **Phase 1 · 最小自治 Loop** | 底座已完成，待实战准出 | 已落地：`AtomicFlow` 单路状态机（`ratchet` / `window`）、无损 Git 快照、SHA-256 防篡改验收、病理看门狗、SQLite WAL 双表账本、5 组 CLI。<br>待补齐（下一专项）：按需独立 Skeptic 复核员、CAS 副信息（`asi_sha`）、失败自动换脑路由及真实标的 20 轮压测。 | 已落地：事后离线单页 HTML 报告（`ddo-swarm report`）。<br>待补齐（下一专项 · Live UI v1）：零依赖本地只读实时观测窗（规划 `ddo-swarm ui`，`node:http` + SSE + 只读 WAL + `events.jsonl` 实时触发流）。 |
+| **Phase 2 · 轻量化双模 Swarm** | 规划中 | 基于已预留的 `parent_span_id` 扩展 `width=K` 隔离 `git worktree` 单胜者棘轮（零合并冲突）与 Research 并行假设树剪枝。 | 规划（Live UI v2）：同步升级多 Worker 并发触发泳道与假设树剪枝视图。 |
+| **Phase 3 · 双态结构化 Memory** | 规划中 | 负向 `anti_pattern` 防重踩坑 + 正向 `reusable_tool` / `verified_skill` 经 30ms 快照洁净区重放准入。 | 规划：记忆准入与命中淘汰观测视图。 |
+| **Phase 4 · 双图驱动 Hillclimbing** | 规划中 | 基于 `operator_spans` 单表自连接驱动跨版策略/记忆回归验证。 | 规划：跨版 A/B 差分点阵（Diff-Matrix）零退化验收视图。 |
+
+## 已落地目录结构
+
+```text
+bin/
+  ddo-swarm.js               # CLI 入口（config / run / flow / inspect / report）
+src/
+  config/store.js            # 用户级配置（~/.ddo-swarm/config.json）原子读写
+  contracts/{schemas,validate}.js  # 5 位响应信封与全量数据结构校验
+  diag/pathology.js          # 0 LLM 轨迹病理看门狗（repeated_error / no_change_loop / tree_cycle）
+  flow/{atomic-flow,orchestrator}.js  # 原生子 Agent AtomicFlow 派发与树感知 FSM（width=1）
+  ledger/db.js               # Node 内置 node:sqlite WAL 双表账本（runs + operator_spans）
+  log/event-log.js           # 追加式 JSONL 事件流（events.jsonl，严格递增 seq）
+  provider/                  # 两层合规驱动底座（registry、process-runner、agy-cli、stub）
+  report/export-html.js      # 离线单页 HTML 报告（SVG 演化 DAG + 指标折线 + 明细表）
+  runner/run-once.js         # 单次调用编排器
+  snapshot/git-snap.js       # Seeded GIT_INDEX_FILE 无损快照与复位
+  verifier/eval-gate.js      # SHA-256 防篡改保护与三态外部验收门禁
+test/                        # 5 组原生 node:test 自动化测试（8 suites / 23 tests 全绿）
+docs/research/               # 8 份单页交互式调研与架构设计 HTML
+.github/                     # Issue / PR / Commit 规范模板
+```
+
+## 前置要求与快速开始
+
+- **运行环境**：`Node.js >= 22.0.0`（零外部依赖，无需 `npm install`）。
+- **驱动依赖**：真实模型调用需本机已登录官方 `agy` CLI；离线联调与自动化测试可直接使用内置 `stub` 驱动。
+- **默认本地数据路径**：配置文件 `~/.ddo-swarm/config.json`、SQLite 账本 `~/.ddo-swarm/ledger.db`、运行日志与默认报告目录 `~/.ddo-swarm/runs/`（测试时可通过 `DDO_SWARM_HOME` 统一隔离）。
+
+### 1. 初始化与管理用户级配置
+
+```bash
+# 初始化 ~/.ddo-swarm/config.json
+node bin/ddo-swarm.js config init
+
+# 查看已配置 profile 列表
+node bin/ddo-swarm.js config list
+
+# 切换默认 profile（离线验证可切换为 stub）
+node bin/ddo-swarm.js config use stub
+
+# 新增或更新 profile（支持 agy-cli / stub）
+node bin/ddo-swarm.js config set my-agy --kind agy-cli --model gemini-helium-high --effort high --activate
+```
+
+### 2. 单次调用（`run`）
+
+```bash
+# 使用 prompt 文本执行单次调用并输出标准 5 位 JSON 信封
+node bin/ddo-swarm.js run --prompt "hello world" --profile stub --json
+
+# 也支持 --prompt-file <path> 或 --input <task.json|->
+node bin/ddo-swarm.js run --prompt-file ./prompt.txt --cwd /path/to/repo --json
+```
+
+### 3. 运行自主 `AtomicFlow` 闭环（`flow`）
+
+```bash
+# 按 flow spec JSON 执行自主迭代（支持 ratchet / window 策略，自动快照/验收/落账并导出报告）
+node bin/ddo-swarm.js flow \
+  --spec ./task.flow.json \
+  --strategy ratchet \
+  --max-steps 5 \
+  --report \
+  --json
+```
+
+### 4. 检视账本与导出离线报告（`inspect` / `report`）
+
+```bash
+# 列出近期 run，或下钻单个 runId / spanId（只读访问 SQLite WAL）
+node bin/ddo-swarm.js inspect
+node bin/ddo-swarm.js inspect <runId-or-spanId> --json
+
+# 导出指定 run 的离线单页 HTML 复盘报告（含 SVG 演化 DAG 与指标曲线）
+node bin/ddo-swarm.js report <runId> --out ./report.html --json
+```
+
+## 测试与语法检查
+
+```bash
+# 运行全部 5 组原生自动化测试（8 suites / 23 tests）
+npm test
+
+# 全量 JS 语法检查
+find bin src test -name '*.js' -print0 | xargs -0 -n1 node --check
+```
+
+## 交互式调研与架构设计文档
+
+历史前期调研与架构设计沉淀保存在 [`docs/research/`](./docs/research/) 目录下（均为单页独立交互式 HTML；后续经对抗式复盘已裁减存量单体维护机制，落地实现以上方四阶段双轨演进路线为准）：
 
 | 序号 | 文件 | 主题 |
 | --- | --- | --- |
