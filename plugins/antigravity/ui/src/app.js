@@ -3,6 +3,8 @@ import {
   applyDocumentTheme,
   applyHostStyleVariables,
 } from '@modelcontextprotocol/ext-apps';
+import { shortSha, taintMeta, verdictLabel } from './dag-model.js';
+import { createDagController } from './dag-renderer.js';
 
 const app = new App({ name: 'Ddo-Swarm', version: '0.1.0' }, {});
 
@@ -27,6 +29,37 @@ const state = {
 let pollTimer = null;
 let pollInFlight = false;
 let syncEpoch = 0;
+let pendingRenderAfterDropdown = false;
+
+/** Partitioned DOM slots and per-slot signature cache to eliminate full-page rebuild flicker. */
+let shellMounted = false;
+let dagController = null;
+const slots = {
+  topbar: null,
+  notice: null,
+  empty: null,
+  flow: null,
+  hero: null,
+  dagWrap: null,
+  dagSubtitle: null,
+  lattice: null,
+  metric: null,
+  steps: null,
+  config: null,
+  events: null,
+};
+const slotSigs = {
+  topbar: '',
+  notice: '',
+  mode: '',
+  hero: '',
+  dag: '',
+  lattice: '',
+  metric: '',
+  steps: '',
+  config: '',
+  events: '',
+};
 
 function esc(value) {
   return String(value ?? '')
@@ -35,10 +68,6 @@ function esc(value) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
-}
-
-function shortSha(sha) {
-  return sha ? String(sha).slice(0, 8) : '—';
 }
 
 function shortTime(iso) {
@@ -73,32 +102,6 @@ function statusMeta(status, stopReason) {
   return { label: status || '未知', dot: 'muted' };
 }
 
-function taintMeta(taintRole) {
-  if (taintRole === 'WINNING_SPINE') {
-    return { label: '胜出主干', color: 'var(--ok)', dot: 'ok' };
-  }
-  if (taintRole === 'TAMPER_QUARANTINED') {
-    return { label: '作弊隔离', color: 'var(--err)', dot: 'err' };
-  }
-  if (taintRole === 'PROPAGATED_FAIL') {
-    return { label: '传导污染', color: 'var(--warn)', dot: 'warn' };
-  }
-  if (taintRole === 'WINDOW_HOLD') {
-    return { label: '窗口暂存', color: 'var(--accent)', dot: 'accent' };
-  }
-  return { label: '原始根因', color: 'var(--warn)', dot: 'warn' };
-}
-
-function verdictLabel(v) {
-  if (v === 'PASS_IMPROVED') return '指标提升';
-  if (v === 'PASS') return '验收通过';
-  if (v === 'METRIC_REGRESSED') return '指标退化';
-  if (v === 'ASSERT_FAILED') return '断言失败';
-  if (v === 'ENV_OR_COMPILE_BROKEN') return '语法/环境报错';
-  if (v === 'REWARD_HACKING_SUSPECTED') return '篡改验收资产';
-  return v || '—';
-}
-
 function actorMeta(actorRole) {
   if (actorRole === 'orchestrator') return { label: '主流程', dot: 'accent' };
   if (actorRole === 'verifier') return { label: '裁判', dot: 'ok' };
@@ -110,178 +113,25 @@ function strategyLabel(mode, windowSize) {
   return 'ratchet（变好保留，失败立即回退）';
 }
 
+function computeDagSignature(run, spans, activeStep) {
+  const spansSig = (spans ?? [])
+    .map(
+      (s) =>
+        `${s.spanId}:${s.branchOutcome}:${s.taintRole}:${s.onWinningSpine ? 1 : 0}:${s.taintSourceSpanId ?? ''}:${s.metricValue ?? ''}:${s.metricDelta ?? ''}:${s.highWasteFlag ? 1 : 0}:${s.isResumedStep ? 1 : 0}:${s.isRecoveryStep ? 1 : 0}`
+    )
+    .join('|');
+  const actSig = activeStep
+    ? `${activeStep.spanId}:${activeStep.callId}:${activeStep.phase}:${activeStep.parentSpanId ?? ''}:${activeStep.profileName ?? ''}:${activeStep.model ?? ''}`
+    : '';
+  return `${run?.runId ?? ''}:${run?.status ?? ''}:${run?.initialTreeSha ?? ''}:${run?.bestTreeSha ?? ''}::${spansSig}::${actSig}`;
+}
+
 function computeSignature(ov, detail, eventsCount, lastSeq) {
   const runsSig = (ov?.runs ?? [])
     .map((r) => `${r.runId}:${r.status}:${r.totalSteps}:${r.bestMetric ?? ''}`)
     .join('|');
-  const spansSig = (detail?.spans ?? [])
-    .map((s) => `${s.spanId}:${s.branchOutcome}:${s.metricValue ?? ''}`)
-    .join('|');
-  return `${runsSig}::${detail?.run?.runId ?? ''}::${spansSig}::${eventsCount}:${lastSeq}`;
-}
-
-/**
- * True branching Pipeline DAG SVG:
- * Row 0 = Orchestrator root -> WINNING_SPINE / WINDOW_HOLD horizontal main lane;
- * Rows >= 1 = failed / reset / quarantined spans branching cleanly downward from their true parentSpanId.
- */
-function buildPipelineDagSvg(run, spans, focusedSpanId) {
-  const padX = 56;
-  const padY = 54;
-  const colStep = 148;
-  const rowStep = 74;
-
-  const rootKey = '__orchestrator__';
-  const pos = new Map();
-  pos.set(rootKey, { x: padX, y: padY, col: 0, row: 0 });
-
-  let spineCol = 0;
-  const occupiedMaxRowByCol = new Map([[0, 0]]);
-
-  for (const sp of spans) {
-    const pKey = sp.parentSpanId && pos.has(sp.parentSpanId) ? sp.parentSpanId : rootKey;
-    const pPos = pos.get(pKey);
-    const isSpine =
-      sp.taintRole === 'WINNING_SPINE' ||
-      (sp.taintRole === 'WINDOW_HOLD' && (sp.onWinningSpine || run.status === 'running'));
-
-    let col;
-    let row;
-    if (isSpine) {
-      spineCol = Math.max(spineCol + 1, pPos.col + 1);
-      col = spineCol;
-      row = 0;
-      occupiedMaxRowByCol.set(col, Math.max(occupiedMaxRowByCol.get(col) ?? 0, 0));
-    } else {
-      col = pPos.col + 1;
-      const prevMax = occupiedMaxRowByCol.get(col) ?? 0;
-      row = Math.max(1, prevMax + 1);
-      occupiedMaxRowByCol.set(col, row);
-    }
-
-    pos.set(sp.spanId, {
-      x: padX + col * colStep,
-      y: padY + row * rowStep,
-      col,
-      row,
-    });
-  }
-
-  let maxCol = 0;
-  let maxRow = 0;
-  for (const p of pos.values()) {
-    if (p.col > maxCol) maxCol = p.col;
-    if (p.row > maxRow) maxRow = p.row;
-  }
-
-  const width = Math.max(460, padX * 2 + maxCol * colStep + 60);
-  const height = Math.max(122, padY * 2 + maxRow * rowStep + 26);
-
-  const defs = `
-    <defs>
-      <marker id="arr-ok" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-        <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="var(--ok)" />
-      </marker>
-      <marker id="arr-warn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
-        <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="var(--warn)" />
-      </marker>
-      <marker id="arr-err" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
-        <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="var(--err)" />
-      </marker>
-      <marker id="arr-accent" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
-        <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="var(--accent)" />
-      </marker>
-    </defs>
-  `;
-
-  const edges = [];
-  const nodes = [];
-
-  nodes.push(`
-    <g>
-      <circle cx="${padX}" cy="${padY}" r="11" fill="var(--bg)" stroke="var(--accent)" stroke-width="2.2" />
-      <circle cx="${padX}" cy="${padY}" r="4" fill="var(--accent)" />
-      <text x="${padX}" y="${padY - 19}" text-anchor="middle" font-size="12" font-weight="600" fill="var(--fg)">主流程</text>
-      <text x="${padX}" y="${padY + 26}" text-anchor="middle" font-size="12" font-family="monospace" fill="var(--fg-muted)">${esc(shortSha(run.initialTreeSha))}</text>
-    </g>
-  `);
-
-  for (const sp of spans) {
-    const pKey = sp.parentSpanId && pos.has(sp.parentSpanId) ? sp.parentSpanId : rootKey;
-    const p = pos.get(pKey);
-    const c = pos.get(sp.spanId);
-    const tm = taintMeta(sp.taintRole);
-
-    const isWinning = sp.taintRole === 'WINNING_SPINE';
-    const markerId =
-      sp.taintRole === 'WINNING_SPINE'
-        ? 'arr-ok'
-        : sp.taintRole === 'TAMPER_QUARANTINED'
-          ? 'arr-err'
-          : sp.taintRole === 'WINDOW_HOLD'
-            ? 'arr-accent'
-            : 'arr-warn';
-    const dash = isWinning ? '' : 'stroke-dasharray="4 4"';
-    const strokeW = isWinning ? '2.2' : '1.6';
-
-    const startX = p.x + 14;
-    const endX = c.x - 16;
-    const midX = (startX + endX) / 2;
-    let pathD;
-    if (p.y === c.y && c.col - p.col > 1) {
-      const arcY = Math.max(12, p.y - 38);
-      pathD = `M ${startX} ${p.y} C ${startX + 26} ${arcY}, ${endX - 26} ${arcY}, ${endX} ${c.y}`;
-    } else if (p.y === c.y) {
-      pathD = `M ${startX} ${p.y} L ${endX} ${c.y}`;
-    } else {
-      pathD = `M ${startX} ${p.y} C ${midX} ${p.y}, ${midX} ${c.y}, ${endX} ${c.y}`;
-    }
-
-    edges.push(
-      `<path d="${pathD}" fill="none" stroke="${tm.color}" stroke-width="${strokeW}" ${dash} opacity="${isWinning ? '0.95' : '0.75'}" marker-end="url(#${markerId})" />`
-    );
-
-    const isSel = sp.spanId === focusedSpanId;
-    const stepTag = sp.isResumedStep ? ' · 续跑' : sp.isRecoveryStep ? ' · 纠偏' : '';
-    const topLabel =
-      sp.metricValue != null
-        ? `#${sp.stepIndex} · ${sp.metricValue}${stepTag}`
-        : `#${sp.stepIndex}${stepTag}`;
-    const subLabel =
-      sp.taintRole === 'TAMPER_QUARANTINED'
-        ? '作弊拦截'
-        : sp.taintRole === 'WINNING_SPINE'
-          ? (sp.metricDelta != null ? `主干 ${sp.metricDelta >= 0 ? '+' : ''}${sp.metricDelta}` : '主干保留')
-          : sp.taintRole === 'WINDOW_HOLD'
-            ? '窗口暂存'
-            : verdictLabel(sp.verdictClass);
-
-    let glyph = '';
-    if (sp.taintRole === 'WINNING_SPINE') {
-      glyph = `<circle cx="${c.x}" cy="${c.y}" r="10" fill="var(--ok)" />`;
-    } else if (sp.taintRole === 'WINDOW_HOLD') {
-      glyph = `<circle cx="${c.x}" cy="${c.y}" r="10" fill="var(--bg)" stroke="var(--accent)" stroke-width="2.2" /><circle cx="${c.x}" cy="${c.y}" r="4" fill="var(--accent)" />`;
-    } else if (sp.taintRole === 'TAMPER_QUARANTINED') {
-      glyph = `<circle cx="${c.x}" cy="${c.y}" r="10" fill="var(--bg)" stroke="var(--err)" stroke-width="2.2" /><line x1="${c.x - 4}" y1="${c.y - 4}" x2="${c.x + 4}" y2="${c.y + 4}" stroke="var(--err)" stroke-width="2" /><line x1="${c.x + 4}" y1="${c.y - 4}" x2="${c.x - 4}" y2="${c.y + 4}" stroke="var(--err)" stroke-width="2" />`;
-    } else if (sp.taintRole === 'PROPAGATED_FAIL') {
-      glyph = `<circle cx="${c.x}" cy="${c.y}" r="10" fill="var(--bg)" stroke="var(--warn)" stroke-width="1.8" stroke-dasharray="3 2" /><circle cx="${c.x}" cy="${c.y}" r="3" fill="var(--warn)" />`;
-    } else {
-      glyph = `<circle cx="${c.x}" cy="${c.y}" r="10" fill="var(--bg)" stroke="var(--warn)" stroke-width="2.2" /><circle cx="${c.x}" cy="${c.y}" r="3.5" fill="var(--err)" />`;
-    }
-
-    nodes.push(`
-      <g class="dag-node-g ${isSel ? 'selected' : ''}" data-jump-span="${esc(sp.spanId)}">
-        <circle class="node-ring" cx="${c.x}" cy="${c.y}" r="16" fill="none" stroke="var(--accent)" stroke-width="1.8" opacity="0.75" />
-        ${sp.highWasteFlag ? `<circle cx="${c.x}" cy="${c.y}" r="13.5" fill="none" stroke="var(--warn)" stroke-width="1.2" stroke-dasharray="2.5 2.5" />` : ''}
-        ${glyph}
-        <text x="${c.x}" y="${c.y - 18}" text-anchor="middle" font-size="12" font-weight="600" fill="${isSel ? 'var(--accent)' : 'var(--fg)'}">${esc(topLabel)}</text>
-        <text x="${c.x}" y="${c.y + 25}" text-anchor="middle" font-size="12" fill="${isWinning ? 'var(--fg-sub)' : 'var(--fg-muted)'}">${esc(subLabel)}</text>
-        <circle cx="${c.x}" cy="${c.y}" r="22" fill="transparent" />
-      </g>
-    `);
-  }
-
-  return `<svg viewBox="0 0 ${width} ${height}" width="100%" style="min-width:${Math.min(width, 500)}px;max-width:${width}px;height:auto;" role="img" aria-label="Pipeline DAG">${defs}${edges.join('')}${nodes.join('')}</svg>`;
+  const dagSig = computeDagSignature(detail?.run, detail?.spans, detail?.activeStep);
+  return `${runsSig}::${dagSig}::${eventsCount}:${lastSeq}`;
 }
 
 /**
@@ -399,17 +249,15 @@ function buildCompactMetricSvg(spans, metricName) {
     .join('');
 
   return `
-    <div class="section">
-      <div class="sec-head">
-        <span class="sec-title">指标走势 · ${esc(metricName ?? 'metric')}</span>
-      </div>
-      <div class="scroll-x">
-        <svg viewBox="0 0 ${width} ${height}" width="100%" style="max-width:520px;height:auto;" role="img" aria-label="指标趋势">
-          <line x1="${padL}" y1="${height - padB}" x2="${width - padR}" y2="${height - padB}" stroke="var(--line)" />
-          <polyline points="${line}" fill="none" stroke="var(--accent)" stroke-width="1.8" />
-          ${dots}
-        </svg>
-      </div>
+    <div class="sec-head">
+      <span class="sec-title">指标走势 · ${esc(metricName ?? 'metric')}</span>
+    </div>
+    <div class="scroll-x">
+      <svg viewBox="0 0 ${width} ${height}" width="100%" style="max-width:520px;height:auto;" role="img" aria-label="指标趋势">
+        <line x1="${padL}" y1="${height - padB}" x2="${width - padR}" y2="${height - padB}" stroke="var(--line)" />
+        <polyline points="${line}" fill="none" stroke="var(--accent)" stroke-width="1.8" />
+        ${dots}
+      </svg>
     </div>
   `;
 }
@@ -436,7 +284,7 @@ function renderAllStepsTimeline(spans) {
           ? ` · 看门狗纠偏(${sp.recoveryReason ?? 'watchdog'})`
           : '';
       return `
-        <article id="step-${esc(sp.spanId)}" class="step-block ${isFocused ? 'focused' : ''}">
+        <article id="step-${esc(sp.spanId)}" data-step-span="${esc(sp.spanId)}" class="step-block ${isFocused ? 'focused' : ''}">
           <div class="step-head">
             <div class="step-head-left">
               <span class="dot ${tm.dot}"></span>
@@ -523,14 +371,48 @@ function summarizeEventBrief(ev) {
   return p.text ? String(p.text).slice(0, 100) : JSON.stringify(p).slice(0, 100);
 }
 
+function captureOpenDetails(container) {
+  const keys = new Set();
+  if (!container) return keys;
+  container.querySelectorAll('details[open][data-detail-key]').forEach((el) => {
+    const key = el.getAttribute('data-detail-key');
+    if (key) keys.add(key);
+  });
+  return keys;
+}
+
+function restoreOpenDetails(container, keys) {
+  if (!container || keys.size === 0) return;
+  container.querySelectorAll('details[data-detail-key]').forEach((el) => {
+    const key = el.getAttribute('data-detail-key');
+    if (key && keys.has(key)) el.open = true;
+  });
+}
+
+function patchNoticeSlot() {
+  if (!slots.notice) return;
+  const sig = `${state.error ?? ''}::${state.toast ?? ''}`;
+  if (sig === slotSigs.notice) return;
+  slotSigs.notice = sig;
+  slots.notice.innerHTML = `${state.error ? `<div class="notice err">${esc(state.error)}</div>` : ''}${state.toast ? `<div class="notice info">${esc(state.toast)}</div>` : ''}`;
+}
+
+function syncDropdownVisualState() {
+  if (!slots.topbar) return;
+  const trigger = slots.topbar.querySelector('#dd-trigger');
+  const menu = slots.topbar.querySelector('#dd-menu');
+  if (trigger) trigger.setAttribute('aria-expanded', String(state.dropdownOpen));
+  if (menu) menu.classList.toggle('open', state.dropdownOpen);
+}
+
 function setToast(msg) {
   state.toast = msg;
-  render();
+  patchNoticeSlot();
   if (msg) {
     setTimeout(() => {
       if (state.toast === msg) {
         state.toast = '';
-        render();
+        patchNoticeSlot();
       }
     }, 3200);
   }
@@ -605,7 +487,6 @@ async function silentSync({ forceRender = false, targetRunId: requestedRunId = n
             nextLastSeq = detSc.detail.eventsPage?.lastSeq ?? 0;
             nextHasMore = Boolean(detSc.detail.eventsPage?.hasMore);
           } else if (isTargetRunning || runMetaChanged) {
-            // Incremental tail via afterSeq only while active or when overview detected progress.
             const evRes = await app.callServerTool({
               name: 'get_run_events',
               arguments: { runId: targetRunId, afterSeq: state.lastSeq, limit: 80, eventType: 'all' },
@@ -625,7 +506,7 @@ async function silentSync({ forceRender = false, targetRunId: requestedRunId = n
           }
         } else if (requestedRunId) {
           state.error = detSc?.message ?? `无法加载任务 ${targetRunId}`;
-          render();
+          patchNoticeSlot();
           return;
         }
       }
@@ -655,8 +536,13 @@ async function silentSync({ forceRender = false, targetRunId: requestedRunId = n
     state.loading = false;
     state.lastDataSignature = nextSig;
 
-    if (changed && !state.dropdownOpen) {
-      render();
+    if (changed) {
+      if (state.dropdownOpen) {
+        pendingRenderAfterDropdown = true;
+      } else {
+        pendingRenderAfterDropdown = false;
+        render();
+      }
     }
   } catch (err) {
     if (epoch !== syncEpoch) return;
@@ -693,11 +579,10 @@ function scheduleRealtimeSync() {
 
 async function selectRun(runId) {
   state.dropdownOpen = false;
+  syncDropdownVisualState();
   if (runId === state.selectedRunId) {
-    render();
     return;
   }
-  render();
   await silentSync({ forceRender: true, targetRunId: runId });
 }
 
@@ -730,12 +615,12 @@ async function loadMoreEvents() {
         state.events.length,
         state.lastSeq
       );
-      render();
+      patchEventsSlot();
     }
   } catch (err) {
     if (reqRunId !== state.selectedRunId || reqEpoch !== syncEpoch) return;
     state.error = err instanceof Error ? err.message : String(err);
-    render();
+    patchNoticeSlot();
   }
 }
 
@@ -807,31 +692,125 @@ async function requestResumeRunInChat(run) {
   }
 }
 
-function render() {
+function mountShell() {
   const root = document.getElementById('root');
-  if (!root) return;
+  if (!root || shellMounted) return;
+  root.innerHTML = `
+    <div id="slot-topbar"></div>
+    <div id="slot-notice"></div>
+    <div id="slot-empty"></div>
+    <main id="slot-flow" class="flow" style="display:none;">
+      <section id="slot-hero" class="section"></section>
+      <section id="slot-dag-sec" class="section">
+        <div class="sec-head">
+          <span class="sec-title">Pipeline 因果染色 DAG</span>
+          <div class="legend">
+            <span class="legend-i"><span class="dot ok"></span>胜出主干</span>
+            <span class="legend-i"><span class="dot warn"></span>原始根因</span>
+            <span class="legend-i"><span class="dot propagated"></span>传导污染</span>
+            <span class="legend-i"><span class="dot err"></span>作弊隔离</span>
+            <span class="legend-i"><span class="dot hold"></span>窗口暂存</span>
+            <span class="legend-i"><span class="dot accent"></span>执行/验收中</span>
+          </div>
+        </div>
+        <div id="dag-subtitle" class="muted" style="font-size:12px;">悬停节点高亮因果链路；点击节点定位下方步骤明细</div>
+        <div id="dag-wrap" class="dag-wrap"></div>
+      </section>
+      <section id="slot-lattice" class="section"></section>
+      <section id="slot-metric" class="section" style="display:none;"></section>
+      <section id="slot-steps" class="section"></section>
+      <section id="slot-config" class="section"></section>
+      <section id="slot-events" class="section"></section>
+    </main>
+  `;
 
-  // Preserve open <details> disclosures across live re-renders.
-  const openDetailKeys = new Set();
-  root.querySelectorAll('details[open][data-detail-key]').forEach((el) => {
-    const key = el.getAttribute('data-detail-key');
-    if (key) openDetailKeys.add(key);
+  slots.topbar = document.getElementById('slot-topbar');
+  slots.notice = document.getElementById('slot-notice');
+  slots.empty = document.getElementById('slot-empty');
+  slots.flow = document.getElementById('slot-flow');
+  slots.hero = document.getElementById('slot-hero');
+  slots.dagWrap = document.getElementById('dag-wrap');
+  slots.dagSubtitle = document.getElementById('dag-subtitle');
+  slots.lattice = document.getElementById('slot-lattice');
+  slots.metric = document.getElementById('slot-metric');
+  slots.steps = document.getElementById('slot-steps');
+  slots.config = document.getElementById('slot-config');
+  slots.events = document.getElementById('slot-events');
+
+  dagController = createDagController(slots.dagWrap, {
+    onSelectSpan: (spanId) => jumpToSpan(spanId),
   });
 
-  if (state.loading && !state.overview) {
-    root.innerHTML = '<div class="empty muted">正在连接 Ddo-Swarm…</div>';
+  // Event delegation on persistent containers avoids re-binding churn.
+  slots.lattice.addEventListener('click', (ev) => {
+    const btn = ev.target?.closest?.('[data-jump-span]');
+    const spanId = btn?.getAttribute?.('data-jump-span');
+    if (spanId) jumpToSpan(spanId);
+  });
+
+  slots.metric.addEventListener('click', (ev) => {
+    const el = ev.target?.closest?.('[data-jump-span]');
+    const spanId = el?.getAttribute?.('data-jump-span');
+    if (spanId) jumpToSpan(spanId);
+  });
+
+  slots.steps.addEventListener('click', (ev) => {
+    const btn = ev.target?.closest?.('button.btn-attach-step');
+    const spanId = btn?.getAttribute?.('data-span-id');
+    if (spanId) attachSpanToChat(spanId);
+  });
+
+  slots.events.addEventListener('click', (ev) => {
+    const filterBtn = ev.target?.closest?.('button.actor-filter');
+    if (filterBtn) {
+      const actor = filterBtn.getAttribute('data-actor') || 'all';
+      if (actor !== state.actorFilter) {
+        state.actorFilter = actor;
+        patchEventsSlot();
+      }
+      return;
+    }
+    const moreBtn = ev.target?.closest?.('#btn-more-events');
+    if (moreBtn) {
+      loadMoreEvents();
+    }
+  });
+
+  slots.topbar.addEventListener('click', (ev) => {
+    const trigger = ev.target?.closest?.('#dd-trigger');
+    if (trigger) {
+      ev.stopPropagation();
+      state.dropdownOpen = !state.dropdownOpen;
+      syncDropdownVisualState();
+      return;
+    }
+    const ddItem = ev.target?.closest?.('button.dd-item');
+    if (ddItem) {
+      ev.stopPropagation();
+      const nextId = ddItem.getAttribute('data-dd-run');
+      if (nextId) selectRun(nextId);
+      return;
+    }
+    if (ev.target?.closest?.('#btn-new-run')) {
+      requestNewRunInChat();
+      return;
+    }
+    if (ev.target?.closest?.('#btn-resume-run')) {
+      const curRun = state.detail?.run ?? state.overview?.runs?.[0] ?? null;
+      if (curRun) requestResumeRunInChat(curRun);
+    }
+  });
+
+  shellMounted = true;
+}
+
+function patchTopbarSlot(runs, activeCount, canMsg, curRun, curSt) {
+  const sig = `${activeCount}|${canMsg ? 1 : 0}|${state.selectedRunId ?? ''}|${curRun?.runId ?? ''}:${curRun?.status ?? ''}:${curRun?.stopReason ?? ''}|${runs.map((r) => `${r.runId}:${r.status}:${r.bestMetric ?? ''}:${r.title}`).join(',')}`;
+  if (sig === slotSigs.topbar) {
+    syncDropdownVisualState();
     return;
   }
-
-  const ov = state.overview;
-  const runs = ov?.runs ?? [];
-  const activeCount = ov?.activeRunningCount ?? 0;
-  const canMsg = Boolean(state.hostCapabilities?.message);
-  const curRun = state.detail?.run ?? runs[0] ?? null;
-  const curCreation = state.detail?.creation ?? null;
-  const curSpans = state.detail?.spans ?? [];
-  const curSt = curRun ? statusMeta(curRun.status, curRun.stopReason) : null;
-  const cfg = ov?.configSummary;
+  slotSigs.topbar = sig;
 
   const ddItemsHtml = runs
     .map((r) => {
@@ -850,7 +829,7 @@ function render() {
     })
     .join('');
 
-  const topbarHtml = `
+  slots.topbar.innerHTML = `
     <header class="topbar">
       <div class="topbar-left">
         <span class="brand">Ddo-Swarm</span>
@@ -885,27 +864,16 @@ function render() {
         ${canMsg ? '<button id="btn-new-run" class="ghost-btn cta">+ 发起运行</button>' : ''}
       </div>
     </header>
-    ${state.error ? `<div class="notice err">${esc(state.error)}</div>` : ''}
-    ${state.toast ? `<div class="notice info">${esc(state.toast)}</div>` : ''}
   `;
+}
 
-  if (!ov || !ov.hasLedger || !curRun) {
-    root.innerHTML = `
-      ${topbarHtml}
-      <div class="empty">
-        <strong>暂无运行记录</strong>
-        <div class="muted" style="font-size:12px;">启动任意任务后页面会自动实时出现轨迹，无需刷新：</div>
-        <pre>node bin/ddo-swarm.js flow --spec ./task.flow.json --strategy ratchet --json</pre>
-      </div>
-    `;
-    bindEvents();
-    return;
-  }
+function patchEventsSlot() {
+  if (!slots.events) return;
+  const sig = `${state.selectedRunId ?? ''}|${state.actorFilter}|${state.events.length}|${state.lastSeq}|${state.hasMoreEvents ? 1 : 0}`;
+  if (sig === slotSigs.events) return;
+  slotSigs.events = sig;
 
-  const strat = curCreation?.strategy ?? {};
-  const invs = curCreation?.invocations ?? [];
-  const profiles = cfg?.profiles ?? [];
-
+  const openKeys = captureOpenDetails(slots.events);
   const roleFilters = [
     ['all', '全部角色'],
     ['orchestrator', '主流程'],
@@ -938,12 +906,170 @@ function render() {
           })
           .join('');
 
-  const invRowsHtml =
-    invs.length === 0
-      ? '<tr><td colspan="5" class="muted">无子 Agent 调用日志</td></tr>'
-      : invs
+  slots.events.innerHTML = `
+    <div class="sec-head">
+      <span class="sec-title">角色事件流（${state.events.length} 条）</span>
+      <div class="filter-strip">
+        ${roleFilters
           .map(
-            (i) => `
+            ([v, lbl]) =>
+              `<button class="ghost-btn actor-filter ${state.actorFilter === v ? 'active' : ''}" data-actor="${v}">${lbl}</button>`
+          )
+          .join('')}
+      </div>
+    </div>
+    <div class="log-list">${eventRowsHtml}</div>
+    ${state.hasMoreEvents ? '<div><button id="btn-more-events" class="ghost-btn cta">加载更多事件</button></div>' : ''}
+  `;
+  restoreOpenDetails(slots.events, openKeys);
+}
+
+function render() {
+  mountShell();
+  patchNoticeSlot();
+
+  if (state.loading && !state.overview) {
+    if (slotSigs.mode !== 'loading') {
+      slotSigs.mode = 'loading';
+      slots.topbar.innerHTML = '';
+      slotSigs.topbar = '';
+      slots.flow.style.display = 'none';
+      slots.empty.style.display = '';
+      slots.empty.innerHTML = '<div class="empty muted">正在连接 Ddo-Swarm…</div>';
+    }
+    return;
+  }
+
+  const ov = state.overview;
+  const runs = ov?.runs ?? [];
+  const activeCount = ov?.activeRunningCount ?? 0;
+  const canMsg = Boolean(state.hostCapabilities?.message);
+  const curRun = state.detail?.run ?? runs[0] ?? null;
+  const curCreation = state.detail?.creation ?? null;
+  const curSpans = state.detail?.spans ?? [];
+  const curActiveStep = state.detail?.activeStep ?? null;
+  const curSt = curRun ? statusMeta(curRun.status, curRun.stopReason) : null;
+  const cfg = ov?.configSummary;
+
+  patchTopbarSlot(runs, activeCount, canMsg, curRun, curSt);
+
+  if (!ov || !ov.hasLedger || !curRun) {
+    if (slotSigs.mode !== 'empty') {
+      slotSigs.mode = 'empty';
+      slots.flow.style.display = 'none';
+      slots.empty.style.display = '';
+      slots.empty.innerHTML = `
+        <div class="empty">
+          <strong>暂无运行记录</strong>
+          <div class="muted" style="font-size:12px;">启动任意任务后页面会自动实时出现轨迹，无需刷新：</div>
+          <pre>node bin/ddo-swarm.js flow --spec ./task.flow.json --strategy ratchet --json</pre>
+        </div>
+      `;
+    }
+    return;
+  }
+
+  if (slotSigs.mode !== 'ready') {
+    slotSigs.mode = 'ready';
+    slots.empty.style.display = 'none';
+    slots.empty.innerHTML = '';
+    slots.flow.style.display = '';
+  }
+
+  const strat = curCreation?.strategy ?? {};
+  const invs = curCreation?.invocations ?? [];
+  const profiles = cfg?.profiles ?? [];
+
+  // 1. Hero section
+  const heroSig = `${curRun.runId}|${curRun.title}|${curRun.goal ?? ''}|${curRun.status}|${curRun.stopReason ?? ''}|${curRun.bestMetric ?? ''}|${curRun.keptCount}/${curRun.totalSteps}|${curRun.quarantineCount}|${curRun.totalDurationMs}|${curRun.totalTokens}|${curActiveStep?.phase ?? ''}`;
+  if (heroSig !== slotSigs.hero) {
+    slotSigs.hero = heroSig;
+    slots.hero.innerHTML = `
+      <div class="hero-head">
+        <h1 class="hero-title">${esc(curRun.title)}</h1>
+        <span class="hero-status"><span class="dot ${curSt.dot}"></span>${esc(curSt.label)}${curActiveStep ? ` · Step #${curActiveStep.stepIndex} ${esc(curActiveStep.phaseLabel)}` : ''}${curRun.bestMetric != null ? ` · 最优 ${curRun.bestMetric}` : ''}</span>
+      </div>
+      ${curRun.goal ? `<p class="hero-goal">${esc(curRun.goal)}</p>` : ''}
+      <div class="hero-meta">
+        <span>仓库 <strong>${esc(repoBaseName(curRun.cwd))}</strong></span>
+        <span>策略 <strong>${esc(strategyLabel(curRun.strategyMode, strat.windowSize))}</strong></span>
+        <span>步骤 <strong>${curRun.keptCount}/${curRun.totalSteps} 保留</strong>${curRun.quarantineCount ? ` · 作弊拦截 ${curRun.quarantineCount}` : ''}</span>
+        <span>耗时 <strong>${curRun.totalDurationMs}ms</strong></span>
+        <span>Token <strong>${curRun.totalTokens || '—'}</strong></span>
+        <span class="mono">${esc(curRun.runId)}</span>
+      </div>
+    `;
+  }
+
+  // 2. Causal Tainting Pipeline DAG (incremental Keyed SVG controller — never tears down DOM!)
+  const dagSig = computeDagSignature(curRun, curSpans, curActiveStep);
+  if (dagSig !== slotSigs.dag) {
+    slotSigs.dag = dagSig;
+    if (slots.dagSubtitle) {
+      slots.dagSubtitle.textContent = curActiveStep
+        ? `当前 Step #${curActiveStep.stepIndex}（${curActiveStep.phaseLabel}），验收完成后将原地染色定型 · 点击节点定位步骤明细`
+        : '悬停节点高亮因果链路；点击节点定位下方步骤明细';
+    }
+    dagController.update(curRun, curSpans, curActiveStep, state.focusedSpanId);
+  }
+
+  // 3. Single-run 4-dimension evaluation lattice
+  const latticeSig = `${curRun.runId}|${curSpans.map((s) => `${s.spanId}:${s.evalDigestOk}:${s.verdictClass}:${s.taintRole}:${s.metricValue ?? ''}:${s.metricDelta ?? ''}`).join('|')}`;
+  if (latticeSig !== slotSigs.lattice) {
+    slotSigs.lattice = latticeSig;
+    slots.lattice.innerHTML = `
+      <div class="sec-head">
+        <span class="sec-title">本次任务 4 维评估体系点阵</span>
+        <span class="muted" style="font-size:12px;">点击任意格定位下方对应步骤明细</span>
+      </div>
+      ${renderSingleRunEvaluationLattice(curSpans)}
+    `;
+  }
+
+  // 4. Metric trend
+  const metricSig = `${curRun.runId}|${curRun.metricName ?? ''}|${curSpans.map((s) => `${s.spanId}:${s.metricValue ?? ''}:${s.taintRole}`).join('|')}`;
+  if (metricSig !== slotSigs.metric) {
+    slotSigs.metric = metricSig;
+    const metricHtml = buildCompactMetricSvg(curSpans, curRun.metricName);
+    if (metricHtml) {
+      slots.metric.style.display = '';
+      slots.metric.innerHTML = metricHtml;
+    } else {
+      slots.metric.style.display = 'none';
+      slots.metric.innerHTML = '';
+    }
+  }
+
+  // 5. All steps three-role audit timeline (preserve open details; focus toggles happen in place)
+  const stepsSig = `${curRun.runId}|${state.hostCapabilities?.updateModelContext ? 1 : 0}|${curSpans.map((s) => `${s.spanId}:${s.taintRole}:${s.verdictClass}:${s.metricValue ?? ''}:${s.summary ?? ''}`).join('|')}`;
+  if (stepsSig !== slotSigs.steps) {
+    slotSigs.steps = stepsSig;
+    const openKeys = captureOpenDetails(slots.steps);
+    slots.steps.innerHTML = `
+      <div class="sec-head">
+        <span class="sec-title">每步三角色执行明细（共 ${curSpans.length} 步）</span>
+        <div class="legend">
+          <span class="legend-i"><span class="dot accent"></span>主流程派发</span>
+          <span class="legend-i"><span class="dot purple"></span>子 Agent 执行</span>
+          <span class="legend-i"><span class="dot ok"></span>宿主机裁判</span>
+        </div>
+      </div>
+      ${renderAllStepsTimeline(curSpans)}
+    `;
+    restoreOpenDetails(slots.steps, openKeys);
+  }
+
+  // 6. Launch config & sub-agent lineage
+  const configSig = `${curRun.runId}|${curRun.bestTreeSha ?? ''}|${invs.length}|${curCreation?.recoveryCount ?? 0}|${curCreation?.resumeCount ?? 0}|${profiles.length}`;
+  if (configSig !== slotSigs.config) {
+    slotSigs.config = configSig;
+    const openKeys = captureOpenDetails(slots.config);
+    const invRowsHtml =
+      invs.length === 0
+        ? '<tr><td colspan="5" class="muted">无子 Agent 调用日志</td></tr>'
+        : invs
+            .map(
+              (i) => `
           <tr>
             <td class="mono">#${i.stepIndex}</td>
             <td class="mono">${esc(i.flowId ?? '—')}</td>
@@ -952,204 +1078,75 @@ function render() {
             <td class="mono">${i.durationMs != null ? `${i.durationMs}ms` : '—'} · ${i.totalTokens ?? '—'} tok</td>
           </tr>
         `
-          )
-          .join('');
+            )
+            .join('');
 
-  root.innerHTML = `
-    ${topbarHtml}
-    <main class="flow">
-
-      <!-- 1. 任务目标与总体结论 -->
-      <section class="section">
-        <div class="hero-head">
-          <h1 class="hero-title">${esc(curRun.title)}</h1>
-          <span class="hero-status"><span class="dot ${curSt.dot}"></span>${esc(curSt.label)}${curRun.bestMetric != null ? ` · 最优 ${curRun.bestMetric}` : ''}</span>
-        </div>
-        ${curRun.goal ? `<p class="hero-goal">${esc(curRun.goal)}</p>` : ''}
-        <div class="hero-meta">
-          <span>仓库 <strong>${esc(repoBaseName(curRun.cwd))}</strong></span>
-          <span>策略 <strong>${esc(strategyLabel(curRun.strategyMode, strat.windowSize))}</strong></span>
-          <span>步骤 <strong>${curRun.keptCount}/${curRun.totalSteps} 保留</strong>${curRun.quarantineCount ? ` · 作弊拦截 ${curRun.quarantineCount}` : ''}</span>
-          <span>耗时 <strong>${curRun.totalDurationMs}ms</strong></span>
-          <span>Token <strong>${curRun.totalTokens || '—'}</strong></span>
-          <span class="mono">${esc(curRun.runId)}</span>
-        </div>
-      </section>
-
-      <!-- 2. 主从 Pipeline 因果染色 DAG -->
-      <section class="section">
-        <div class="sec-head">
-          <span class="sec-title">Pipeline 因果染色 DAG</span>
-          <div class="legend">
-            <span class="legend-i"><span class="dot ok"></span>胜出主干</span>
-            <span class="legend-i"><span class="dot warn"></span>原始根因 / 回退分支</span>
-            <span class="legend-i"><span class="dot err"></span>作弊拦截</span>
-            <span class="legend-i"><span class="dot accent"></span>窗口暂存</span>
-          </div>
-        </div>
-        <div class="dag-wrap">${buildPipelineDagSvg(curRun, curSpans, state.focusedSpanId)}</div>
-      </section>
-
-      <!-- 3. 本次任务专属 4 维评估点阵（严守单 Run 作用域） -->
-      <section class="section">
-        <div class="sec-head">
-          <span class="sec-title">本次任务 4 维评估体系点阵</span>
-          <span class="muted" style="font-size:12px;">点击任意格定位下方对应步骤明细</span>
-        </div>
-        ${renderSingleRunEvaluationLattice(curSpans)}
-      </section>
-
-      <!-- 4. 指标走势（仅存在数值指标时呈现） -->
-      ${buildCompactMetricSvg(curSpans, curRun.metricName)}
-
-      <!-- 5. 全步骤三角色执行明细（一滚到底） -->
-      <section class="section">
-        <div class="sec-head">
-          <span class="sec-title">每步三角色执行明细（共 ${curSpans.length} 步）</span>
-          <div class="legend">
-            <span class="legend-i"><span class="dot accent"></span>主流程派发</span>
-            <span class="legend-i"><span class="dot purple"></span>子 Agent 执行</span>
-            <span class="legend-i"><span class="dot ok"></span>宿主机裁判</span>
-          </div>
-        </div>
-        ${renderAllStepsTimeline(curSpans)}
-      </section>
-
-      <!-- 6. 启动配置、子 Agent 谱系与角色事件流 -->
-      <section class="section">
-        <div class="sec-head">
-          <span class="sec-title">启动配置与子 Agent 谱系</span>
-          <span class="mono muted" style="font-size:12px;">起点 ${esc(shortSha(curRun.initialTreeSha))} → 最优 ${esc(shortSha(curRun.bestTreeSha))}</span>
-        </div>
-        <div class="kv-grid">
-          <div><div class="kv-k">目标仓库 (cwd)</div><div class="kv-v">${esc(curCreation?.cwd ?? curRun.cwd)}</div></div>
-          <div><div class="kv-k">步数上限 / 时间盒</div><div class="kv-v">maxSteps=${esc(strat.maxSteps ?? '—')} · timebox=${strat.timeboxMs ? `${Math.round(strat.timeboxMs / 1000)}s` : '—'}</div></div>
-          <div><div class="kv-k">看门狗阈值与自愈</div><div class="kv-v">同错=${esc(strat.maxConsecutiveSameError ?? '—')} · 无变更=${esc(strat.maxNoChangeSteps ?? '—')} · 自动纠偏=${esc(strat.maxRecoveryAttempts ?? 0)}次（已纠偏 ${curCreation?.recoveryCount ?? 0} / 续跑 ${curCreation?.resumeCount ?? 0}）</div></div>
-          <div><div class="kv-k">无损快照 / 目标指标</div><div class="kv-v">${curCreation?.enableSnapshot ? '开启' : '关闭'} · ${curRun.metricName ? `${esc(curRun.metricName)} (${esc(curRun.metricDirection ?? '')})` : '无数值指标'}</div></div>
-        </div>
-        <div class="scroll-x">
-          <table class="clean">
-            <thead><tr><th>步序</th><th>阶段</th><th>子 Agent（profile / model / driver）</th><th>callId / 层级</th><th>耗时与 Token</th></tr></thead>
-            <tbody>${invRowsHtml}</tbody>
-          </table>
-        </div>
-        <details class="inline-more" data-detail-key="config-json">
-          <summary>查看本机系统配置（${esc(cfg?.configPath ?? '~/.ddo-swarm/config.json')} · ${profiles.length} 个 Profile）</summary>
-          <pre>${esc(JSON.stringify(cfg ?? {}, null, 2))}</pre>
-        </details>
-      </section>
-
-      <!-- 7. 角色事件流 -->
-      <section class="section">
-        <div class="sec-head">
-          <span class="sec-title">角色事件流（${state.events.length} 条）</span>
-          <div class="filter-strip">
-            ${roleFilters
-              .map(
-                ([v, lbl]) =>
-                  `<button class="ghost-btn actor-filter ${state.actorFilter === v ? 'active' : ''}" data-actor="${v}">${lbl}</button>`
-              )
-              .join('')}
-          </div>
-        </div>
-        <div class="log-list">${eventRowsHtml}</div>
-        ${state.hasMoreEvents ? '<div><button id="btn-more-events" class="ghost-btn cta">加载更多事件</button></div>' : ''}
-      </section>
-
-    </main>
-  `;
-
-  if (openDetailKeys.size > 0) {
-    root.querySelectorAll('details[data-detail-key]').forEach((el) => {
-      const key = el.getAttribute('data-detail-key');
-      if (key && openDetailKeys.has(key)) el.open = true;
-    });
+    slots.config.innerHTML = `
+      <div class="sec-head">
+        <span class="sec-title">启动配置与子 Agent 谱系</span>
+        <span class="mono muted" style="font-size:12px;">起点 ${esc(shortSha(curRun.initialTreeSha))} → 最优 ${esc(shortSha(curRun.bestTreeSha))}</span>
+      </div>
+      <div class="kv-grid">
+        <div><div class="kv-k">目标仓库 (cwd)</div><div class="kv-v">${esc(curCreation?.cwd ?? curRun.cwd)}</div></div>
+        <div><div class="kv-k">步数上限 / 时间盒</div><div class="kv-v">maxSteps=${esc(strat.maxSteps ?? '—')} · timebox=${strat.timeboxMs ? `${Math.round(strat.timeboxMs / 1000)}s` : '—'}</div></div>
+        <div><div class="kv-k">看门狗阈值与自愈</div><div class="kv-v">同错=${esc(strat.maxConsecutiveSameError ?? '—')} · 无变更=${esc(strat.maxNoChangeSteps ?? '—')} · 自动纠偏=${esc(strat.maxRecoveryAttempts ?? 0)}次（已纠偏 ${curCreation?.recoveryCount ?? 0} / 续跑 ${curCreation?.resumeCount ?? 0}）</div></div>
+        <div><div class="kv-k">无损快照 / 目标指标</div><div class="kv-v">${curCreation?.enableSnapshot ? '开启' : '关闭'} · ${curRun.metricName ? `${esc(curRun.metricName)} (${esc(curRun.metricDirection ?? '')})` : '无数值指标'}</div></div>
+      </div>
+      <div class="scroll-x">
+        <table class="clean">
+          <thead><tr><th>步序</th><th>阶段</th><th>子 Agent（profile / model / driver）</th><th>callId / 层级</th><th>耗时与 Token</th></tr></thead>
+          <tbody>${invRowsHtml}</tbody>
+        </table>
+      </div>
+      <details class="inline-more" data-detail-key="config-json">
+        <summary>查看本机系统配置（${esc(cfg?.configPath ?? '~/.ddo-swarm/config.json')} · ${profiles.length} 个 Profile）</summary>
+        <pre>${esc(JSON.stringify(cfg ?? {}, null, 2))}</pre>
+      </details>
+    `;
+    restoreOpenDetails(slots.config, openKeys);
   }
 
-  bindEvents();
+  // 7. Role event stream
+  patchEventsSlot();
 }
 
 function jumpToSpan(spanId) {
   if (!spanId) return;
   state.focusedSpanId = spanId;
-  render();
+  // In-place highlight update: zero DOM rebuild, preserves DAG scroll & animations!
+  if (dagController) {
+    dagController.setSelected(spanId);
+  }
+  if (slots.steps) {
+    slots.steps.querySelectorAll('article.step-block').forEach((el) => {
+      el.classList.toggle('focused', el.getAttribute('data-step-span') === spanId);
+    });
+  }
   const target = document.getElementById(`step-${spanId}`);
   if (target) {
     target.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 }
 
-function bindEvents() {
-  const trigger = document.getElementById('dd-trigger');
-  if (trigger) {
-    trigger.addEventListener('click', (ev) => {
-      ev.stopPropagation();
-      state.dropdownOpen = !state.dropdownOpen;
-      render();
-    });
-  }
-  document.querySelectorAll('button.dd-item').forEach((btn) => {
-    btn.addEventListener('click', (ev) => {
-      ev.stopPropagation();
-      const nextId = btn.getAttribute('data-dd-run');
-      if (nextId) selectRun(nextId);
-    });
-  });
-
-  const newBtn = document.getElementById('btn-new-run');
-  if (newBtn) {
-    newBtn.addEventListener('click', () => requestNewRunInChat());
-  }
-
-  const resumeBtn = document.getElementById('btn-resume-run');
-  if (resumeBtn) {
-    resumeBtn.addEventListener('click', () => {
-      const curRun = state.detail?.run ?? state.overview?.runs?.[0] ?? null;
-      if (curRun) requestResumeRunInChat(curRun);
-    });
-  }
-
-  document.querySelectorAll('[data-jump-span]').forEach((el) => {
-    el.addEventListener('click', () => {
-      const spanId = el.getAttribute('data-jump-span');
-      if (spanId) jumpToSpan(spanId);
-    });
-  });
-
-  document.querySelectorAll('button.btn-attach-step').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const spanId = btn.getAttribute('data-span-id');
-      if (spanId) attachSpanToChat(spanId);
-    });
-  });
-
-  document.querySelectorAll('button.actor-filter').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const actor = btn.getAttribute('data-actor') || 'all';
-      if (actor !== state.actorFilter) {
-        state.actorFilter = actor;
-        render();
-      }
-    });
-  });
-
-  const moreBtn = document.getElementById('btn-more-events');
-  if (moreBtn) {
-    moreBtn.addEventListener('click', () => loadMoreEvents());
-  }
-}
-
 document.addEventListener('click', () => {
   if (state.dropdownOpen) {
     state.dropdownOpen = false;
-    render();
+    syncDropdownVisualState();
+    if (pendingRenderAfterDropdown) {
+      pendingRenderAfterDropdown = false;
+      render();
+    }
   }
 });
 
 document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape' && state.dropdownOpen) {
     state.dropdownOpen = false;
-    render();
+    syncDropdownVisualState();
+    if (pendingRenderAfterDropdown) {
+      pendingRenderAfterDropdown = false;
+      render();
+    }
   }
 });
 
@@ -1234,5 +1231,8 @@ window.addEventListener('pagehide', () => {
   if (pollTimer) {
     clearTimeout(pollTimer);
     pollTimer = null;
+  }
+  if (dagController) {
+    dagController.destroy();
   }
 });

@@ -15,29 +15,62 @@
       --fg-sub: var(--color-text-secondary, #4b5563);
       --fg-muted: var(--color-text-tertiary, #6b7280);
       --line: var(--color-border-primary, #e5e7eb);
-      --accent: var(--color-text-info, #2563eb);
-      --ok: var(--color-text-success, #059669);
-      --warn: var(--color-text-warning, #d97706);
-      --err: var(--color-text-danger, #dc2626);
+      --accent: #2563eb;
+      --ok: #0f8a5f;
+      --ok-wave: #34d399;
+      --warn: #c2781a;
+      --err: #c93b3b;
+      --propagated: #a23cb5;
+      --hold: #0e7ca8;
+      --node-surface-top: #ffffff;
+      --node-surface-bot: #f8fafc;
+      --dag-grid: rgba(17, 24, 39, 0.055);
       --purple: #7c3aed;
       --font: var(--font-sans, -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif);
       --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
     @media (prefers-color-scheme: dark) {
-      :root {
+      :root:not([data-theme="light"]) {
         --bg: var(--color-background-primary, #0c111b);
         --bg-subtle: var(--color-background-secondary, #131b29);
         --bg-hover: var(--color-background-tertiary, #1b2638);
-        --fg: var(--color-text-primary, #f3f4f6);
-        --fg-sub: var(--color-text-secondary, #cbd5e1);
-        --fg-muted: var(--color-text-tertiary, #8b9ab2);
+        --fg: var(--color-text-primary, #e5e7eb);
+        --fg-sub: var(--color-text-secondary, #b6c2d3);
+        --fg-muted: var(--color-text-tertiary, #7f8ea3);
         --line: var(--color-border-primary, #233044);
-        --accent: var(--color-text-info, #60a5fa);
-        --ok: var(--color-text-success, #34d399);
-        --warn: var(--color-text-warning, #fbbf24);
-        --err: var(--color-text-danger, #f87171);
-        --purple: #a78bfa;
+        --accent: #5b8def;
+        --ok: #38a87c;
+        --ok-wave: #6ee7b7;
+        --warn: #d4973b;
+        --err: #d96b6b;
+        --propagated: #b86fd1;
+        --hold: #4b9ec2;
+        --node-surface-top: #182131;
+        --node-surface-bot: #111826;
+        --dag-grid: rgba(255, 255, 255, 0.048);
+        --purple: #9b82e8;
       }
+    }
+    :root[data-theme="dark"],
+    :root.dark {
+      --bg: var(--color-background-primary, #0c111b);
+      --bg-subtle: var(--color-background-secondary, #131b29);
+      --bg-hover: var(--color-background-tertiary, #1b2638);
+      --fg: var(--color-text-primary, #e5e7eb);
+      --fg-sub: var(--color-text-secondary, #b6c2d3);
+      --fg-muted: var(--color-text-tertiary, #7f8ea3);
+      --line: var(--color-border-primary, #233044);
+      --accent: #5b8def;
+      --ok: #38a87c;
+      --ok-wave: #6ee7b7;
+      --warn: #d4973b;
+      --err: #d96b6b;
+      --propagated: #b86fd1;
+      --hold: #4b9ec2;
+      --node-surface-top: #182131;
+      --node-surface-bot: #111826;
+      --dag-grid: rgba(255, 255, 255, 0.048);
+      --purple: #9b82e8;
     }
     html { scroll-behavior: smooth; }
     html, body {
@@ -215,6 +248,8 @@
     .dot.ok { background: var(--ok); }
     .dot.warn { background: var(--warn); }
     .dot.err { background: var(--err); }
+    .dot.propagated { background: var(--propagated); }
+    .dot.hold { background: var(--hold); }
     .dot.accent { background: var(--accent); }
     .dot.purple { background: var(--purple); }
     .dot.muted { background: var(--fg-muted); }
@@ -325,20 +360,202 @@
     }
     .hero-meta strong { color: var(--fg); font-weight: 600; }
 
-    /* Pipeline DAG */
+    /* Pipeline DAG: Composed Studio Stage + Purposeful Motion + Zero Noise */
     .dag-wrap {
+      display: flex;
       width: 100%;
       overflow-x: auto;
-      padding: 4px 0;
+      padding: 16px 12px 14px;
+      border-radius: 8px;
+      background-image: radial-gradient(circle, var(--dag-grid) 1px, transparent 1px);
+      background-size: 20px 20px;
+      background-position: center;
+      scroll-behavior: smooth;
     }
-    .dag-node-g { cursor: pointer; }
+    .dag-svg {
+      display: block;
+      margin: 0 auto;
+      flex-shrink: 0;
+    }
+    .dag-node-g {
+      cursor: pointer;
+      transition: opacity 180ms ease;
+    }
+    .dag-node-g.is-inflight {
+      cursor: default;
+    }
     .dag-node-g .node-ring {
       opacity: 0;
-      transition: opacity 140ms ease;
+      transition: opacity 160ms ease;
     }
     .dag-node-g:hover .node-ring,
-    .dag-node-g.selected .node-ring {
+    .dag-node-g.selected .node-ring,
+    .dag-node-g.is-active .node-ring {
+      opacity: 0.85;
+    }
+    .dag-edge,
+    .dag-spine-glow,
+    .dag-port-pair {
+      transition: opacity 180ms ease, stroke 200ms ease, stroke-width 160ms ease;
+    }
+    .dag-spine-glow,
+    .dag-trace-flow,
+    .dag-port-pair {
+      pointer-events: none;
+    }
+    .dag-bezel,
+    .dag-sub-pill {
+      transition: stroke-opacity 160ms ease, fill-opacity 160ms ease;
+    }
+    .dag-node-g:hover .dag-bezel,
+    .dag-node-g.selected .dag-bezel {
+      stroke-opacity: 0.85;
+      fill-opacity: 0.12;
+    }
+    .dag-node-g:hover .dag-sub-pill,
+    .dag-node-g.selected .dag-sub-pill {
+      stroke-opacity: 0.52;
+      fill-opacity: 0.16;
+    }
+    .dag-trace-flow {
+      opacity: 0;
+      transition: opacity 180ms ease;
+    }
+    .dag-trace-flow.is-causal {
+      opacity: 0.92;
+      animation: dagTraceGlide 0.95s linear infinite;
+    }
+    .dag-taint-arc {
+      opacity: 0.72;
+      transition: opacity 180ms ease;
+      pointer-events: none;
+    }
+    .dag-taint-arc.is-causal {
       opacity: 1;
+    }
+    .dag-taint-arc.is-causal .dag-taint-arc-path {
+      animation: dagTaintStream 1.05s linear infinite;
+    }
+
+    /* Causal dimming & focused directional flow on hover */
+    .dag-svg.dag-dimmed .dag-node-g:not(.is-causal) {
+      opacity: 0.24;
+    }
+    .dag-svg.dag-dimmed .dag-edge:not(.is-causal),
+    .dag-svg.dag-dimmed .dag-spine-glow:not(.is-causal),
+    .dag-svg.dag-dimmed .dag-port-pair:not(.is-causal) {
+      opacity: 0.14;
+    }
+    .dag-svg.dag-dimmed .dag-taint-arc:not(.is-causal) {
+      opacity: 0.12;
+    }
+    .dag-edge-branch.is-causal {
+      opacity: 0.96;
+    }
+
+    /* Motion keyframes (purposeful: cascade reveal, live IN_FLIGHT, and on-hover causal trace) */
+    @keyframes dagTraceGlide {
+      from { stroke-dashoffset: 28; }
+      to { stroke-dashoffset: 0; }
+    }
+
+    @keyframes dagAuraGentle {
+      0%, 100% { opacity: 0.68; transform: scale(0.95); }
+      50% { opacity: 1; transform: scale(1.08); }
+    }
+    .dag-aura-gentle {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: dagAuraGentle 3.4s ease-in-out infinite;
+    }
+
+    @keyframes dagEdgeFlow {
+      from { stroke-dashoffset: 22; }
+      to { stroke-dashoffset: 0; }
+    }
+    .dag-edge-flow {
+      animation: dagEdgeFlow 1.05s linear infinite;
+    }
+
+    @keyframes dagTaintStream {
+      from { stroke-dashoffset: 18; }
+      to { stroke-dashoffset: 0; }
+    }
+
+    @keyframes dagDrawEdge {
+      from { stroke-dashoffset: var(--edge-len, 180); }
+      to { stroke-dashoffset: 0; }
+    }
+    .dag-edge-draw {
+      stroke-dasharray: var(--edge-len, 180);
+      stroke-dashoffset: var(--edge-len, 180);
+      animation: dagDrawEdge 460ms cubic-bezier(0.22, 1, 0.36, 1) var(--edge-delay, 0ms) both;
+    }
+
+    @keyframes dagNodeReveal {
+      from { opacity: 0; transform: scale(0.92); }
+      to { opacity: 1; transform: scale(1); }
+    }
+    .dag-node-reveal {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: dagNodeReveal 340ms cubic-bezier(0.22, 1, 0.36, 1) var(--node-delay, 0ms) both;
+    }
+
+    @keyframes dagLivePulse {
+      0% { opacity: 0.7; transform: scale(1); }
+      75% { opacity: 0; transform: scale(1.65); }
+      100% { opacity: 0; transform: scale(1.65); }
+    }
+    .dag-pulse-ring {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: dagLivePulse 1.85s ease-out infinite;
+    }
+
+    @keyframes dagSpinSlow {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .dag-spin-fast {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: dagSpinSlow 2.1s linear infinite;
+    }
+
+    @keyframes dagSettleRipple {
+      0% { opacity: 0.78; transform: scale(0.94); }
+      100% { opacity: 0; transform: scale(1.75); }
+    }
+    .dag-settle-burst {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: dagSettleRipple 540ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .dot.pulse,
+      .dag-trace-flow.is-causal,
+      .dag-aura-gentle,
+      .dag-edge-flow,
+      .dag-edge-draw,
+      .dag-node-reveal,
+      .dag-pulse-ring,
+      .dag-spin-fast,
+      .dag-settle-burst,
+      .dag-taint-arc.is-causal .dag-taint-arc-path {
+        animation: none !important;
+      }
+      .dag-trace-flow.is-causal {
+        opacity: 0 !important;
+      }
+      .dag-edge-draw {
+        stroke-dashoffset: 0 !important;
+      }
+      .dag-node-reveal {
+        opacity: 1 !important;
+        transform: none !important;
+      }
     }
 
     /* Clean Hairline Tables */

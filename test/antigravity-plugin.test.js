@@ -9,10 +9,18 @@ import { fileURLToPath } from 'node:url';
 import {
   OBSERVER_CODES,
   applyRootCauseTainting,
+  deriveActiveStep,
   getSwarmOverview,
   getSwarmRunDetail,
   getSwarmRunEvents,
 } from '../plugins/antigravity/server/data-reader.mjs';
+import {
+  ROOT_NODE_ID,
+  computeCausalHighlightSet,
+  computeDagLayout,
+  diffDagSnapshots,
+  taintMeta,
+} from '../plugins/antigravity/ui/src/dag-model.js';
 import {
   RUNTIME_FILES,
   getInstallStatus,
@@ -492,10 +500,256 @@ describe('Antigravity plugin data-reader, MCP App stdio server & standalone inst
       );
       assert.ok(builtHtml.includes('btn-resume-run'));
       assert.ok(builtHtml.includes('ddo-swarm flow --resume'));
+      assert.ok(builtHtml.includes('--propagated'));
+      assert.ok(builtHtml.includes('prefers-reduced-motion'));
       assert.ok(srcUi.includes('原 Run 续跑'));
       assert.ok(srcUi.includes('不要询问底层策略参数'));
     } finally {
       fs.rmSync(tmpHome, { recursive: true, force: true });
     }
+  });
+
+  it('derives in-flight activeStep phases deterministically with parent alignment and non-running guard', () => {
+    const run = { runId: 'run-live-01', status: 'running', initialTreeSha: '1111aaaa' };
+    const settledSpans = [
+      {
+        spanId: 'run-live-01-sp-001',
+        parentSpanId: null,
+        stepIndex: 1,
+        callId: 'call-1',
+        flowId: 'perf',
+        branchOutcome: 'keep',
+        taintRole: 'WINNING_SPINE',
+      },
+      {
+        spanId: 'run-live-01-sp-002',
+        parentSpanId: 'run-live-01-sp-001',
+        stepIndex: 2,
+        callId: 'call-2',
+        flowId: 'perf',
+        branchOutcome: 'reset',
+        taintRole: 'ROOT_CAUSE_FAIL',
+      },
+    ];
+
+    const recordsExec = [
+      {
+        seq: 10,
+        ts: '2027-01-01T01:00:00.000Z',
+        callId: 'call-3',
+        event: 'call_start',
+        payload: {
+          profileName: 'agy-default',
+          model: 'gemini-pro',
+          metadata: { stepIndex: 3, flowId: 'perf', flowGoal: '优化核心循环' },
+        },
+      },
+    ];
+
+    const execStep = deriveActiveStep(run, settledSpans, recordsExec);
+    assert.ok(execStep);
+    assert.equal(execStep.spanId, 'run-live-01-sp-003');
+    assert.equal(execStep.parentSpanId, 'run-live-01-sp-001');
+    assert.equal(execStep.phase, 'executing');
+    assert.equal(execStep.taintRole, 'IN_FLIGHT');
+
+    const recordsEval = [
+      ...recordsExec,
+      { seq: 11, callId: 'call-3', event: 'call_end', payload: { data: { model: 'gemini-pro-v2' } } },
+      { seq: 12, callId: 'call-3', event: 'span_snapshot', payload: { stepIndex: 3 } },
+    ];
+    const evalStep = deriveActiveStep(run, settledSpans, recordsEval);
+    assert.equal(evalStep?.phase, 'evaluating');
+    assert.equal(evalStep?.model, 'gemini-pro-v2');
+
+    const recordsDecide = [
+      ...recordsEval,
+      { seq: 13, callId: 'call-3', event: 'span_eval', payload: { verdictClass: 'PASS_IMPROVED' } },
+    ];
+    const decideStep = deriveActiveStep(run, settledSpans, recordsDecide);
+    assert.equal(decideStep?.phase, 'deciding');
+
+    // Window hold chaining: if latest span is window_hold, activeStep chains onto it
+    const holdSpans = [
+      ...settledSpans,
+      {
+        spanId: 'run-live-01-sp-003',
+        parentSpanId: 'run-live-01-sp-001',
+        stepIndex: 3,
+        callId: 'call-3',
+        flowId: 'perf',
+        branchOutcome: 'window_hold',
+        taintRole: 'WINDOW_HOLD',
+      },
+    ];
+    // Once call-3 is settled in spans, deriveActiveStep deduplicates and returns null
+    assert.equal(deriveActiveStep(run, holdSpans, recordsDecide), null);
+
+    // Next call-4 chains onto window_hold sp-003
+    const recordsStep4 = [
+      ...recordsDecide,
+      {
+        seq: 14,
+        callId: 'call-4',
+        event: 'call_start',
+        payload: { profileName: 'agy-default', metadata: { stepIndex: 4, flowId: 'perf' } },
+      },
+    ];
+    const step4 = deriveActiveStep(run, holdSpans, recordsStep4);
+    assert.equal(step4?.spanId, 'run-live-01-sp-004');
+    assert.equal(step4?.parentSpanId, 'run-live-01-sp-003');
+
+    // Non-running guard: orphaned call_start never shows as active when run is stopped/completed
+    assert.equal(deriveActiveStep({ ...run, status: 'stopped' }, holdSpans, recordsStep4), null);
+    assert.equal(deriveActiveStep({ ...run, status: 'completed' }, holdSpans, recordsStep4), null);
+  });
+
+  it('computes 6-state DAG layout, propagation arcs, bidirectional causal closure, and settle diffs', () => {
+    // Distinct colors & dots for ROOT_CAUSE_FAIL vs PROPAGATED_FAIL vs WINDOW_HOLD
+    assert.notEqual(taintMeta('ROOT_CAUSE_FAIL').color, taintMeta('PROPAGATED_FAIL').color);
+    assert.notEqual(taintMeta('ROOT_CAUSE_FAIL').dot, taintMeta('PROPAGATED_FAIL').dot);
+    assert.equal(taintMeta('PROPAGATED_FAIL').color, 'var(--propagated)');
+    assert.equal(taintMeta('WINDOW_HOLD').color, 'var(--hold)');
+
+    const runRunning = { runId: 'dag-1', status: 'running', initialTreeSha: 'abcdef123456' };
+    const spansBefore = [
+      {
+        spanId: 'dag-1-sp-001',
+        parentSpanId: null,
+        stepIndex: 1,
+        callId: 'c1',
+        branchOutcome: 'reset',
+        verdictClass: 'ENV_OR_COMPILE_BROKEN',
+        taintRole: 'ROOT_CAUSE_FAIL',
+        taintSourceSpanId: 'dag-1-sp-001',
+        taintReason: '语法错',
+      },
+      {
+        spanId: 'dag-1-sp-002',
+        parentSpanId: null,
+        stepIndex: 2,
+        callId: 'c2',
+        branchOutcome: 'window_hold',
+        verdictClass: 'ASSERT_FAILED',
+        taintRole: 'WINDOW_HOLD',
+        onWinningSpine: false,
+        taintSourceSpanId: null,
+        taintReason: '窗口暂存',
+      },
+      {
+        spanId: 'dag-1-sp-003',
+        parentSpanId: 'dag-1-sp-002',
+        stepIndex: 3,
+        callId: 'c3',
+        branchOutcome: 'reset',
+        verdictClass: 'ENV_OR_COMPILE_BROKEN',
+        taintRole: 'PROPAGATED_FAIL',
+        taintSourceSpanId: 'dag-1-sp-001',
+        taintReason: '重复命中',
+      },
+    ];
+    const active4 = {
+      spanId: 'dag-1-sp-004',
+      parentSpanId: 'dag-1-sp-002',
+      stepIndex: 4,
+      callId: 'c4',
+      phase: 'executing',
+      phaseLabel: '子 Agent 执行中',
+      taintRole: 'IN_FLIGHT',
+    };
+
+    const layout1 = computeDagLayout(runRunning, spansBefore, active4);
+    assert.equal(layout1.nodes.length, 4);
+    assert.equal(layout1.taintArcs.length, 1);
+    assert.equal(layout1.taintArcs[0].key, 'taint:dag-1-sp-001->dag-1-sp-003');
+    assert.equal(layout1.nodes[3].isInFlight, true);
+    assert.equal(layout1.nodes[3].taintRole, 'IN_FLIGHT');
+
+    // Causal closure on PROPAGATED_FAIL (#3) traces back to root, parent #2, AND root-cause #1 + arc
+    const propClosure = computeCausalHighlightSet('dag-1-sp-003', layout1);
+    assert.ok(propClosure.nodes.has(ROOT_NODE_ID));
+    assert.ok(propClosure.nodes.has('dag-1-sp-002'));
+    assert.ok(propClosure.nodes.has('dag-1-sp-003'));
+    assert.ok(propClosure.nodes.has('dag-1-sp-001'));
+    assert.ok(propClosure.arcs.has('taint:dag-1-sp-001->dag-1-sp-003'));
+
+    // Causal closure on ROOT_CAUSE_FAIL (#1) illuminates downstream tainted #3 and arc
+    const rootClosure = computeCausalHighlightSet('dag-1-sp-001', layout1);
+    assert.ok(rootClosure.nodes.has('dag-1-sp-003'));
+    assert.ok(rootClosure.arcs.has('taint:dag-1-sp-001->dag-1-sp-003'));
+
+    // Settle step #4 in place (same spanId) & promote #2 onto winning spine
+    const spansAfter = [
+      spansBefore[0],
+      { ...spansBefore[1], onWinningSpine: true },
+      spansBefore[2],
+      {
+        spanId: 'dag-1-sp-004',
+        parentSpanId: 'dag-1-sp-002',
+        stepIndex: 4,
+        callId: 'c4',
+        branchOutcome: 'keep',
+        verdictClass: 'PASS_IMPROVED',
+        metricValue: 88,
+        metricDelta: 30,
+        taintRole: 'WINNING_SPINE',
+        onWinningSpine: true,
+      },
+    ];
+    const layout2 = computeDagLayout({ ...runRunning, status: 'completed' }, spansAfter, null);
+    const diff = diffDagSnapshots(layout1, layout2);
+    assert.equal(diff.isRunSwitch, false);
+    assert.equal(diff.nodeTransitions.get('dag-1-sp-001'), 'none');
+    assert.equal(diff.nodeTransitions.get('dag-1-sp-002'), 'recolor');
+    assert.equal(diff.nodeTransitions.get('dag-1-sp-003'), 'none');
+    assert.equal(diff.nodeTransitions.get('dag-1-sp-004'), 'settle');
+    assert.equal(diff.edgeTransitions.get('dag-1-sp-002->dag-1-sp-004'), 'settle');
+
+    // Switching run resets animations cleanly
+    const otherLayout = computeDagLayout({ runId: 'dag-2', status: 'completed' }, [], null);
+    const switchDiff = diffDagSnapshots(layout2, otherLayout);
+    assert.equal(switchDiff.isRunSwitch, true);
+
+    // Regression: same-column stacked ROOT_CAUSE_FAIL (#1) -> PROPAGATED_FAIL (#2) routes arc to the right with zero label collision
+    const stackedLayout = computeDagLayout(
+      { runId: 'dag-stack', status: 'stopped', initialTreeSha: '5a664545' },
+      [
+        {
+          spanId: 'dag-stack-sp-001',
+          parentSpanId: null,
+          stepIndex: 1,
+          callId: 'sc1',
+          branchOutcome: 'reset',
+          verdictClass: 'ENV_OR_COMPILE_BROKEN',
+          taintRole: 'ROOT_CAUSE_FAIL',
+          taintSourceSpanId: 'dag-stack-sp-001',
+        },
+        {
+          spanId: 'dag-stack-sp-002',
+          parentSpanId: null,
+          stepIndex: 2,
+          callId: 'sc2',
+          branchOutcome: 'reset',
+          verdictClass: 'ENV_OR_COMPILE_BROKEN',
+          taintRole: 'PROPAGATED_FAIL',
+          taintSourceSpanId: 'dag-stack-sp-001',
+        },
+      ],
+      null
+    );
+    assert.equal(stackedLayout.nodes[0].col, stackedLayout.nodes[1].col);
+    assert.equal(stackedLayout.taintArcs.length, 1);
+    const vArc = stackedLayout.taintArcs[0];
+    assert.equal(vArc.orientation, 'vertical-right');
+    // Arc pill sits strictly to the right of the column and vertically between #1 and #2 (zero overlap with #2 subLabel!)
+    assert.ok(vArc.labelX - vArc.pillW / 2 > stackedLayout.nodes[1].x + 50);
+    assert.ok(vArc.labelY < stackedLayout.nodes[1].y);
+    assert.ok(stackedLayout.width >= vArc.labelX + vArc.pillW / 2);
+    // Regression: sibling downward branches use nested non-overlapping Cubic Bezier S-curves (no 90-deg corners)
+    assert.ok(stackedLayout.edges[0].pathD.includes(' C '));
+    assert.ok(stackedLayout.edges[1].pathD.includes(' C '));
+    assert.equal(stackedLayout.edges[0].branchRank, 0);
+    assert.equal(stackedLayout.edges[1].branchRank, 1);
+    assert.notEqual(stackedLayout.edges[0].pathD.split(' C ')[0], stackedLayout.edges[1].pathD.split(' C ')[0]);
   });
 });

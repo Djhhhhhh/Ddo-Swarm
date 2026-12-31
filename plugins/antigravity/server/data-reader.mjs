@@ -403,6 +403,123 @@ export function applyRootCauseTainting(spans) {
   });
 }
 
+const ACTIVE_PHASE_LABELS = Object.freeze({
+  executing: '子 Agent 执行中',
+  evaluating: '裁判验收中',
+  deciding: '裁决染色中',
+});
+
+/**
+ * Deterministic (0 LLM) derivation of an in-flight step from events.jsonl when a run is
+ * currently `running` and the latest dispatched call has not yet been committed to SQLite
+ * `operator_spans`. Uses the exact same `spanId` convention (`${runId}-sp-${pad3(stepIndex)}`)
+ * and `parentSpanId` rule as `src/flow/orchestrator.js` so the UI can seamlessly settle the
+ * live node in place once persisted.
+ *
+ * @param {Record<string, any> | null | undefined} run
+ * @param {Array<Record<string, any>>} spans
+ * @param {Array<Record<string, any>>} records
+ * @returns {Record<string, any> | null}
+ */
+export function deriveActiveStep(run, spans = [], records = []) {
+  if (!run || run.status !== 'running' || !Array.isArray(records) || records.length === 0) {
+    return null;
+  }
+
+  const settledCallIds = new Set();
+  const settledStepIndices = new Set();
+  let maxSettledStep = 0;
+  for (const sp of spans) {
+    if (sp.callId) settledCallIds.add(sp.callId);
+    if (typeof sp.stepIndex === 'number' && Number.isFinite(sp.stepIndex)) {
+      settledStepIndices.add(sp.stepIndex);
+      if (sp.stepIndex > maxSettledStep) maxSettledStep = sp.stepIndex;
+    }
+  }
+
+  /** @type {Record<string, any> | null} */
+  let activeCallStart = null;
+  for (let i = records.length - 1; i >= 0; i -= 1) {
+    const rec = records[i];
+    if (rec?.event === 'call_start' && rec.callId && !settledCallIds.has(rec.callId)) {
+      activeCallStart = rec;
+      break;
+    }
+  }
+  if (!activeCallStart) return null;
+
+  const csPayload =
+    activeCallStart.payload && typeof activeCallStart.payload === 'object'
+      ? activeCallStart.payload
+      : {};
+  const csMeta =
+    csPayload.metadata && typeof csPayload.metadata === 'object' ? csPayload.metadata : {};
+  const rawStepIndex =
+    typeof csMeta.stepIndex === 'number' && Number.isInteger(csMeta.stepIndex) && csMeta.stepIndex > 0
+      ? csMeta.stepIndex
+      : typeof csPayload.attempt === 'number' &&
+          Number.isInteger(csPayload.attempt) &&
+          csPayload.attempt > 0
+        ? csPayload.attempt
+        : maxSettledStep + 1;
+
+  if (settledStepIndices.has(rawStepIndex)) {
+    return null;
+  }
+
+  const activeCallId = String(activeCallStart.callId);
+  /** @type {'executing' | 'evaluating' | 'deciding'} */
+  let phase = 'executing';
+  let observedModel = csPayload.model ?? null;
+  for (const rec of records) {
+    if (rec?.callId !== activeCallId) continue;
+    if (rec.event === 'span_eval' || rec.event === 'span_decision') {
+      phase = 'deciding';
+    } else if ((rec.event === 'call_end' || rec.event === 'span_snapshot') && phase === 'executing') {
+      phase = 'evaluating';
+    }
+    if (rec.event === 'call_end' && rec.payload?.data?.model) {
+      observedModel = rec.payload.data.model;
+    }
+  }
+
+  // Match orchestrator.js currentParentSpanId rule:
+  // if the latest settled span is window_hold, chain from it; otherwise chain from the latest keep span.
+  let parentSpanId = null;
+  const lastSpan = spans.length > 0 ? spans[spans.length - 1] : null;
+  if (lastSpan && lastSpan.branchOutcome === 'window_hold') {
+    parentSpanId = lastSpan.spanId;
+  } else {
+    for (let i = spans.length - 1; i >= 0; i -= 1) {
+      if (spans[i].branchOutcome === 'keep') {
+        parentSpanId = spans[i].spanId;
+        break;
+      }
+    }
+  }
+
+  const parsedPrompt = extractDispatchContext(csPayload);
+  const spanId = `${run.runId}-sp-${String(rawStepIndex).padStart(3, '0')}`;
+
+  return {
+    spanId,
+    parentSpanId,
+    stepIndex: rawStepIndex,
+    callId: activeCallId,
+    flowId: typeof csMeta.flowId === 'string' ? csMeta.flowId : (spans[0]?.flowId ?? 'flow'),
+    profileName: csPayload.profileName ?? null,
+    model: observedModel,
+    phase,
+    phaseLabel: ACTIVE_PHASE_LABELS[phase],
+    taintRole: 'IN_FLIGHT',
+    startedAt: activeCallStart.ts ?? null,
+    isRecoveryStep: Boolean(csMeta.isRecoveryStep),
+    recoveryReason: typeof csMeta.recoveryReason === 'string' ? csMeta.recoveryReason : null,
+    isResumedStep: Boolean(csMeta.isResumedStep),
+    dispatchGoal: parsedPrompt.goal ?? null,
+  };
+}
+
 /**
  * Safely parse all complete JSON lines from an events.jsonl file.
  * @param {string | null} logPath
@@ -1073,6 +1190,7 @@ export function getSwarmRunDetail(runId, opts = {}) {
     const effectiveLogPath = resolveEffectiveLogPath(runId, runRow.log_path, configSummary.logDir);
     const records = parseJsonlRecords(effectiveLogPath);
     const { run, spans } = hydrateRunAndSpans(runRow, spanRows, records);
+    const activeStep = deriveActiveStep(run, spans, records);
     const creation = buildCreationContext({ ...run, logPath: effectiveLogPath }, records, spans);
     const eventsPage = readRunEventsPage(runId, effectiveLogPath, {
       afterSeq: 0,
@@ -1087,6 +1205,7 @@ export function getSwarmRunDetail(runId, opts = {}) {
         run: { ...run, logPath: effectiveLogPath },
         creation,
         spans,
+        activeStep,
         eventsPage,
       },
     };
