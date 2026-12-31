@@ -856,7 +856,7 @@ function render() {
       <div class="empty">
         <strong>暂无运行记录</strong>
         <div class="muted" style="font-size:12px;">启动任意任务后页面会自动实时出现轨迹，无需刷新：</div>
-        <pre>node bin/ddo-swarm.js flow --spec ./task.flow.json --strategy ratchet --report</pre>
+        <pre>node bin/ddo-swarm.js flow --spec ./task.flow.json --strategy ratchet --json</pre>
       </div>
     `;
     bindEvents();

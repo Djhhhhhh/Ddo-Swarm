@@ -20,8 +20,7 @@ import {
   useProfile,
 } from '../src/config/store.js';
 import { runFlow } from '../src/flow/orchestrator.js';
-import { inspectLedger, openLedger, resolveLedgerPath } from '../src/ledger/db.js';
-import { writeRunReportHtml } from '../src/report/export-html.js';
+import { inspectLedger } from '../src/ledger/db.js';
 import { runOnce } from '../src/runner/run-once.js';
 
 const USAGE_TEXT = `Usage:
@@ -36,10 +35,9 @@ const USAGE_TEXT = `Usage:
     [--profile <name>] [--model <model>] [--cwd <dir>] [--config <path>]
     [--log-dir <dir>] [--ledger <path>] [--max-steps <n>] [--timebox <ms>]
     [--strategy ratchet|window] [--window-size <n>] [--no-snapshot]
-    [--report] [--out <path>] [--json]
+    [--json]
 
   ddo-swarm inspect [<runId|spanId>] [--ledger <path>] [--json]
-  ddo-swarm report <runId> [--out <path>] [--ledger <path>] [--config <path>] [--json]
 
   ddo-swarm config init [--force] [--json]
   ddo-swarm config list [--config <path>] [--json]
@@ -591,7 +589,6 @@ function formatFlowText(env) {
   }
   if (d.logPath) lines.push(`Log: ${d.logPath}`);
   if (d.ledgerPath) lines.push(`Ledger: ${d.ledgerPath}`);
-  if (d.reportPath) lines.push(`Report: ${d.reportPath}`);
   return lines.join('\n');
 }
 
@@ -637,24 +634,13 @@ function formatInspectText(env) {
 }
 
 /**
- * @param {import('../src/contracts/schemas.js').ResponseEnvelope} env
- */
-function formatReportText(env) {
-  if (env.code !== RESPONSE_CODES.OK || !env.data) {
-    return `[${env.code}] ${env.message}`;
-  }
-  const d = /** @type {any} */ (env.data);
-  return `[${env.code}] exported report for ${d.runId} (${d.spanCount} spans, ${d.bytes} bytes)\nReport: ${d.reportPath}`;
-}
-
-/**
  * Handle `ddo-swarm flow`.
  * @param {string[]} rest
  * @returns {Promise<0 | 1 | 2>}
  */
 async function handleFlow(rest) {
   const asJsonRaw = rest.includes('--json');
-  const boolFlags = new Set(['no-snapshot', 'report', 'json', 'help']);
+  const boolFlags = new Set(['no-snapshot', 'json', 'help']);
   let parsed;
   try {
     parsed = parseArgs(rest, boolFlags);
@@ -769,8 +755,6 @@ async function handleFlow(rest) {
     configPath: source === 'builtin-default' ? null : configPath,
     request: /** @type {any} */ (flowRequest),
     ledgerPath: flags.ledger ?? null,
-    exportReport: Boolean(flags.report || flags.out),
-    reportPath: flags.out ? path.resolve(flags.out) : null,
   });
 
   return emit(env, asJson, formatFlowText);
@@ -807,100 +791,6 @@ async function handleInspect(rest) {
   return emit(env, asJson, formatInspectText);
 }
 
-/**
- * Handle `ddo-swarm report <runId>`.
- * @param {string[]} rest
- * @returns {Promise<0 | 1 | 2>}
- */
-async function handleReport(rest) {
-  const asJsonRaw = rest.includes('--json');
-  const boolFlags = new Set(['json', 'help']);
-  let parsed;
-  try {
-    parsed = parseArgs(rest, boolFlags);
-  } catch (err) {
-    const e = /** @type {any} */ (err);
-    return emit(
-      createEnvelope(e.code ?? RESPONSE_CODES.CLI_USAGE_ERROR, e.message ?? 'invalid arguments', null),
-      asJsonRaw,
-      formatReportText
-    );
-  }
-  const { positionals, flags } = parsed;
-  const asJson = Boolean(flags.json);
-  if (flags.help) {
-    return emit(createEnvelope(RESPONSE_CODES.OK, USAGE_TEXT.trim(), null), asJson, (e) => e.message);
-  }
-  const runId = positionals[0];
-  if (!runId) {
-    return emit(
-      createEnvelope(RESPONSE_CODES.CLI_USAGE_ERROR, 'report requires <runId>', null),
-      asJson,
-      formatReportText
-    );
-  }
-
-  const ledgerPath = resolveLedgerPath(flags.ledger ?? null);
-  if (!fs.existsSync(ledgerPath)) {
-    return emit(
-      createEnvelope(RESPONSE_CODES.FILE_NOT_FOUND, `ledger database not found: ${ledgerPath}`, {
-        runId,
-        ledgerPath,
-      }),
-      asJson,
-      formatReportText
-    );
-  }
-
-  /** @type {string | null} */
-  let defaultLogDir = null;
-  if (!flags.out) {
-    const loadedCfg = loadConfig({ configPath: flags.config ?? null });
-    if (loadedCfg.code !== RESPONSE_CODES.OK || !loadedCfg.data) {
-      return emit(loadedCfg, asJson, formatReportText);
-    }
-    defaultLogDir = /** @type {any} */ (loadedCfg.data).config.logDir;
-  }
-
-  let ledger = null;
-  try {
-    ledger = openLedger(ledgerPath, { readOnly: true });
-    const bundle = ledger.getRunWithSpans(runId);
-    if (!bundle) {
-      return emit(
-        createEnvelope(RESPONSE_CODES.FILE_NOT_FOUND, `run not found: ${runId}`, {
-          runId,
-          ledgerPath,
-        }),
-        asJson,
-        formatReportText
-      );
-    }
-    const outPath = flags.out
-      ? path.resolve(flags.out)
-      : path.join(/** @type {string} */ (defaultLogDir), runId, 'report.html');
-    return emit(writeRunReportHtml(bundle.run, bundle.spans, outPath), asJson, formatReportText);
-  } catch (err) {
-    return emit(
-      createEnvelope(RESPONSE_CODES.LEDGER_ERROR, 'failed to read ledger for report', {
-        runId,
-        ledgerPath,
-        reason: err instanceof Error ? err.message : String(err),
-      }),
-      asJson,
-      formatReportText
-    );
-  } finally {
-    if (ledger) {
-      try {
-        ledger.close();
-      } catch {
-        // Ignore close errors.
-      }
-    }
-  }
-}
-
 async function main() {
   const argv = process.argv.slice(2);
   const asJsonRaw = argv.includes('--json');
@@ -928,10 +818,6 @@ async function main() {
     }
     if (subcommand === 'inspect') {
       process.exitCode = await handleInspect(rest);
-      return;
-    }
-    if (subcommand === 'report') {
-      process.exitCode = await handleReport(rest);
       return;
     }
     process.exitCode = emit(

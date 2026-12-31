@@ -14,7 +14,6 @@ import { openLedger } from '../ledger/db.js';
 import { createEventLog } from '../log/event-log.js';
 import { resolvePromptCatalog } from '../prompts/catalog.js';
 import { createDriverRegistry } from '../provider/registry.js';
-import { writeRunReportHtml } from '../report/export-html.js';
 import { generateId } from '../runner/run-once.js';
 import { captureSnapshot, ensureGitRepo, restoreSnapshot } from '../snapshot/git-snap.js';
 import { computeProtectedDigests } from '../verifier/eval-gate.js';
@@ -49,15 +48,13 @@ function makeSpanId(runId, stepIndex) {
  * Code-First Tree-Aware Deterministic State Machine (width=1).
  * Orchestrates single or multi-stage AtomicFlows with lossless Git snapshot/restore,
  * external anti-cheating verification, ratchet/window strategies, pathology watchdog,
- * node:sqlite WAL ledger, and optional offline HTML report export.
+ * and node:sqlite WAL ledger.
  *
  * @param {{
  *   config: import('../contracts/schemas.js').SwarmConfig,
  *   configPath?: string | null,
  *   request: import('../contracts/schemas.js').FlowRunRequest,
  *   ledgerPath?: string | null,
- *   exportReport?: boolean,
- *   reportPath?: string | null,
  *   signal?: AbortSignal | null,
  *   registry?: ReturnType<typeof createDriverRegistry>,
  * }} opts
@@ -456,18 +453,6 @@ export async function runFlow(opts) {
     });
 
     const hydrated = ledger.getRunWithSpans(runId);
-    /** @type {string | null} */
-    let exportedReportPath = null;
-    if (opts.exportReport && hydrated) {
-      const targetReport = opts.reportPath ?? path.join(eventLog.runDir, 'report.html');
-      const rptRes = writeRunReportHtml(hydrated.run, hydrated.spans, targetReport);
-      if (rptRes.code === RESPONSE_CODES.OK && rptRes.data) {
-        exportedReportPath = /** @type {any} */ (rptRes.data).reportPath;
-      } else if (finalCode === RESPONSE_CODES.OK) {
-        finalCode = rptRes.code;
-        finalMessage = rptRes.message;
-      }
-    }
 
     eventLog.append('flow_end', 'flow', {
       runId,
@@ -478,7 +463,6 @@ export async function runFlow(opts) {
       bestMetric,
       totalSteps: spans.length,
       keptCount,
-      reportPath: exportedReportPath,
     });
 
     return createEnvelope(finalCode, finalMessage, {
@@ -486,7 +470,6 @@ export async function runFlow(opts) {
       spans: hydrated ? hydrated.spans : spans,
       logPath: eventLog.logPath,
       ledgerPath: ledger.ledgerPath,
-      reportPath: exportedReportPath,
     });
   } catch (err) {
     if (hasUnkeptWork && enableSnapshot && bestTreeSha) {

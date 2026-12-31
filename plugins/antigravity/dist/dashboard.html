@@ -789,7 +789,7 @@ container holding the app. Specify either width or maxWidth, and either height o
       <div class="empty">
         <strong>\u6682\u65E0\u8FD0\u884C\u8BB0\u5F55</strong>
         <div class="muted" style="font-size:12px;">\u542F\u52A8\u4EFB\u610F\u4EFB\u52A1\u540E\u9875\u9762\u4F1A\u81EA\u52A8\u5B9E\u65F6\u51FA\u73B0\u8F68\u8FF9\uFF0C\u65E0\u9700\u5237\u65B0\uFF1A</div>
-        <pre>node bin/ddo-swarm.js flow --spec ./task.flow.json --strategy ratchet --report</pre>
+        <pre>node bin/ddo-swarm.js flow --spec ./task.flow.json --strategy ratchet --json</pre>
       </div>
     `,mf();return}let h=c?.strategy??{},_=c?.invocations??[],T=m?.profiles??[],b=[["all","\u5168\u90E8\u89D2\u8272"],["orchestrator","\u4E3B\u6D41\u7A0B"],["sub_agent","\u5B50Agent"],["verifier","\u5BBF\u4E3B\u673A\u88C1\u5224"]],P=v.actorFilter==="all"?v.events:v.events.filter(w=>w.actorRole===v.actorFilter),z=P.length===0?'<div class="muted" style="padding:10px 4px;">\u6682\u65E0\u4E8B\u4EF6\u3002</div>':P.map(w=>{let R=jb(w.actorRole);return`
               <details class="log-line" data-detail-key="ev-${C(w.seq??0)}">

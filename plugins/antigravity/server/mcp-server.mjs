@@ -197,20 +197,20 @@ function parseBoundedInt(value, fallback, min, max, fieldName) {
 function formatOverviewText(overview, selectedRun) {
   if (!overview.hasLedger || overview.runs.length === 0) {
     return [
-      `Ddo-Swarm Observer (${overview.swarmHome})`,
-      'No runs found in ledger.db yet.',
-      'Run `ddo-swarm flow --spec <flow.json>` or the demo seeder script to record runs.',
+      `Ddo-Swarm 观测台（${overview.swarmHome}）`,
+      'ledger.db 中暂无运行记录。',
+      '请运行 `ddo-swarm flow --spec <flow.json>` 或执行演示数据脚本生成运行轨迹。',
     ].join('\n');
   }
   const m = overview.metricsSummary;
   const lines = [
-    `Ddo-Swarm Observer (${overview.swarmHome})`,
-    `Runs: ${m.totalRuns} | Spans: ${m.totalSpans} | Keep rate: ${(m.keepRate * 100).toFixed(1)}% | Tamper-free: ${(m.tamperFreeRate * 100).toFixed(1)}% | Avg waste: ${(m.avgWasteRatio * 100).toFixed(1)}%`,
+    `Ddo-Swarm 观测台（${overview.swarmHome}）`,
+    `总运行：${m.totalRuns} ｜ 总步数：${m.totalSpans} ｜ 保留率：${(m.keepRate * 100).toFixed(1)}% ｜ 零篡改率：${(m.tamperFreeRate * 100).toFixed(1)}% ｜ 平均浪费率：${(m.avgWasteRatio * 100).toFixed(1)}%`,
   ];
   if (selectedRun?.run) {
     const r = selectedRun.run;
     lines.push(
-      `Focused run: ${r.runId} [${r.status}/${r.stopReason ?? '—'}] strategy=${r.strategyMode} steps=${r.totalSteps} kept=${r.keptCount} bestMetric=${r.bestMetric ?? '—'}`
+      `当前聚焦：${r.title || r.runId}（${r.runId}）[${r.status}/${r.stopReason ?? '—'}] 策略=${r.strategyMode} 步数=${r.totalSteps} 保留=${r.keptCount} 最优指标=${r.bestMetric ?? '—'}`
     );
   }
   return lines.join('\n');
@@ -338,7 +338,7 @@ function handleToolCall(name, args) {
       content: [
         {
           type: 'text',
-          text: `Run ${r.runId} (${r.status}/${r.stopReason ?? '—'}): strategy=${r.strategyMode}, steps=${r.totalSteps}, kept=${r.keptCount}, reset=${r.resetCount}, bestMetric=${r.bestMetric ?? '—'}, cwd=${r.cwd}`,
+          text: `运行 ${r.title || r.runId}（${r.runId}，${r.status}/${r.stopReason ?? '—'}）：策略=${r.strategyMode}，步数=${r.totalSteps}，保留=${r.keptCount}，回退=${r.resetCount}，最优指标=${r.bestMetric ?? '—'}，目录=${r.cwd}`,
         },
       ],
       structuredContent: {
@@ -392,7 +392,7 @@ function handleToolCall(name, args) {
       content: [
         {
           type: 'text',
-          text: `Loaded ${res.eventsPage.events.length} events for ${res.eventsPage.runId} (lastSeq=${res.eventsPage.lastSeq})`,
+          text: `已加载 ${res.eventsPage.runId} 的 ${res.eventsPage.events.length} 条事件（lastSeq=${res.eventsPage.lastSeq}）`,
         },
       ],
       structuredContent: {

@@ -128,7 +128,7 @@ describe('Antigravity plugin data-reader, MCP App stdio server & standalone inst
 
       const detail = getSwarmRunDetail(climbRunId, { swarmHome: tmpHome });
       assert.equal(detail.code, OBSERVER_CODES.OK);
-      assert.equal(detail.detail.run.title, 'Optimize query score');
+      assert.equal(detail.detail.run.title, '查询吞吐率指标爬坡优化');
       assert.ok(detail.detail.run.goal && detail.detail.run.goal.includes('throughput_score'));
       assert.equal(detail.detail.creation.hasFlowStart, true);
       assert.deepEqual(detail.detail.creation.flowIds, ['perf-climb']);

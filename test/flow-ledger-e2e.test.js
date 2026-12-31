@@ -63,8 +63,8 @@ function makeConfigWithStubSteps(swarmHome, steps) {
   return cfg;
 }
 
-describe('Tree-aware FSM orchestrator, AtomicFlow dispatch, SQLite ledger & HTML report E2E', () => {
-  it('ratchet strategy: resets failed step, keeps improved step, climbs metric, records parentSpanId tree & exports offline HTML', async () => {
+describe('Tree-aware FSM orchestrator, AtomicFlow dispatch & SQLite ledger E2E', () => {
+  it('ratchet strategy: resets failed step, keeps improved step, climbs metric & records parentSpanId tree', async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ddo-flow-ratchet-'));
     try {
       const swarmHome = path.join(tmp, 'swarm-home');
@@ -84,7 +84,6 @@ describe('Tree-aware FSM orchestrator, AtomicFlow dispatch, SQLite ledger & HTML
       const res = await runFlow({
         config: cfg,
         ledgerPath,
-        exportReport: true,
         request: {
           cwd: repo,
           flow: {
@@ -134,12 +133,6 @@ describe('Tree-aware FSM orchestrator, AtomicFlow dispatch, SQLite ledger & HTML
       assert.equal(data.spans[3].parentSpanId, data.spans[1].spanId);
       assert.equal(data.spans[3].branchOutcome, 'keep');
       assert.equal(data.spans[3].metricDelta, 30);
-
-      // Verify offline HTML report exists and has zero external CDN dependencies
-      assert.ok(data.reportPath && fs.existsSync(data.reportPath));
-      const html = fs.readFileSync(data.reportPath, 'utf8');
-      assert.ok(html.includes('<svg'));
-      assert.equal(html.includes('https://'), false);
 
       // Verify inspectLedger for runId, spanId, and list
       const insRun = inspectLedger(data.runId, { ledgerPath });
@@ -254,7 +247,7 @@ describe('Tree-aware FSM orchestrator, AtomicFlow dispatch, SQLite ledger & HTML
     }
   });
 
-  it('CLI end-to-end: flow --spec -> inspect -> report under isolated DDO_SWARM_HOME', () => {
+  it('CLI end-to-end: flow --spec -> inspect under isolated DDO_SWARM_HOME', () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ddo-cli-flow-'));
     try {
       const swarmHome = path.join(tmp, 'swarm-home');
@@ -302,15 +295,6 @@ describe('Tree-aware FSM orchestrator, AtomicFlow dispatch, SQLite ledger & HTML
       assert.equal(inspectOut.code, RESPONSE_CODES.OK);
       assert.equal(inspectOut.data.kind, 'run');
       assert.equal(inspectOut.data.run.keptCount, 1);
-
-      const reportOut = JSON.parse(
-        execFileSync(process.execPath, [CLI_PATH, 'report', runId, '--json'], {
-          env,
-          encoding: 'utf8',
-        })
-      );
-      assert.equal(reportOut.code, RESPONSE_CODES.OK);
-      assert.equal(fs.existsSync(reportOut.data.reportPath), true);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

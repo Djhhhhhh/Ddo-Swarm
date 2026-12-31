@@ -7,14 +7,14 @@
 ## 核心特点
 
 - **非补偿宿主机硬证据**：拒绝 LLM 口头自评分数与加权和稀泥；由宿主机独立运行外部 `eval-gate`，基于 SHA-256 守卫受保护验收路径，精确区分环境/编译异常、断言/指标退化与疑似篡改作弊。
-- **`Seeded GIT_INDEX_FILE` 无损代码树快照与单表投影**：连未跟踪新文件一并捕获且零污染主暂存区与 `.gitignore` 产物；依托 Node 22+ 内置 `node:sqlite` WAL 零冗余双表（`runs` + `operator_spans`）实时聚合指标，并导出离线单页 SVG 演化 DAG 报告。
+- **`Seeded GIT_INDEX_FILE` 无损代码树快照与单表投影**：连未跟踪新文件一并捕获且零污染主暂存区与 `.gitignore` 产物；依托 Node 22+ 内置 `node:sqlite` WAL 零冗余双表（`runs` + `operator_spans`）实时聚合指标，并由 Antigravity 原生插件提供实时单页观测台。
 - **零外部依赖与坏点隔离守恒绿**：纯 ESM（`Node.js >= 22`），合规接入官方 `agy-cli`（零代理、不改宿主全局配置）与离线 `stub` 驱动；确定性病理看门狗自动拦截连续同错、无变更空转与树哈希环路，异常即复位，保证主工作树始终洁净。
 
 ## 演进进度与双轨路线
 
 | 阶段 | 状态 | 引擎能力 | 观测 UI（同步演进） |
 |---|---|---|---|
-| **Phase 1 · 最小自治 Loop** | 底座已完成，待实战准出 | 已落地：`AtomicFlow` 单路状态机（`ratchet` / `window`）、无损 Git 快照、SHA-256 防篡改验收、病理看门狗、SQLite WAL 双表账本、5 组 CLI。<br>待补齐（下一专项）：按需独立 Skeptic 复核员、CAS 副信息（`asi_sha`）、失败自动换脑路由及真实标的 20 轮压测。 | 已落地：事后离线单页 HTML 报告（`ddo-swarm report`）。<br>待补齐（下一专项 · Live UI v1）：零依赖本地只读实时观测窗（规划 `ddo-swarm ui`，`node:http` + SSE + 只读 WAL + `events.jsonl` 实时触发流）。 |
+| **Phase 1 · 最小自治 Loop** | 底座已完成，待实战准出 | 已落地：`AtomicFlow` 单路状态机（`ratchet` / `window`）、无损 Git 快照、SHA-256 防篡改验收、病理看门狗、SQLite WAL 双表账本、4 组 CLI。<br>待补齐（下一专项）：按需独立 Skeptic 复核员、CAS 副信息（`asi_sha`）、失败自动换脑路由及真实标的 20 轮压测。 | 已落地：Antigravity 原生 MCP App 单页实时观测插件（分支 Pipeline DAG + 4 维评估点阵 + 三角色审计明细 + 实时事件流）。 |
 | **Phase 2 · 轻量化双模 Swarm** | 规划中 | 基于已预留的 `parent_span_id` 扩展 `width=K` 隔离 `git worktree` 单胜者棘轮（零合并冲突）与 Research 并行假设树剪枝。 | 规划（Live UI v2）：同步升级多 Worker 并发触发泳道与假设树剪枝视图。 |
 | **Phase 3 · 双态结构化 Memory** | 规划中 | 负向 `anti_pattern` 防重踩坑 + 正向 `reusable_tool` / `verified_skill` 经 30ms 快照洁净区重放准入。 | 规划：记忆准入与命中淘汰观测视图。 |
 | **Phase 4 · 双图驱动 Hillclimbing** | 规划中 | 基于 `operator_spans` 单表自连接驱动跨版策略/记忆回归验证。 | 规划：跨版 A/B 差分点阵（Diff-Matrix）零退化验收视图。 |
@@ -23,7 +23,7 @@
 
 ```text
 bin/
-  ddo-swarm.js               # CLI 入口（config / run / flow / inspect / report）
+  ddo-swarm.js               # CLI 入口（config / run / flow / inspect）
 src/
   config/store.js            # 用户级配置（~/.ddo-swarm/config.json）原子读写
   contracts/{schemas,validate}.js  # 5 位响应信封与全量数据结构校验
@@ -33,7 +33,6 @@ src/
   log/event-log.js           # 追加式 JSONL 事件流（events.jsonl，严格递增 seq）
   prompts/catalog.js         # 执行期 Prompt 模板目录（默认内置 zh-CN，支持配置/文件覆盖与 1.0.0 多语言预留）
   provider/                  # 两层合规驱动底座（registry、process-runner、agy-cli、stub）
-  report/export-html.js      # 离线单页 HTML 报告（SVG 演化 DAG + 指标折线 + 明细表）
   runner/run-once.js         # 单次调用编排器
   snapshot/git-snap.js       # Seeded GIT_INDEX_FILE 无损快照与复位
   verifier/eval-gate.js      # SHA-256 防篡改保护与三态外部验收门禁
@@ -47,7 +46,7 @@ docs/research/               # 8 份单页交互式调研与架构设计 HTML
 
 - **运行环境**：`Node.js >= 22.0.0`（零外部依赖，无需 `npm install`）。
 - **驱动依赖**：真实模型调用需本机已登录官方 `agy` CLI；离线联调与自动化测试可直接使用内置 `stub` 驱动。
-- **默认本地数据路径**：配置文件 `~/.ddo-swarm/config.json`、SQLite 账本 `~/.ddo-swarm/ledger.db`、运行日志与默认报告目录 `~/.ddo-swarm/runs/`（测试时可通过 `DDO_SWARM_HOME` 统一隔离）。
+- **默认本地数据路径**：配置文件 `~/.ddo-swarm/config.json`、SQLite 账本 `~/.ddo-swarm/ledger.db`、运行日志目录 `~/.ddo-swarm/runs/`（测试时可通过 `DDO_SWARM_HOME` 统一隔离）。
 
 ### 1. 初始化与管理用户级配置
 
@@ -87,24 +86,20 @@ node bin/ddo-swarm.js run --prompt-file ./prompt.txt --cwd /path/to/repo --json
 ### 3. 运行自主 `AtomicFlow` 闭环（`flow`）
 
 ```bash
-# 按 flow spec JSON 执行自主迭代（支持 ratchet / window 策略，自动快照/验收/落账并导出报告）
+# 按 flow spec JSON 执行自主迭代（支持 ratchet / window 策略，自动快照/验收/落账）
 node bin/ddo-swarm.js flow \
   --spec ./task.flow.json \
   --strategy ratchet \
   --max-steps 5 \
-  --report \
   --json
 ```
 
-### 4. 检视账本与导出离线报告（`inspect` / `report`）
+### 4. 检视账本（`inspect`）
 
 ```bash
 # 列出近期 run，或下钻单个 runId / spanId（只读访问 SQLite WAL）
 node bin/ddo-swarm.js inspect
 node bin/ddo-swarm.js inspect <runId-or-spanId> --json
-
-# 导出指定 run 的离线单页 HTML 复盘报告（含 SVG 演化 DAG 与指标曲线）
-node bin/ddo-swarm.js report <runId> --out ./report.html --json
 ```
 
 ### 5. 反重力（Antigravity）原生可视化插件一键安装

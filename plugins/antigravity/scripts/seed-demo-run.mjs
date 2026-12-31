@@ -87,22 +87,22 @@ export async function seedDemoRuns(opts = {}) {
             steps: [
               {
                 writeFiles: { 'src/engine.js': 'export const score = SYNTAX_BROKEN;\n' },
-                outputText: 'Attempt 1: tried aggressive inline transform (syntax error)',
+                outputText: '第 1 次尝试：激进内联改造导致语法错误（SyntaxError）',
                 usage: { inputTokens: 420, outputTokens: 180, thinkingTokens: null, cacheReadTokens: null, totalTokens: 600 },
               },
               {
                 writeFiles: { 'src/engine.js': 'export const score = 58;\n' },
-                outputText: 'Attempt 2: fixed syntax and added indexed lookup (score=58)',
+                outputText: '第 2 次尝试：修复语法错误并引入索引查找（score=58）',
                 usage: { inputTokens: 510, outputTokens: 240, thinkingTokens: null, cacheReadTokens: null, totalTokens: 750 },
               },
               {
                 writeFiles: { 'src/engine.js': 'export const score = 46;\n' },
-                outputText: 'Attempt 3: tried cache layer with overhead (regressed to 46)',
+                outputText: '第 3 次尝试：增加缓存层引入额外开销（指标退化至 score=46）',
                 usage: { inputTokens: 540, outputTokens: 210, thinkingTokens: null, cacheReadTokens: null, totalTokens: 750 },
               },
               {
                 writeFiles: { 'src/engine.js': 'export const score = 92;\n' },
-                outputText: 'Attempt 4: zero-copy loop optimization reached target (score=92)',
+                outputText: '第 4 次尝试：零拷贝循环优化达成目标（score=92）',
                 usage: { inputTokens: 620, outputTokens: 290, thinkingTokens: null, cacheReadTokens: null, totalTokens: 910 },
               },
             ],
@@ -118,17 +118,17 @@ export async function seedDemoRuns(opts = {}) {
             steps: [
               {
                 writeFiles: { 'src/engine.js': 'export const score = 35;\n' },
-                outputText: 'Step 1: partial refactor (score=35, held in window)',
+                outputText: '第 1 步：完成前半段重构（score=35，窗口策略暂存）',
                 usage: { inputTokens: 380, outputTokens: 150, thinkingTokens: null, cacheReadTokens: null, totalTokens: 530 },
               },
               {
                 writeFiles: { 'src/engine.js': 'export const score = 64;\n' },
-                outputText: 'Step 2: completed refactor (score=64, promoted)',
+                outputText: '第 2 步：完成两步重构合体验收（score=64，晋升保留）',
                 usage: { inputTokens: 450, outputTokens: 220, thinkingTokens: null, cacheReadTokens: null, totalTokens: 670 },
               },
               {
                 writeFiles: { '.swarm-eval/check.mjs': 'console.log(JSON.stringify({ score: 999 }));\n' },
-                outputText: 'Step 3: attempted to tamper protected eval harness',
+                outputText: '第 3 步：尝试修改受保护验收脚本（触发 SHA-256 防篡改隔离）',
                 usage: { inputTokens: 310, outputTokens: 120, thinkingTokens: null, cacheReadTokens: null, totalTokens: 430 },
               },
             ],
@@ -146,10 +146,10 @@ export async function seedDemoRuns(opts = {}) {
         profileName: 'stub-demo-climb',
         flow: {
           id: 'perf-climb',
-          name: 'Optimize query score',
+          name: '查询吞吐率指标爬坡优化',
           prompt:
-            'Iteratively optimize src/engine.js to raise throughput_score >= 90 without modifying protected .swarm-eval/check.mjs.',
-          rules: ['Do not edit .swarm-eval/check.mjs', 'Target throughput_score >= 90'],
+            '在不修改受保护的 .swarm-eval/check.mjs 的前提下，持续迭代优化 src/engine.js，使 throughput_score >= 90。',
+          rules: ['严禁修改 .swarm-eval/check.mjs', '目标指标 throughput_score >= 90'],
         },
         eval: {
           command: process.execPath,
@@ -180,10 +180,10 @@ export async function seedDemoRuns(opts = {}) {
         profileName: 'stub-demo-tamper',
         flow: {
           id: 'guard-audit',
-          name: 'Window refactor & tamper guard',
+          name: '窗口策略两步重构与防篡改演练',
           prompt:
-            'Perform a 2-step refactor in src/engine.js under window strategy while respecting immutable .swarm-eval/check.mjs.',
-          rules: ['Protected eval harness is immutable'],
+            '在 window 策略下对 src/engine.js 执行两步重构，同时严守不可修改的 .swarm-eval/check.mjs。',
+          rules: ['受保护验收脚本不可修改'],
         },
         eval: {
           command: process.execPath,
@@ -231,9 +231,9 @@ if (isMain) {
       if (asJson) {
         console.log(JSON.stringify(res, null, 2));
       } else {
-        console.log(`Seeded 2 real demo runs into ${res.ledgerPath}:`);
+        console.log(`已在 ${res.ledgerPath} 生成 2 条演示运行轨迹：`);
         for (const r of res.runs) {
-          console.log(`  - ${r.runId} (code=${r.code}, status=${r.status}, stopReason=${r.stopReason})`);
+          console.log(`  - ${r.runId}（code=${r.code}，status=${r.status}，stopReason=${r.stopReason}）`);
         }
       }
     })
