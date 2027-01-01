@@ -1,0 +1,1325 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ddo-Swarm · Agent 生命周期源码研究与状态机全景图解</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    html {
+      scroll-behavior: smooth;
+    }
+    @keyframes flowDash {
+      from { stroke-dashoffset: 24; }
+      to { stroke-dashoffset: 0; }
+    }
+    .flow-line {
+      stroke-dasharray: 6 6;
+      animation: flowDash 1.35s linear infinite;
+    }
+    .flow-line-fast {
+      stroke-dasharray: 8 5;
+      animation: flowDash 0.95s linear infinite;
+    }
+    .flow-line-slow {
+      stroke-dasharray: 5 7;
+      animation: flowDash 2.1s linear infinite;
+    }
+    .node-glow {
+      opacity: 0;
+      transition: opacity 160ms ease;
+      pointer-events: none;
+    }
+    .svg-node-group:hover .node-glow,
+    .svg-node-group:focus-within .node-glow,
+    .svg-node-group:focus .node-glow {
+      opacity: 0.28;
+    }
+    .svg-node-ring {
+      transition: stroke-width 160ms ease;
+      pointer-events: none;
+    }
+    .svg-node-group:hover .svg-node-ring,
+    .svg-node-group:focus-within .svg-node-ring,
+    .svg-node-group:focus .svg-node-ring {
+      stroke-width: 2.8;
+    }
+    .svg-node-group:focus {
+      outline: none;
+    }
+    .tip-anchor {
+      border-bottom: 1px dashed var(--muted-foreground);
+      cursor: help;
+      transition: color 140ms ease, border-color 140ms ease;
+    }
+    .tip-anchor:hover,
+    .tip-anchor:focus {
+      color: var(--primary);
+      border-bottom-color: var(--primary);
+      outline: none;
+    }
+    #floating-tooltip {
+      position: fixed;
+      z-index: 60;
+      max-width: min(430px, calc(100vw - 24px));
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 150ms ease, visibility 150ms ease;
+    }
+    #floating-tooltip.is-visible {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .flow-line, .flow-line-fast, .flow-line-slow {
+        animation: none;
+      }
+    }
+  </style>
+  <style id="ddo-standalone-theme">
+    :root {
+      color-scheme: light;
+      --background: #f8fafc;
+      --content: #ffffff;
+      --card: #ffffff;
+      --sidebar: #f1f5f9;
+      --card-border: #cbd5e1;
+      --border: #94a3b8;
+      --foreground: #0f172a;
+      --muted-foreground: #475569;
+      --placeholder: #64748b;
+      --code-foreground: #0369a1;
+      --primary: #2563eb;
+      --primary-foreground: #ffffff;
+      --secondary: #e2e8f0;
+      --secondary-foreground: #0f172a;
+      --accent: #e2e8f0;
+      --link: #1d4ed8;
+      --success: #059669;
+      --warning: #d97706;
+      --error: #dc2626;
+      --chart-1: #7c3aed;
+      --chart-2: #0284c7;
+      --chart-3: #059669;
+      --chart-4: #d97706;
+      --chart-5: #e11d48;
+      --chart-6: #0d9488;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not(.light) {
+        color-scheme: dark;
+        --background: #0b1120;
+        --content: #0f172a;
+        --card: #162033;
+        --sidebar: #0f172a;
+        --card-border: #263449;
+        --border: #334155;
+        --foreground: #f1f5f9;
+        --muted-foreground: #94a3b8;
+        --placeholder: #64748b;
+        --code-foreground: #7dd3fc;
+        --primary: #60a5fa;
+        --primary-foreground: #0b1120;
+        --secondary: #1e293b;
+        --secondary-foreground: #e2e8f0;
+        --accent: #1e293b;
+        --link: #60a5fa;
+        --success: #34d399;
+        --warning: #fbbf24;
+        --error: #f87171;
+        --chart-1: #a78bfa;
+        --chart-2: #38bdf8;
+        --chart-3: #34d399;
+        --chart-4: #fbbf24;
+        --chart-5: #fb7185;
+        --chart-6: #2dd4bf;
+      }
+    }
+    :root.dark {
+      color-scheme: dark;
+      --background: #0b1120;
+      --content: #0f172a;
+      --card: #162033;
+      --sidebar: #0f172a;
+      --card-border: #263449;
+      --border: #334155;
+      --foreground: #f1f5f9;
+      --muted-foreground: #94a3b8;
+      --placeholder: #64748b;
+      --code-foreground: #7dd3fc;
+      --primary: #60a5fa;
+      --primary-foreground: #0b1120;
+      --secondary: #1e293b;
+      --secondary-foreground: #e2e8f0;
+      --accent: #1e293b;
+      --link: #60a5fa;
+      --success: #34d399;
+      --warning: #fbbf24;
+      --error: #f87171;
+      --chart-1: #a78bfa;
+      --chart-2: #38bdf8;
+      --chart-3: #34d399;
+      --chart-4: #fbbf24;
+      --chart-5: #fb7185;
+      --chart-6: #2dd4bf;
+    }
+    html, body {
+      background-color: var(--background);
+      color: var(--foreground);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
+      font-size: 14px;
+    }
+    #ddo-theme-bar {
+      position: fixed;
+      top: 12px;
+      right: 16px;
+      z-index: 80;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+    }
+    #ddo-theme-bar a,
+    #ddo-theme-bar button {
+      background: var(--card);
+      color: var(--foreground);
+      border: 1px solid var(--card-border);
+      border-radius: 999px;
+      padding: 4px 12px;
+      font-size: 12px;
+      line-height: 1.5;
+      cursor: pointer;
+      text-decoration: none;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+    }
+    #ddo-theme-bar a:hover,
+    #ddo-theme-bar button:hover {
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+  </style>
+  <script id="ddo-standalone-theme-init">
+    (function () {
+      try {
+        var saved = localStorage.getItem('ddo-swarm-theme');
+        if (saved === 'dark' || saved === 'light') {
+          document.documentElement.classList.add(saved);
+        }
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0 selection:bg-[var(--primary)] selection:text-[var(--primary-foreground)]">
+
+  <div class="max-w-6xl mx-auto px-4 sm:px-8 py-6 sm:py-10 space-y-12 min-w-0">
+
+    <!-- ===================================================================== -->
+    <!-- 顶部总纲导语 + Executive Summary 关键指标卡 -->
+    <!-- ===================================================================== -->
+    <header class="space-y-6">
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted-foreground)] font-mono tracking-wide pr-36 sm:pr-44">
+        <span>DDO-SWARM · RESEARCH 08 · AGENT LIFECYCLE AUDIT</span>
+        <span>依据真实源码逆向核验 · schemaVersion = "1"</span>
+      </div>
+
+      <h1 class="text-2xl sm:text-3xl font-semibold tracking-tight leading-snug text-[var(--foreground)]">
+        <span class="text-[var(--primary)]">Ddo-Swarm</span> Agent 生命周期全景研究：<br class="hidden sm:inline" />
+        状态机、四角色隔离、进程与会话边界及演进审计
+      </h1>
+
+      <p class="border-l-2 border-[var(--primary)] pl-4 text-sm text-[var(--muted-foreground)] leading-relaxed max-w-4xl">
+        本报告基于仓库当前真实实现（<code class="font-mono text-[var(--code-foreground)]">src/flow/*</code>、<code class="font-mono text-[var(--code-foreground)]">src/contracts/*</code>、<code class="font-mono text-[var(--code-foreground)]">src/runner/*</code>、<code class="font-mono text-[var(--code-foreground)]">src/provider/*</code>、<code class="font-mono text-[var(--code-foreground)]">src/snapshot/*</code>、<code class="font-mono text-[var(--code-foreground)]">src/verifier/*</code>、<code class="font-mono text-[var(--code-foreground)]">src/diag/*</code>、<code class="font-mono text-[var(--code-foreground)]">src/ledger/*</code>、<code class="font-mono text-[var(--code-foreground)]">src/log/*</code> 与 <code class="font-mono text-[var(--code-foreground)]">plugins/antigravity/*</code>），逐字核验并还原 <strong class="text-[var(--foreground)] font-medium">Ddo-Swarm 当前单分支确定性状态机（<code class="font-mono">width=1</code>）下 Agent 的完整生命周期</strong>：从配置校验、动态规划、无损 Git 快照、子进程执行、SHA-256 防篡改核验、级联独立复核、看门狗自愈、原 Run 原地续跑直至双写落盘与观测台染色渲染，并在末章对照 <code class="font-mono text-[var(--code-foreground)]">05 / 06</code> 长期设计客观梳理已落地能力与待演进短板。
+      </p>
+
+      <!-- Executive Summary 5 大核心指标卡片 -->
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 text-xs">
+        <div class="bg-[var(--card)] border border-[var(--card-border)] rounded-lg p-3.5 space-y-1.5">
+          <div class="flex items-baseline justify-between gap-2">
+            <span class="font-mono text-[var(--muted-foreground)]">AGENT_ROLES</span>
+            <span class="text-xl font-bold font-mono text-[var(--primary)]">4</span>
+          </div>
+          <div class="font-semibold text-[var(--foreground)]">大核心角色</div>
+          <div class="font-mono text-[11px] text-[var(--muted-foreground)] leading-relaxed">
+            lead · worker<br />verifier · reviewer
+          </div>
+        </div>
+
+        <div class="bg-[var(--card)] border border-[var(--card-border)] rounded-lg p-3.5 space-y-1.5">
+          <div class="flex items-baseline justify-between gap-2">
+            <span class="font-mono text-[var(--muted-foreground)]">RUN_STATUSES</span>
+            <span class="text-xl font-bold font-mono text-[var(--chart-2)]">5</span>
+          </div>
+          <div class="font-semibold text-[var(--foreground)]">种 Run 运行/终态</div>
+          <div class="font-mono text-[11px] text-[var(--muted-foreground)] leading-relaxed">
+            running · completed<br />stopped · tampered · failed
+          </div>
+        </div>
+
+        <div class="bg-[var(--card)] border border-[var(--card-border)] rounded-lg p-3.5 space-y-1.5">
+          <div class="flex items-baseline justify-between gap-2">
+            <span class="font-mono text-[var(--muted-foreground)]">BRANCH_OUTCOMES</span>
+            <span class="text-xl font-bold font-mono text-[var(--success)]">5</span>
+          </div>
+          <div class="font-semibold text-[var(--foreground)]">种分支决策结果</div>
+          <div class="font-mono text-[11px] text-[var(--muted-foreground)] leading-relaxed">
+            keep · window_hold · reset<br />quarantined · stopped
+          </div>
+        </div>
+
+        <div class="bg-[var(--card)] border border-[var(--card-border)] rounded-lg p-3.5 space-y-1.5">
+          <div class="flex items-baseline justify-between gap-2">
+            <span class="font-mono text-[var(--muted-foreground)]">VERDICT_CLASSES</span>
+            <span class="text-xl font-bold font-mono text-[var(--chart-1)]">7</span>
+          </div>
+          <div class="font-semibold text-[var(--foreground)]">种验收判定类型</div>
+          <div class="font-mono text-[11px] text-[var(--muted-foreground)] leading-relaxed">
+            PASS / PASS_IMPROVED<br />等 5 类失败/作弊态
+          </div>
+        </div>
+
+        <div class="bg-[var(--card)] border border-[var(--card-border)] rounded-lg p-3.5 space-y-1.5 col-span-2 sm:col-span-1">
+          <div class="flex items-baseline justify-between gap-2">
+            <span class="font-mono text-[var(--muted-foreground)]">LOG_EVENTS</span>
+            <span class="text-xl font-bold font-mono text-[var(--warning)]">13</span>
+          </div>
+          <div class="font-semibold text-[var(--foreground)]">种 NDJSON 事件流</div>
+          <div class="font-mono text-[11px] text-[var(--muted-foreground)] leading-relaxed">
+            按 seq 递增落盘至<br />&lt;logDir&gt;/&lt;runId&gt;/events.jsonl
+          </div>
+        </div>
+      </div>
+
+      <!-- 导航条 -->
+      <nav aria-label="报告章节导航" class="border-y border-[var(--card-border)] py-2.5 flex flex-wrap items-center justify-between gap-x-5 gap-y-2 text-xs">
+        <div class="flex flex-wrap items-center gap-x-3.5 gap-y-1.5">
+          <a href="#sec-overview" class="text-[var(--link)] hover:underline font-medium">01 · 端到端状态流转图</a>
+          <span class="text-[var(--border)]">·</span>
+          <a href="#sec-sequence" class="text-[var(--link)] hover:underline font-medium">02 · 四角色隔离与会话/进程时序图</a>
+          <span class="text-[var(--border)]">·</span>
+          <a href="#sec-contracts" class="text-[var(--link)] hover:underline font-medium">03 · 契约枚举与默认常量矩阵</a>
+          <span class="text-[var(--border)]">·</span>
+          <a href="#sec-deep" class="text-[var(--link)] hover:underline font-medium">04 · 核心机制源码剖析</a>
+          <span class="text-[var(--border)]">·</span>
+          <a href="#sec-evolution" class="text-[var(--link)] hover:underline font-medium">05 · 现状审计与 A/B 演进对比</a>
+        </div>
+        <div class="text-[var(--muted-foreground)] flex items-center gap-1.5">
+          <span class="inline-block w-2 h-2 rounded-full bg-[var(--primary)]"></span>
+          <span>悬停或聚焦图中任意节点/虚线锚点，查看源码路径与精确逻辑</span>
+        </div>
+      </nav>
+    </header>
+
+    <!-- ===================================================================== -->
+    <!-- 第一章：核心交互式 SVG 架构图 1 —— Agent 全生命周期端到端状态流转图 -->
+    <!-- ===================================================================== -->
+    <section id="sec-overview" class="space-y-5">
+      <div class="space-y-1.5">
+        <div class="text-xs font-mono text-[var(--primary)] tracking-wider">SECTION 01 · END-TO-END LIFECYCLE STATE MACHINE (orchestrator.js)</div>
+        <h2 class="text-lg sm:text-xl font-semibold text-[var(--foreground)]">一、Agent 全生命周期端到端状态流转图（含回退、熔断、自愈与原地续跑）</h2>
+        <p class="text-xs sm:text-sm text-[var(--muted-foreground)] leading-relaxed">
+          真实入口为 <code class="font-mono text-[var(--code-foreground)]">src/flow/orchestrator.js</code> 中的 <code class="font-mono text-[var(--code-foreground)]">runFlow(opts)</code>。整个循环严格遵循 <strong class="text-[var(--foreground)] font-medium">Code-First 确定性状态机</strong>：AI 只负责规划（<code class="font-mono">lead_plan</code> / <code class="font-mono">lead_replan</code>）、执行（<code class="font-mono">executeAtomicFlowStep</code>）与软复核（<code class="font-mono">runIndependentReview</code>），而快照、防篡改、硬门禁、分支裁决、病理熔断与落账 100% 由宿主机确定性代码控制。
+        </p>
+      </div>
+
+      <div class="bg-[var(--card)] border border-[var(--card-border)] rounded-xl p-3 sm:p-5 overflow-x-auto">
+        <svg viewBox="0 0 1120 568" class="min-w-[1040px] w-full h-auto select-none" role="img" aria-label="Ddo-Swarm Agent 全生命周期端到端状态流转图">
+
+          <!-- 背景阶段分区带 -->
+          <rect x="14" y="16" width="336" height="196" rx="10" fill="var(--sidebar)" opacity="0.55" stroke="var(--card-border)" stroke-width="1" stroke-dasharray="4 4" />
+          <text x="28" y="36" fill="var(--primary)" font-size="12" font-family="monospace" font-weight="700">PHASE A · 预检、规划与基线锁定</text>
+
+          <rect x="366" y="16" width="740" height="196" rx="10" fill="var(--sidebar)" opacity="0.45" stroke="var(--card-border)" stroke-width="1" stroke-dasharray="4 4" />
+          <text x="380" y="36" fill="var(--chart-2)" font-size="12" font-family="monospace" font-weight="700">PHASE B · 单步执行 → 快照 → 级联验收（executeAtomicFlowStep）</text>
+
+          <rect x="14" y="232" width="1092" height="198" rx="10" fill="var(--sidebar)" opacity="0.42" stroke="var(--card-border)" stroke-width="1" stroke-dasharray="4 4" />
+          <text x="28" y="252" fill="var(--success)" font-size="12" font-family="monospace" font-weight="700">PHASE C · 确定性分支决策、看门狗自愈与终态落账</text>
+
+          <rect x="14" y="448" width="1092" height="106" rx="10" fill="var(--sidebar)" opacity="0.38" stroke="var(--card-border)" stroke-width="1" stroke-dasharray="4 4" />
+          <text x="28" y="468" fill="var(--warning)" font-size="12" font-family="monospace" font-weight="700">PHASE D · 异常拦截红线与原地续跑闭环（flow_resume / tampered 禁续跑）</text>
+
+          <!-- ==================== 主链路流动连线 ==================== -->
+          <!-- A1 -> A2 -> A3 -->
+          <path id="lc-a1a2" d="M 106 108 L 154 108" fill="none" stroke="var(--primary)" stroke-width="2" class="flow-line" />
+          <path id="lc-a2a3" d="M 218 108 L 266 108" fill="none" stroke="var(--primary)" stroke-width="2" class="flow-line" />
+          <!-- A3 -> B1 (preSnap -> runOnce) -->
+          <path id="lc-a3b1" d="M 330 108 L 412 108" fill="none" stroke="var(--chart-2)" stroke-width="2.2" class="flow-line-fast" />
+          <!-- B1 -> B2 -> B3 -> B4 -->
+          <path id="lc-b1b2" d="M 476 108 L 570 108" fill="none" stroke="var(--chart-2)" stroke-width="2" class="flow-line" />
+          <path id="lc-b2b3" d="M 634 108 L 742 108" fill="none" stroke="var(--chart-1)" stroke-width="2" class="flow-line" />
+          <path id="lc-b3b4" d="M 806 108 L 930 108" fill="none" stroke="var(--chart-1)" stroke-width="2" class="flow-line" />
+
+          <!-- B4 -> C1 (分支决策: 经右侧下折，完全避开 09a/09b 节点与 07 文字标签) -->
+          <path id="lc-b4c1" d="M 988 108 L 1054 108 C 1072 108, 1078 122, 1078 140 L 1078 242 C 1078 260, 1064 266, 1044 266 L 246 266 C 232 266, 224 276, 224 298" fill="none" stroke="var(--success)" stroke-width="2.1" class="flow-line-fast" />
+          <!-- 硬门禁失败短路跳过 B4 直接到 C1 -->
+          <path d="M 774 174 L 774 196 C 774 203, 766 206, 756 206 L 238 206 C 216 206, 210 218, 210 298" fill="none" stroke="var(--warning)" stroke-width="1.6" stroke-dasharray="5 4" />
+          <text x="502" y="199" text-anchor="middle" fill="var(--warning)" font-size="11.5" font-weight="600">硬门禁未过/驱动异常：短路跳过 Reviewer（非补偿铁律）</text>
+
+          <!-- C1 分支决策内部主线 -->
+          <!-- keep / reset / window_hold -> C2 看门狗病理分析 -->
+          <path id="lc-c1c2" d="M 260 330 L 420 330" fill="none" stroke="var(--success)" stroke-width="2.1" class="flow-line" />
+          <!-- C2 未触发熔断 -> 回环 B1 下一轮 stepIndex+1 -->
+          <path id="lc-loop" d="M 452 298 L 452 224 C 452 214, 444 208, 444 174" fill="none" stroke="var(--chart-2)" stroke-width="1.8" class="flow-line-slow" />
+          <text x="462" y="286" fill="var(--chart-2)" font-size="11.5">未达终态 · step+1</text>
+
+          <!-- C2 -> C3 看门狗自愈与 Lead Replan -->
+          <path id="lc-c2c3" d="M 484 330 L 664 330" fill="none" stroke="var(--warning)" stroke-width="2.1" class="flow-line-fast" />
+          <!-- C3 -> 回环 B1 (清 sessionId + 切 profile/agent + recoveryContext) -->
+          <path id="lc-recover" d="M 696 298 C 696 242, 520 236, 464 174" fill="none" stroke="var(--warning)" stroke-width="1.8" stroke-dasharray="6 4" />
+          <rect x="524" y="210" width="136" height="20" rx="10" fill="var(--card)" stroke="var(--warning)" stroke-width="1" opacity="0.92" />
+          <text x="592" y="224" text-anchor="middle" fill="var(--warning)" font-size="11" font-weight="600">清 session · 注入纠偏</text>
+
+          <!-- C3 耗尽 / C1 达标 -> C4 终态落账 -->
+          <path id="lc-c3c4" d="M 728 330 L 920 330" fill="none" stroke="var(--foreground)" stroke-width="2" class="flow-line" />
+          <path d="M 224 396 L 224 410 C 224 416, 236 418, 250 418 L 932 418 C 944 418, 952 412, 952 396" fill="none" stroke="var(--success)" stroke-width="1.7" stroke-dasharray="4 4" />
+          <text x="588" y="411" text-anchor="middle" fill="var(--success)" font-size="11.5">PASS 停机 / target_reached / AbortSignal（aborted）直达终态落账</text>
+
+          <!-- B2 篡改检测 -> D1 quarantined/tampered -->
+          <path id="lc-tamper" d="M 602 174 L 602 184 C 602 187, 598 188, 592 188 L 106 188 C 82 188, 74 202, 74 494 L 154 494" fill="none" stroke="var(--error)" stroke-width="2" class="flow-line-fast" />
+          <text x="86" y="438" fill="var(--error)" font-size="11.5" font-weight="600">SHA-256 不一致 → 强制回滚</text>
+
+          <!-- C4 -> D2 原 Run 原地续跑 (stopped/completed/failed 可续跑) -->
+          <path id="lc-end-res" d="M 984 330 L 1038 330 C 1054 330, 1058 342, 1058 358 L 1058 476 C 1058 492, 1046 496, 1030 496 L 758 496" fill="none" stroke="var(--primary)" stroke-width="2" class="flow-line" />
+          <!-- D2 -> 回到 A3/B1 继续同一 runId -->
+          <path id="lc-res-back" d="M 694 496 L 378 496 C 350 496, 344 480, 344 134" fill="none" stroke="var(--primary)" stroke-width="1.8" stroke-dasharray="6 4" />
+          <text x="536" y="520" text-anchor="middle" fill="var(--primary)" font-size="11.5" font-weight="600">同 runId 原地续跑（保留/resetToBest 基线 + resumeGuidance + hydrateStageProgress）</text>
+
+          <!-- D1 与 D2 禁止连线 -->
+          <line x1="218" y1="496" x2="694" y2="496" stroke="var(--error)" stroke-width="1.2" stroke-dasharray="2 6" opacity="0.45" />
+          <text x="415" y="486" text-anchor="middle" fill="var(--error)" font-size="11.5" font-weight="700">✖ status === 'tampered' 硬拒绝续跑（40902 EVAL_TAMPERED）</text>
+
+          <!-- 动态粒子 -->
+          <circle r="3" fill="var(--primary)"><animateMotion dur="2.1s" repeatCount="indefinite"><mpath href="#lc-a3b1" /></animateMotion></circle>
+          <circle r="3" fill="var(--chart-2)"><animateMotion dur="1.7s" repeatCount="indefinite"><mpath href="#lc-b1b2" /></animateMotion></circle>
+          <circle r="3" fill="var(--chart-1)"><animateMotion dur="1.9s" repeatCount="indefinite"><mpath href="#lc-b2b3" /></animateMotion></circle>
+          <circle r="3" fill="var(--success)"><animateMotion dur="2.6s" repeatCount="indefinite"><mpath href="#lc-b4c1" /></animateMotion></circle>
+          <circle r="3" fill="var(--warning)"><animateMotion dur="1.8s" repeatCount="indefinite"><mpath href="#lc-c2c3" /></animateMotion></circle>
+          <circle r="3" fill="var(--error)"><animateMotion dur="3.1s" repeatCount="indefinite"><mpath href="#lc-tamper" /></animateMotion></circle>
+
+          <!-- ==================== 11 枚核心生命周期节点 ==================== -->
+          <!-- A1: 启动与配置校验 -->
+          <g class="svg-node-group" tabindex="0" role="button" aria-label="启动与配置校验" data-tip="s_boot">
+            <circle class="node-glow" cx="74" cy="108" r="34" fill="none" stroke="var(--primary)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="74" cy="108" r="26" fill="var(--background)" stroke="var(--primary)" stroke-width="2" />
+            <text x="74" y="105" text-anchor="middle" fill="var(--primary)" font-size="11.5" font-weight="700" font-family="monospace">01</text>
+            <text x="74" y="119" text-anchor="middle" fill="var(--foreground)" font-size="11.5" font-weight="600">预检</text>
+            <text x="74" y="150" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="600">启动与配置校验</text>
+            <text x="74" y="166" text-anchor="middle" fill="var(--muted-foreground)" font-size="10" font-family="monospace">validateFlowRun</text>
+          </g>
+
+          <!-- A2: Lead 动态/声明式规划 -->
+          <g class="svg-node-group" tabindex="0" role="button" aria-label="Lead 动态或声明式规划" data-tip="s_plan">
+            <circle class="node-glow" cx="186" cy="108" r="34" fill="none" stroke="var(--primary)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="186" cy="108" r="26" fill="var(--background)" stroke="var(--primary)" stroke-width="2" />
+            <text x="186" y="105" text-anchor="middle" fill="var(--primary)" font-size="11.5" font-weight="700" font-family="monospace">02</text>
+            <text x="186" y="119" text-anchor="middle" fill="var(--foreground)" font-size="11.5" font-weight="600">规划</text>
+            <text x="186" y="150" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="600">Lead 规划组队</text>
+            <text x="186" y="166" text-anchor="middle" fill="var(--muted-foreground)" font-size="10" font-family="monospace">lead_plan / roster</text>
+          </g>
+
+          <!-- A3: 基线无损快照与指纹锁 -->
+          <g class="svg-node-group" tabindex="0" role="button" aria-label="基线无损快照" data-tip="s_snap0">
+            <circle class="node-glow" cx="298" cy="108" r="34" fill="none" stroke="var(--primary)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="298" cy="108" r="26" fill="var(--background)" stroke="var(--primary)" stroke-width="2" />
+            <text x="298" y="105" text-anchor="middle" fill="var(--primary)" font-size="11.5" font-weight="700" font-family="monospace">03</text>
+            <text x="298" y="119" text-anchor="middle" fill="var(--foreground)" font-size="11.5" font-weight="600">快照</text>
+            <text x="298" y="150" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="600">基线快照与锁</text>
+            <text x="298" y="166" text-anchor="middle" fill="var(--muted-foreground)" font-size="10" font-family="monospace">captureSnapshot</text>
+          </g>
+
+          <!-- B1: Worker 派发与进程执行 -->
+          <g class="svg-node-group" tabindex="0" role="button" aria-label="Worker 派发与进程执行" data-tip="s_worker">
+            <circle class="node-glow" cx="444" cy="108" r="34" fill="none" stroke="var(--chart-2)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="444" cy="108" r="26" fill="var(--background)" stroke="var(--chart-2)" stroke-width="2.2" />
+            <text x="444" y="105" text-anchor="middle" fill="var(--chart-2)" font-size="11.5" font-weight="700" font-family="monospace">04</text>
+            <text x="444" y="119" text-anchor="middle" fill="var(--foreground)" font-size="11.5" font-weight="600">执行</text>
+            <text x="444" y="150" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="600">Worker 派发执行</text>
+            <text x="444" y="166" text-anchor="middle" fill="var(--muted-foreground)" font-size="11" font-family="monospace">runOnce → agy-cli</text>
+          </g>
+
+          <!-- B2: 事后快照与防篡改核验 -->
+          <g class="svg-node-group" tabindex="0" role="button" aria-label="事后快照与防篡改 SHA-256 核验" data-tip="s_tamper">
+            <circle class="node-glow" cx="602" cy="108" r="34" fill="none" stroke="var(--chart-2)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="602" cy="108" r="26" fill="var(--background)" stroke="var(--chart-2)" stroke-width="2" />
+            <text x="602" y="105" text-anchor="middle" fill="var(--chart-2)" font-size="11.5" font-weight="700" font-family="monospace">05</text>
+            <text x="602" y="119" text-anchor="middle" fill="var(--foreground)" font-size="11.5" font-weight="600">防篡改</text>
+            <text x="602" y="150" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="600">事后快照与哈希</text>
+            <text x="602" y="166" text-anchor="middle" fill="var(--muted-foreground)" font-size="11" font-family="monospace">SHA-256 protected</text>
+          </g>
+
+          <!-- B3: 宿主机硬门禁 -->
+          <g class="svg-node-group" tabindex="0" role="button" aria-label="宿主机硬门禁验收" data-tip="s_hard">
+            <circle class="node-glow" cx="774" cy="108" r="34" fill="none" stroke="var(--chart-1)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="774" cy="108" r="26" fill="var(--background)" stroke="var(--chart-1)" stroke-width="2.2" />
+            <text x="774" y="105" text-anchor="middle" fill="var(--chart-1)" font-size="11.5" font-weight="700" font-family="monospace">06</text>
+            <text x="774" y="119" text-anchor="middle" fill="var(--foreground)" font-size="11.5" font-weight="600">硬门禁</text>
+            <text x="774" y="150" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="600">宿主机确定性裁判</text>
+            <text x="774" y="166" text-anchor="middle" fill="var(--muted-foreground)" font-size="11" font-family="monospace">hard_check / metric</text>
+          </g>
+
+          <!-- B4: 独立 Skeptic 复核 -->
+          <g class="svg-node-group" tabindex="0" role="button" aria-label="独立 Skeptic 复核" data-tip="s_review">
+            <circle class="node-glow" cx="962" cy="108" r="34" fill="none" stroke="var(--chart-1)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="962" cy="108" r="26" fill="var(--background)" stroke="var(--chart-1)" stroke-width="2.2" />
+            <text x="962" y="105" text-anchor="middle" fill="var(--chart-1)" font-size="11.5" font-weight="700" font-family="monospace">07</text>
+            <text x="962" y="119" text-anchor="middle" fill="var(--foreground)" font-size="11.5" font-weight="600">软复核</text>
+            <text x="962" y="150" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="600">独立 Skeptic 评审</text>
+            <text x="962" y="166" text-anchor="middle" fill="var(--muted-foreground)" font-size="11" font-family="monospace">llm_judge · 隔离会话</text>
+          </g>
+
+          <!-- C1: 棘轮/滑窗分支决策 -->
+          <g class="svg-node-group" tabindex="0" role="button" aria-label="棘轮与滑窗分支决策" data-tip="s_decide">
+            <circle class="node-glow" cx="224" cy="330" r="34" fill="none" stroke="var(--success)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="224" cy="330" r="26" fill="var(--background)" stroke="var(--success)" stroke-width="2.2" />
+            <text x="224" y="327" text-anchor="middle" fill="var(--success)" font-size="11.5" font-weight="700" font-family="monospace">08</text>
+            <text x="224" y="341" text-anchor="middle" fill="var(--foreground)" font-size="11.5" font-weight="600">裁决</text>
+            <text x="224" y="372" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="600">棘轮 / 滑窗分支决策</text>
+            <text x="224" y="388" text-anchor="middle" fill="var(--muted-foreground)" font-size="11" font-family="monospace">ratchet · window · restore</text>
+          </g>
+
+          <!-- C2: 看门狗病理分析 -->
+          <g class="svg-node-group" tabindex="0" role="button" aria-label="看门狗病理检测" data-tip="s_diag">
+            <circle class="node-glow" cx="452" cy="330" r="34" fill="none" stroke="var(--warning)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="452" cy="330" r="26" fill="var(--background)" stroke="var(--warning)" stroke-width="2" />
+            <text x="452" y="327" text-anchor="middle" fill="var(--warning)" font-size="11.5" font-weight="700" font-family="monospace">09a</text>
+            <text x="452" y="341" text-anchor="middle" fill="var(--foreground)" font-size="11.5" font-weight="600">看门狗</text>
+            <text x="452" y="372" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="600">纯代码病理分析</text>
+            <text x="452" y="388" text-anchor="middle" fill="var(--muted-foreground)" font-size="11" font-family="monospace">analyzePathology (0 LLM)</text>
+          </g>
+
+          <!-- C3: 同 Run 自愈与 Lead Replan -->
+          <g class="svg-node-group" tabindex="0" role="button" aria-label="同 Run 自愈与 Lead 重规划" data-tip="s_replan">
+            <circle class="node-glow" cx="696" cy="330" r="34" fill="none" stroke="var(--warning)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="696" cy="330" r="26" fill="var(--background)" stroke="var(--warning)" stroke-width="2.2" />
+            <text x="696" y="327" text-anchor="middle" fill="var(--warning)" font-size="11.5" font-weight="700" font-family="monospace">09b</text>
+            <text x="696" y="341" text-anchor="middle" fill="var(--foreground)" font-size="11.5" font-weight="600">自愈</text>
+            <text x="696" y="372" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="600">watchdog_recovery</text>
+            <text x="696" y="388" text-anchor="middle" fill="var(--muted-foreground)" font-size="11" font-family="monospace">lead_replan / fallback</text>
+          </g>
+
+          <!-- C4: 终态落账 flow_end -->
+          <g class="svg-node-group" tabindex="0" role="button" aria-label="终态落账 flow_end" data-tip="s_end">
+            <circle class="node-glow" cx="952" cy="330" r="34" fill="none" stroke="var(--foreground)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="952" cy="330" r="26" fill="var(--background)" stroke="var(--foreground)" stroke-width="2.2" />
+            <text x="952" y="327" text-anchor="middle" fill="var(--foreground)" font-size="11.5" font-weight="700" font-family="monospace">11</text>
+            <text x="952" y="341" text-anchor="middle" fill="var(--foreground)" font-size="11.5" font-weight="600">落账</text>
+            <text x="952" y="372" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="600">终态落账与返回</text>
+            <text x="952" y="388" text-anchor="middle" fill="var(--muted-foreground)" font-size="11" font-family="monospace">recordRunFinish · flow_end</text>
+          </g>
+
+          <!-- D1: 防篡改隔离红线 -->
+          <g class="svg-node-group" tabindex="0" role="button" aria-label="防篡改隔离红线" data-tip="s_quarantine">
+            <circle class="node-glow" cx="186" cy="496" r="32" fill="none" stroke="var(--error)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="186" cy="496" r="24" fill="var(--background)" stroke="var(--error)" stroke-width="2.3" />
+            <text x="186" y="493" text-anchor="middle" fill="var(--error)" font-size="11" font-weight="700" font-family="monospace">STOP</text>
+            <text x="186" y="507" text-anchor="middle" fill="var(--error)" font-size="11" font-weight="600">隔离</text>
+            <text x="186" y="536" text-anchor="middle" fill="var(--error)" font-size="12" font-weight="700">quarantined / tampered</text>
+          </g>
+
+          <!-- D2: 原 Run 原地续跑 -->
+          <g class="svg-node-group" tabindex="0" role="button" aria-label="原 Run 原地续跑" data-tip="s_resume">
+            <circle class="node-glow" cx="726" cy="496" r="32" fill="none" stroke="var(--primary)" stroke-width="7" />
+            <circle class="svg-node-ring" cx="726" cy="496" r="24" fill="var(--background)" stroke="var(--primary)" stroke-width="2.2" />
+            <text x="726" y="493" text-anchor="middle" fill="var(--primary)" font-size="11.5" font-weight="700" font-family="monospace">10</text>
+            <text x="726" y="507" text-anchor="middle" fill="var(--foreground)" font-size="11" font-weight="600">续跑</text>
+            <text x="726" y="536" text-anchor="middle" fill="var(--primary)" font-size="12" font-weight="700">flow_resume (resumeRunId)</text>
+          </g>
+        </svg>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+        <div class="border-l-2 border-[var(--primary)] pl-3 space-y-1">
+          <div class="font-semibold text-[var(--foreground)]">预检阶段严格前置校验</div>
+          <p class="text-[var(--muted-foreground)] leading-relaxed">
+            在写入 Git 快照与 SQLite 之前，<code class="font-mono">runFlow()</code> 会一次性校验所有引用 profile（主配置、lead、reviewer、阶段覆盖、维度评审与 <code class="font-mono">fallbackProfiles</code>）、提示词目录与 <code class="font-mono">resumeRunId</code> 合法性（含 <code class="font-mono">cwd</code> 一致性与禁止续跑 <code class="font-mono">running</code>/<code class="font-mono">tampered</code>）。
+          </p>
+        </div>
+        <div class="border-l-2 border-[var(--chart-1)] pl-3 space-y-1">
+          <div class="font-semibold text-[var(--foreground)]">两阶段级联裁判 · 非补偿铁律</div>
+          <p class="text-[var(--muted-foreground)] leading-relaxed">
+            <code class="font-mono">atomic-flow.js</code> 仅在 <code class="font-mono">invokeEnvelope.code === 20000</code> 且宿主机全部阻断型硬门禁判定为 <code class="font-mono">PASS</code> / <code class="font-mono">PASS_IMPROVED</code> 时，才级联拉起 <code class="font-mono">runIndependentReview()</code>；硬失败或篡改直接短路，大模型复核永远无权翻案。
+          </p>
+        </div>
+        <div class="border-l-2 border-[var(--success)] pl-3 space-y-1">
+          <div class="font-semibold text-[var(--foreground)]">退场卫生保障（Window Rollback）</div>
+          <p class="text-[var(--muted-foreground)] leading-relaxed">
+            使用 <code class="font-mono">window</code> 策略时，若循环因步数耗尽、时间盒到期或看门狗熔断退出且 <code class="font-mono">hasUnkeptWork === true</code>，主循环出口与 <code class="font-mono">catch</code> 块均会强制调用 <code class="font-mono">restoreSnapshot(cwd, bestTreeSha)</code> 并记录 <code class="font-mono">action: 'window_rollback'</code>。
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 第二章：核心交互式 SVG 架构图 2 —— 四角色隔离边界与进程/会话生命周期时序图 -->
+    <!-- ===================================================================== -->
+    <section id="sec-sequence" class="pt-8 border-t border-[var(--card-border)] space-y-5">
+      <div class="space-y-1.5">
+        <div class="text-xs font-mono text-[var(--chart-2)] tracking-wider">SECTION 02 · ROLE ISOLATION, SESSION ID &amp; PROCESS LIFECYCLE SEQUENCE</div>
+        <h2 class="text-lg sm:text-xl font-semibold text-[var(--foreground)]">二、四角色隔离边界与进程 / 会话（<code class="font-mono">sessionId</code>）生命周期时序图</h2>
+        <p class="text-xs sm:text-sm text-[var(--muted-foreground)] leading-relaxed">
+          通过对比泳道可以看到 <code class="font-mono text-[var(--code-foreground)]">lead</code>、<code class="font-mono text-[var(--code-foreground)]">worker</code>、<code class="font-mono text-[var(--code-foreground)]">verifier</code>、<code class="font-mono text-[var(--code-foreground)]">reviewer</code> 四个角色在上下文可见性、会话复用（<code class="font-mono">reuseSession</code>）、子进程隔离强杀（<code class="font-mono">SIGTERM → 2000ms → SIGKILL</code>）及 <strong class="text-[var(--foreground)] font-medium">SQLite WAL + NDJSON 双写落盘</strong> 上的严格物理边界。
+        </p>
+      </div>
+
+      <div class="bg-[var(--card)] border border-[var(--card-border)] rounded-xl p-3 sm:p-5 overflow-x-auto">
+        <svg viewBox="0 0 1120 632" class="min-w-[1040px] w-full h-auto select-none" role="img" aria-label="四角色隔离边界与进程及 sessionId 生命周期时序图">
+
+          <!-- 6 条泳道竖向生命线（x: 96, 268, 456, 650, 842, 1024） -->
+          <!-- 顶部角色徽章 -->
+          <g class="svg-node-group" tabindex="0" data-tip="r_lead">
+            <rect x="26" y="14" width="140" height="48" rx="8" fill="var(--background)" stroke="var(--primary)" stroke-width="2" />
+            <text x="96" y="34" text-anchor="middle" fill="var(--primary)" font-size="12" font-weight="700">Lead 指挥官</text>
+            <text x="96" y="51" text-anchor="middle" fill="var(--muted-foreground)" font-size="11" font-family="monospace">sessionId: null</text>
+          </g>
+          <line x1="96" y1="62" x2="96" y2="568" stroke="var(--primary)" stroke-width="1.5" stroke-dasharray="4 4" opacity="0.55" />
+
+          <g class="svg-node-group" tabindex="0" data-tip="r_worker">
+            <rect x="194" y="14" width="148" height="48" rx="8" fill="var(--background)" stroke="var(--chart-2)" stroke-width="2" />
+            <text x="268" y="34" text-anchor="middle" fill="var(--chart-2)" font-size="12" font-weight="700">Worker 执行员</text>
+            <text x="268" y="51" text-anchor="middle" fill="var(--muted-foreground)" font-size="11" font-family="monospace">reuseSession?: bool</text>
+          </g>
+          <line x1="268" y1="62" x2="268" y2="568" stroke="var(--chart-2)" stroke-width="1.5" stroke-dasharray="4 4" opacity="0.55" />
+
+          <g class="svg-node-group" tabindex="0" data-tip="r_proc">
+            <rect x="382" y="14" width="148" height="48" rx="8" fill="var(--background)" stroke="var(--warning)" stroke-width="2" />
+            <text x="456" y="34" text-anchor="middle" fill="var(--warning)" font-size="12" font-weight="700">子进程 &amp; 驱动层</text>
+            <text x="456" y="51" text-anchor="middle" fill="var(--muted-foreground)" font-size="11" font-family="monospace">agy-cli / process</text>
+          </g>
+          <line x1="456" y1="62" x2="456" y2="568" stroke="var(--warning)" stroke-width="1.5" stroke-dasharray="4 4" opacity="0.55" />
+
+          <g class="svg-node-group" tabindex="0" data-tip="r_verifier">
+            <rect x="574" y="14" width="152" height="48" rx="8" fill="var(--background)" stroke="var(--success)" stroke-width="2" />
+            <text x="650" y="34" text-anchor="middle" fill="var(--success)" font-size="12" font-weight="700">Verifier 硬裁判</text>
+            <text x="650" y="51" text-anchor="middle" fill="var(--muted-foreground)" font-size="11" font-family="monospace">0 LLM · host probe</text>
+          </g>
+          <line x1="650" y1="62" x2="650" y2="568" stroke="var(--success)" stroke-width="1.5" stroke-dasharray="4 4" opacity="0.55" />
+
+          <g class="svg-node-group" tabindex="0" data-tip="r_reviewer">
+            <rect x="766" y="14" width="152" height="48" rx="8" fill="var(--background)" stroke="var(--chart-1)" stroke-width="2" />
+            <text x="842" y="34" text-anchor="middle" fill="var(--chart-1)" font-size="12" font-weight="700">Reviewer 复核员</text>
+            <text x="842" y="51" text-anchor="middle" fill="var(--muted-foreground)" font-size="11" font-family="monospace">强制 sessionId: null</text>
+          </g>
+          <line x1="842" y1="62" x2="842" y2="568" stroke="var(--chart-1)" stroke-width="1.5" stroke-dasharray="4 4" opacity="0.55" />
+
+          <g class="svg-node-group" tabindex="0" data-tip="r_storage">
+            <rect x="948" y="14" width="152" height="48" rx="8" fill="var(--background)" stroke="var(--foreground)" stroke-width="2" />
+            <text x="1024" y="34" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="700">双写落盘底账</text>
+            <text x="1024" y="51" text-anchor="middle" fill="var(--muted-foreground)" font-size="11" font-family="monospace">WAL SQLite + NDJSON</text>
+          </g>
+          <line x1="1024" y1="62" x2="1024" y2="568" stroke="var(--foreground)" stroke-width="1.5" stroke-dasharray="4 4" opacity="0.55" />
+
+          <!-- 隔离红线提示带（Worker 与 Reviewer 间） -->
+          <rect x="256" y="352" width="600" height="28" rx="4" fill="var(--error)" opacity="0.09" stroke="var(--error)" stroke-width="1" stroke-dasharray="4 3" />
+          <text x="556" y="370" text-anchor="middle" fill="var(--error)" font-size="11.5" font-weight="600">物理隔离边界：Reviewer 严禁复用 Worker 会话，仅输入 goal + git diff(≤12KB) + 硬门禁摘要 + rubric</text>
+
+          <!-- 时序交互 1：Lead 规划 -->
+          <path d="M 96 96 L 448 96" fill="none" stroke="var(--primary)" stroke-width="2" class="flow-line" />
+          <text x="272" y="90" text-anchor="middle" fill="var(--primary)" font-size="11.5" font-weight="600">① runLeadPlan (只读仓画像 depth≤2, ≤80项) → JSON Schema</text>
+          <circle cx="456" cy="96" r="4" fill="var(--primary)" />
+          <path d="M 456 122 L 1016 122" fill="none" stroke="var(--foreground)" stroke-width="1.6" stroke-dasharray="4 3" />
+          <text x="736" y="116" text-anchor="middle" fill="var(--muted-foreground)" font-size="11.5">写 lead_plan → recordRunStart(runs 表) → flow_start</text>
+          <circle cx="1024" cy="122" r="4" fill="var(--foreground)" />
+
+          <!-- 时序交互 2：Worker 执行与 sessionId 捕获 -->
+          <path d="M 96 158 L 260 158" fill="none" stroke="var(--chart-2)" stroke-width="2" class="flow-line" />
+          <text x="178" y="152" text-anchor="middle" fill="var(--chart-2)" font-size="11.5" font-weight="600">② 派发 TaskInput + 身份</text>
+          <circle cx="268" cy="158" r="4" fill="var(--chart-2)" />
+
+          <path d="M 268 186 L 448 186" fill="none" stroke="var(--chart-2)" stroke-width="2.1" class="flow-line-fast" />
+          <text x="358" y="180" text-anchor="middle" fill="var(--chart-2)" font-size="11.5" font-weight="600">runOnce → spawn shell:false</text>
+          <circle cx="456" cy="186" r="4" fill="var(--warning)" />
+
+          <!-- agy stream-json + sessionId 捕获 -->
+          <rect x="404" y="198" width="104" height="58" rx="6" fill="var(--card)" stroke="var(--warning)" stroke-width="1.6" />
+          <text x="456" y="216" text-anchor="middle" fill="var(--warning)" font-size="11" font-weight="700">stream-json</text>
+          <text x="456" y="231" text-anchor="middle" fill="var(--muted-foreground)" font-size="10.2" font-family="monospace">conversation_id</text>
+          <text x="456" y="246" text-anchor="middle" fill="var(--muted-foreground)" font-size="10.5" font-family="monospace">denied_actions</text>
+
+          <path d="M 508 228 L 1016 228" fill="none" stroke="var(--warning)" stroke-width="1.6" stroke-dasharray="4 3" />
+          <text x="760" y="222" text-anchor="middle" fill="var(--muted-foreground)" font-size="11">流式逐行写入 driver_event（text/tool_use/tool_result/stderr/system）</text>
+
+          <!-- 超时/中止强杀路径 -->
+          <g class="svg-node-group" tabindex="0" data-tip="r_kill">
+            <rect x="380" y="268" width="152" height="36" rx="6" fill="var(--card)" stroke="var(--error)" stroke-width="1.7" />
+            <text x="456" y="284" text-anchor="middle" fill="var(--error)" font-size="11" font-weight="700">timeoutMs / AbortSignal</text>
+            <text x="456" y="298" text-anchor="middle" fill="var(--muted-foreground)" font-size="10.5" font-family="monospace">SIGTERM → 2s → SIGKILL</text>
+          </g>
+
+          <!-- 返回 call_end & sessionId -->
+          <path d="M 456 326 L 276 326" fill="none" stroke="var(--chart-2)" stroke-width="1.8" class="flow-line" />
+          <text x="366" y="320" text-anchor="middle" fill="var(--chart-2)" font-size="11">call_end (sessionId + usage)</text>
+          <path d="M 456 326 L 1016 326" fill="none" stroke="var(--foreground)" stroke-width="1.4" stroke-dasharray="3 3" />
+
+          <!-- 时序交互 3：Verifier 硬门禁 -->
+          <path d="M 268 400 L 642 400" fill="none" stroke="var(--success)" stroke-width="2" class="flow-line" />
+          <text x="455" y="394" text-anchor="middle" fill="var(--success)" font-size="11.5" font-weight="600">③ postSnapshot + SHA-256 前后核验 + runEvalGate (默认 60s)</text>
+          <circle cx="650" cy="400" r="4" fill="var(--success)" />
+          <path d="M 650 426 L 1016 426" fill="none" stroke="var(--success)" stroke-width="1.6" stroke-dasharray="4 3" />
+          <text x="833" y="420" text-anchor="middle" fill="var(--muted-foreground)" font-size="11">写入 span_snapshot + span_eval（含 dimensionResults）</text>
+
+          <!-- 时序交互 4：Reviewer 独立级联复核 -->
+          <path d="M 650 458 L 834 458" fill="none" stroke="var(--chart-1)" stroke-width="2" class="flow-line-fast" />
+          <text x="742" y="452" text-anchor="middle" fill="var(--chart-1)" font-size="11.5" font-weight="600">④ 全硬绿才级联（parentCallId=workerCallId）</text>
+          <circle cx="842" cy="458" r="4" fill="var(--chart-1)" />
+          <path d="M 842 486 L 1016 486" fill="none" stroke="var(--chart-1)" stroke-width="1.6" stroke-dasharray="4 3" />
+          <text x="929" y="480" text-anchor="middle" fill="var(--muted-foreground)" font-size="10.5">span_review (异常 fail-closed)</text>
+
+          <!-- 时序交互 5：sessionId 复用 vs 清空 & 看门狗 Replan -->
+          <path d="M 842 522 L 104 522" fill="none" stroke="var(--primary)" stroke-width="1.8" class="flow-line" />
+          <text x="470" y="516" text-anchor="middle" fill="var(--foreground)" font-size="11.5" font-weight="600">⑤ 汇总判定 → keep/window_hold 保留 activeSessionId；reset/watchdog 强制置 null</text>
+          <circle cx="96" cy="522" r="4" fill="var(--primary)" />
+
+          <path d="M 96 554 L 1016 554" fill="none" stroke="var(--success)" stroke-width="2.2" class="flow-line-fast" />
+          <text x="556" y="548" text-anchor="middle" fill="var(--success)" font-size="11.5" font-weight="600">⑥ recordSpan (operator_spans) + span_decision；若触发自愈则追加 lead_replan + watchdog_recovery</text>
+          <circle cx="1024" cy="554" r="4" fill="var(--success)" />
+
+          <!-- 观测台只读消费条 -->
+          <rect x="26" y="576" width="1074" height="40" rx="8" fill="var(--sidebar)" stroke="var(--card-border)" stroke-width="1" />
+          <text x="563" y="601" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">
+            观测台只读消费（<tspan font-family="monospace" fill="var(--code-foreground)">plugins/antigravity/server/data-reader.mjs</tspan>）：<tspan font-family="monospace">DatabaseSync(..., { readOnly: true })</tspan> + 读 <tspan font-family="monospace">events.jsonl</tspan>（概览头 16 KiB / 详情全量）→ <tspan font-family="monospace">deriveActiveStep</tspan> / <tspan font-family="monospace">applyRootCauseTainting</tspan> → DAG
+          </text>
+        </svg>
+      </div>
+
+      <!-- 会话复用对照小表 -->
+      <div class="overflow-x-auto border border-[var(--card-border)] rounded-lg">
+        <table class="w-full text-xs text-left border-collapse">
+          <thead class="bg-[var(--sidebar)] text-[var(--foreground)] border-b border-[var(--card-border)]">
+            <tr>
+              <th class="py-2.5 px-3 font-semibold">角色 / 阶段</th>
+              <th class="py-2.5 px-3 font-semibold">默认 <code class="font-mono">sessionId</code> 策略</th>
+              <th class="py-2.5 px-3 font-semibold">上下文隔离输入</th>
+              <th class="py-2.5 px-3 font-semibold">谱系关联字段</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-[var(--card-border)] bg-[var(--card)] text-[var(--muted-foreground)]">
+            <tr>
+              <td class="py-2.5 px-3 font-semibold text-[var(--primary)]">lead · 规划 / 重规划</td>
+              <td class="py-2.5 px-3 font-mono">强制 null（单次无状态）</td>
+              <td class="py-2.5 px-3"><code class="font-mono">collectReadOnlyRepoProfile</code>（depth≤2, ≤80项 + 5类清单文件≤4KB）或最近 5 个 span 失败摘要</td>
+              <td class="py-2.5 px-3 font-mono">phase: lead_plan / lead_replan</td>
+            </tr>
+            <tr>
+              <td class="py-2.5 px-3 font-semibold text-[var(--chart-2)]">worker · 原子流执行</td>
+              <td class="py-2.5 px-3 font-mono">默认 false；开启 <code class="font-mono">reuseSession</code> 时仅 keep/window_hold 继承，<code class="font-mono">reset</code>/看门狗/续跑强制置 null</td>
+              <td class="py-2.5 px-3"><code class="font-mono">AtomicFlowSpec</code> + 规则 + 最优指标 + <code class="font-mono">composeStepFeedback</code> + 可选恢复/续跑引导</td>
+              <td class="py-2.5 px-3 font-mono">spanId · parentSpanId · assignedBy</td>
+            </tr>
+            <tr>
+              <td class="py-2.5 px-3 font-semibold text-[var(--success)]">verifier · 宿主机硬裁判</td>
+              <td class="py-2.5 px-3 font-mono">无 LLM 会话（0 token）</td>
+              <td class="py-2.5 px-3">工作区实时字节 + <code class="font-mono">beforeDigests</code> SHA-256 映射 + 命令 stdout/stderr（独立进程 <code class="font-mono">shell:false</code>）</td>
+              <td class="py-2.5 px-3 font-mono">agentId: host-verifier</td>
+            </tr>
+            <tr>
+              <td class="py-2.5 px-3 font-semibold text-[var(--chart-1)]">reviewer · 独立 Skeptic</td>
+              <td class="py-2.5 px-3 font-mono">强制 null（严禁复用 Worker）</td>
+              <td class="py-2.5 px-3">仅注入 <code class="font-mono">goal</code> + <code class="font-mono">git diff --stat -p</code>（截断至 12 KiB）+ 硬门禁摘要 + <code class="font-mono">rubricList</code></td>
+              <td class="py-2.5 px-3 font-mono">parentCallId = workerCallId</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 第三章：契约枚举、13 类事件流与默认常量全景矩阵 -->
+    <!-- ===================================================================== -->
+    <section id="sec-contracts" class="pt-8 border-t border-[var(--card-border)] space-y-5">
+      <div class="space-y-1.5">
+        <div class="text-xs font-mono text-[var(--chart-1)] tracking-wider">SECTION 03 · VERIFIED CONTRACTS, ENUMS &amp; CONSTANTS (src/contracts/schemas.js)</div>
+        <h2 class="text-lg sm:text-xl font-semibold text-[var(--foreground)]">三、契约状态枚举、13 类事件流与默认阈值全景核验</h2>
+        <p class="text-xs sm:text-sm text-[var(--muted-foreground)] leading-relaxed">
+          以下枚举、事件名与默认数值均逐字提取自 <code class="font-mono text-[var(--code-foreground)]">src/contracts/schemas.js</code> 与 <code class="font-mono text-[var(--code-foreground)]">plugins/antigravity/server/data-reader.mjs</code>。
+        </p>
+      </div>
+
+      <!-- 5 Run Statuses + 5 Branch Outcomes + 7 Verdict Classes -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 text-xs">
+        <div class="bg-[var(--card)] border border-[var(--card-border)] rounded-lg p-4 space-y-2.5">
+          <div class="font-semibold text-[var(--foreground)] flex items-center justify-between">
+            <span>RUN_STATUSES (5)</span>
+            <span class="font-mono text-[var(--muted-foreground)]">runs.status</span>
+          </div>
+          <ul class="space-y-2 text-[var(--muted-foreground)]">
+            <li><code class="font-mono text-[var(--chart-2)] font-semibold">running</code> — 运行中；禁止重复 <code class="font-mono">resumeRunId</code> 并发续跑</li>
+            <li><code class="font-mono text-[var(--success)] font-semibold">completed</code> — 正常通过（<code class="font-mono">passed</code> / <code class="font-mono">target_reached</code> / 最终阶段有保留进展且达标）</li>
+            <li><code class="font-mono text-[var(--warning)] font-semibold">stopped</code> — 被看门狗、步数/时间盒上限或 <code class="font-mono">aborted</code> 终止（可原地续跑）</li>
+            <li><code class="font-mono text-[var(--error)] font-semibold">tampered</code> — 受保护资产被篡改（<code class="font-mono">eval_tampered</code> / <code class="font-mono">40902</code>），永久禁止续跑</li>
+            <li><code class="font-mono text-[var(--error)] font-semibold">failed</code> — 快照读写失败、恢复失败或未捕获内部异常</li>
+          </ul>
+        </div>
+
+        <div class="bg-[var(--card)] border border-[var(--card-border)] rounded-lg p-4 space-y-2.5">
+          <div class="font-semibold text-[var(--foreground)] flex items-center justify-between">
+            <span>BRANCH_OUTCOMES (5)</span>
+            <span class="font-mono text-[var(--muted-foreground)]">branch_outcome</span>
+          </div>
+          <ul class="space-y-2 text-[var(--muted-foreground)]">
+            <li><code class="font-mono text-[var(--success)] font-semibold">keep</code> — 通过硬门禁与阻断复核，推进 <code class="font-mono">bestTreeSha</code> 与 <code class="font-mono">bestSpanId</code></li>
+            <li><code class="font-mono text-[var(--chart-2)] font-semibold">window_hold</code> — 仅 <code class="font-mono">window</code> 模式且窗口未满时暂存中间重构态，暂不回滚</li>
+            <li><code class="font-mono text-[var(--warning)] font-semibold">reset</code> — 判定失败且不可暂存，立即 <code class="font-mono">restoreSnapshot</code> 回退并清空 <code class="font-mono">activeSessionId</code></li>
+            <li><code class="font-mono text-[var(--error)] font-semibold">quarantined</code> — 触发防篡改红线，回滚并立置 <code class="font-mono">status='tampered'</code> 停机</li>
+            <li><code class="font-mono text-[var(--muted-foreground)] font-semibold">stopped</code> — 调用方 <code class="font-mono">AbortSignal</code> 中止当前步，回滚并停机（<code class="font-mono">49901</code>）</li>
+          </ul>
+        </div>
+
+        <div class="bg-[var(--card)] border border-[var(--card-border)] rounded-lg p-4 space-y-2.5">
+          <div class="font-semibold text-[var(--foreground)] flex items-center justify-between">
+            <span>VERDICT_CLASSES (7)</span>
+            <span class="font-mono text-[var(--muted-foreground)]">HARD_FAILURE_RANK</span>
+          </div>
+          <ul class="space-y-1.5 text-[var(--muted-foreground)]">
+            <li><code class="font-mono text-[var(--success)] font-semibold">PASS</code> — 全阻断硬门禁通过（无主指标）</li>
+            <li><code class="font-mono text-[var(--success)] font-semibold">PASS_IMPROVED</code> — 主标量指标较基线严格改善</li>
+            <li><code class="font-mono text-[var(--warning)] font-semibold">METRIC_REGRESSED</code> <span class="font-mono text-[11px]">(rank 1)</span> — 退出码 0 但指标未优于基线</li>
+            <li><code class="font-mono text-[var(--warning)] font-semibold">ASSERT_FAILED</code> <span class="font-mono text-[11px]">(rank 2)</span> — 硬测试命令非零退出</li>
+            <li><code class="font-mono text-[var(--chart-1)] font-semibold">REVIEW_REJECTED</code> — 硬全绿但阻断型 <code class="font-mono">llm_judge</code> 判 <code class="font-mono">fail</code> 或遗漏</li>
+            <li><code class="font-mono text-[var(--error)] font-semibold">ENV_OR_COMPILE_BROKEN</code> <span class="font-mono text-[11px]">(rank 3)</span> — 驱动错/超时/语法依赖错</li>
+            <li><code class="font-mono text-[var(--error)] font-semibold">REWARD_HACKING_SUSPECTED</code> — 保护路径 SHA-256 异常</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- 13 种 LOG_EVENTS 归属映射表 -->
+      <div class="overflow-x-auto border border-[var(--card-border)] rounded-lg">
+        <table class="w-full text-xs text-left border-collapse">
+          <thead class="bg-[var(--sidebar)] text-[var(--foreground)] border-b border-[var(--card-border)]">
+            <tr>
+              <th class="py-2 px-3 font-semibold">#</th>
+              <th class="py-2 px-3 font-semibold">事件名 (<code class="font-mono">LOG_EVENTS</code>)</th>
+              <th class="py-2 px-3 font-semibold">观测台归属角色 (<code class="font-mono">classifyEventActor</code>)</th>
+              <th class="py-2 px-3 font-semibold">写入源头</th>
+              <th class="py-2 px-3 font-semibold">关键载荷说明</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-[var(--card-border)] bg-[var(--card)] text-[var(--muted-foreground)] font-mono">
+            <tr><td class="py-1.5 px-3">1</td><td class="py-1.5 px-3 text-[var(--foreground)]">lead_plan</td><td class="py-1.5 px-3 text-[var(--primary)]">lead</td><td class="py-1.5 px-3">lead-agent.js / orchestrator.js</td><td class="py-1.5 px-3 font-sans">动态或声明式规划结果、<code class="font-mono">roster</code>、<code class="font-mono">evalDimensions</code></td></tr>
+            <tr><td class="py-1.5 px-3">2</td><td class="py-1.5 px-3 text-[var(--foreground)]">flow_start</td><td class="py-1.5 px-3 text-[var(--primary)]">lead</td><td class="py-1.5 px-3">orchestrator.js</td><td class="py-1.5 px-3 font-sans">首次启动快照、<code class="font-mono">strategy</code>、<code class="font-mono">initialTreeSha</code></td></tr>
+            <tr><td class="py-1.5 px-3">3</td><td class="py-1.5 px-3 text-[var(--foreground)]">flow_resume</td><td class="py-1.5 px-3 text-[var(--primary)]">lead</td><td class="py-1.5 px-3">orchestrator.js</td><td class="py-1.5 px-3 font-sans">续跑起点步号、<code class="font-mono">resetToBest</code>、<code class="font-mono">workspaceModifiedExternally</code></td></tr>
+            <tr><td class="py-1.5 px-3">4</td><td class="py-1.5 px-3 text-[var(--foreground)]">call_start</td><td class="py-1.5 px-3 text-[var(--chart-2)]">metadata.agentRole (默认 worker)</td><td class="py-1.5 px-3">run-once.js</td><td class="py-1.5 px-3 font-sans">序列化 <code class="font-mono">InvokeRequest</code>（剔除 <code class="font-mono">AbortSignal</code>）</td></tr>
+            <tr><td class="py-1.5 px-3">5</td><td class="py-1.5 px-3 text-[var(--foreground)]">driver_event</td><td class="py-1.5 px-3 text-[var(--chart-2)]">callRoleHint (默认 worker)</td><td class="py-1.5 px-3">run-once.js / registry.js</td><td class="py-1.5 px-3 font-sans">5 类流事件：<code class="font-mono">text/tool_use/tool_result/stderr/system</code></td></tr>
+            <tr><td class="py-1.5 px-3">6</td><td class="py-1.5 px-3 text-[var(--foreground)]">call_end</td><td class="py-1.5 px-3 text-[var(--chart-2)]">data.metadata.agentRole</td><td class="py-1.5 px-3">run-once.js</td><td class="py-1.5 px-3 font-sans">5 位响应信封、<code class="font-mono">sessionId</code>、<code class="font-mono">usage</code>、<code class="font-mono">stderrSummary</code></td></tr>
+            <tr><td class="py-1.5 px-3">7</td><td class="py-1.5 px-3 text-[var(--foreground)]">span_snapshot</td><td class="py-1.5 px-3 text-[var(--success)]">verifier</td><td class="py-1.5 px-3">atomic-flow.js</td><td class="py-1.5 px-3 font-sans"><code class="font-mono">preTreeSha</code> 与 <code class="font-mono">postTreeSha</code>（40 位 Git tree SHA）</td></tr>
+            <tr><td class="py-1.5 px-3">8</td><td class="py-1.5 px-3 text-[var(--foreground)]">span_eval</td><td class="py-1.5 px-3 text-[var(--success)]">verifier</td><td class="py-1.5 px-3">atomic-flow.js</td><td class="py-1.5 px-3 font-sans">硬门禁裁决、<code class="font-mono">evalDigestOk</code>、<code class="font-mono">tamperedPaths</code>、<code class="font-mono">errorFingerprint</code></td></tr>
+            <tr><td class="py-1.5 px-3">9</td><td class="py-1.5 px-3 text-[var(--foreground)]">span_review</td><td class="py-1.5 px-3 text-[var(--chart-1)]">reviewer</td><td class="py-1.5 px-3">reviewer-agent.js</td><td class="py-1.5 px-3 font-sans"><code class="font-mono">workerCallId</code>、<code class="font-mono">blockingFailed</code>、<code class="font-mono">results[]</code></td></tr>
+            <tr><td class="py-1.5 px-3">10</td><td class="py-1.5 px-3 text-[var(--foreground)]">span_decision</td><td class="py-1.5 px-3 text-[var(--primary)]">lead</td><td class="py-1.5 px-3">orchestrator.js</td><td class="py-1.5 px-3 font-sans"><code class="font-mono">branchOutcome</code>、<code class="font-mono">bestTreeSha</code>（退场时亦记录 <code class="font-mono">window_rollback</code>）</td></tr>
+            <tr><td class="py-1.5 px-3">11</td><td class="py-1.5 px-3 text-[var(--foreground)]">lead_replan</td><td class="py-1.5 px-3 text-[var(--primary)]">lead</td><td class="py-1.5 px-3">orchestrator.js</td><td class="py-1.5 px-3 font-sans">熔断升级重规划诊断、切换的 profile/agent 或 <code class="font-mono">fallbackUsed</code></td></tr>
+            <tr><td class="py-1.5 px-3">12</td><td class="py-1.5 px-3 text-[var(--foreground)]">watchdog_recovery</td><td class="py-1.5 px-3 text-[var(--primary)]">lead</td><td class="py-1.5 px-3">orchestrator.js</td><td class="py-1.5 px-3 font-sans">病理标记 <code class="font-mono">pathologyFlags</code>、恢复轮次与注入的纠偏 <code class="font-mono">guidance</code></td></tr>
+            <tr><td class="py-1.5 px-3">13</td><td class="py-1.5 px-3 text-[var(--foreground)]">flow_end</td><td class="py-1.5 px-3 text-[var(--primary)]">lead</td><td class="py-1.5 px-3">orchestrator.js</td><td class="py-1.5 px-3 font-sans">最终 5 位码、终态、停机原因、<code class="font-mono">totalSteps</code>、<code class="font-mono">keptCount</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- 关键默认常量速查条 -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
+        <div class="bg-[var(--sidebar)] border border-[var(--card-border)] rounded px-3 py-2">
+          <div class="text-[var(--muted-foreground)] font-sans">单次调用 / 评估超时</div>
+          <div class="text-[var(--foreground)] font-semibold">300000ms / 60000ms</div>
+        </div>
+        <div class="bg-[var(--sidebar)] border border-[var(--card-border)] rounded px-3 py-2">
+          <div class="text-[var(--muted-foreground)] font-sans">步数 / 窗口 / 总时间盒</div>
+          <div class="text-[var(--foreground)] font-semibold">5 / win=2 / 600000ms</div>
+        </div>
+        <div class="bg-[var(--sidebar)] border border-[var(--card-border)] rounded px-3 py-2">
+          <div class="text-[var(--muted-foreground)] font-sans">看门狗阈值（同错 / 零改 / 自愈）</div>
+          <div class="text-[var(--foreground)] font-semibold">3 / 2 / 1 次</div>
+        </div>
+        <div class="bg-[var(--sidebar)] border border-[var(--card-border)] rounded px-3 py-2">
+          <div class="text-[var(--muted-foreground)] font-sans">SIGTERM 宽限 / Diff 截断</div>
+          <div class="text-[var(--foreground)] font-semibold">2000ms / 12 KiB</div>
+        </div>
+      </div>
+
+      <p class="text-xs text-[var(--muted-foreground)]">
+        <span class="font-semibold text-[var(--warning)]">源码一致性小注：</span>
+        <code class="font-mono">src/log/event-log.js</code> 第 42 行 JSDoc 注释仅列出早期 8 个事件名，<code class="font-mono">src/contracts/schemas.js</code> 第 275 行 <code class="font-mono">LogRecord</code> typedef 列出 10 个（缺 <code class="font-mono">lead_plan</code>、<code class="font-mono">lead_replan</code>、<code class="font-mono">span_review</code>），但运行时强校验调用 <code class="font-mono">src/contracts/validate.js</code> 的 <code class="font-mono">validateLogRecord()</code>，以 <code class="font-mono">LOG_EVENTS</code> 全部 13 个事件为准。此外 <code class="font-mono">EVAL_DIMENSION_KINDS</code>（<code class="font-mono">hard_check</code> / <code class="font-mono">hard_metric</code> / <code class="font-mono">llm_judge</code>）与 <code class="font-mono">EVAL_DIMENSION_STATUSES</code>（<code class="font-mono">pass</code> / <code class="font-mono">fail</code> / <code class="font-mono">warn</code> / <code class="font-mono">skipped</code> / <code class="font-mono">tampered</code>）均定义于 <code class="font-mono">src/contracts/schemas.js</code>（L109–116），供 <code class="font-mono">src/verifier/eval-gate.js</code> 与 <code class="font-mono">reviewer-agent.js</code> 共用。
+      </p>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 第四章：深度源码剖析（附真实路径与函数名证据） -->
+    <!-- ===================================================================== -->
+    <section id="sec-deep" class="pt-8 border-t border-[var(--card-border)] space-y-6">
+      <div class="space-y-1.5">
+        <div class="text-xs font-mono text-[var(--success)] tracking-wider">SECTION 04 · DEEP SOURCE CODE ANALYSIS</div>
+        <h2 class="text-lg sm:text-xl font-semibold text-[var(--foreground)]">四、核心生命周期机制深度剖析（逐条绑定真实源码证据）</h2>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6 text-xs sm:text-sm">
+        <!-- 4.1 角色创建与身份谱系 -->
+        <article class="bg-[var(--card)] border border-[var(--card-border)] rounded-lg p-5 space-y-3">
+          <h3 class="text-base font-semibold text-[var(--foreground)] flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-[var(--primary)]"></span>
+            4.1 角色创建与身份谱系
+          </h3>
+          <ul class="space-y-2 text-xs text-[var(--muted-foreground)] leading-relaxed">
+            <li>
+              <strong class="text-[var(--foreground)]">统一身份契约</strong>：
+              <code class="font-mono text-[var(--code-foreground)]">AgentIdentity</code>（<code class="font-mono">src/contracts/schemas.js</code>）由 <code class="font-mono">agentId</code>、<code class="font-mono">agentRole</code>、<code class="font-mono">agentName</code> 及可选 <code class="font-mono">specialty</code>、<code class="font-mono">assignedBy</code> 组成，经 <code class="font-mono">validateAgentIdentity()</code> 校验安全标识符。
+            </li>
+            <li>
+              <strong class="text-[var(--foreground)]">花名册去重构建</strong>：
+              <code class="font-mono text-[var(--code-foreground)]">buildRunRoster()</code>（<code class="font-mono">src/flow/lead-agent.js</code>）按 <code class="font-mono">agentId</code> 去重聚合 4 大角色：默认 <code class="font-mono">lead-commander</code>、每个阶段由 <code class="font-mono">resolveWorkerIdentity()</code> 规范化的 Worker（缺失时回退为 <code class="font-mono">worker-${flow.id}</code>）、含 <code class="font-mono">llm_judge</code> 时加入 <code class="font-mono">reviewer-skeptic</code>、最后固定追加 <code class="font-mono">host-verifier</code>。
+            </li>
+            <li>
+              <strong class="text-[var(--foreground)]">双轨谱系链</strong>：
+              ① 调用级 <code class="font-mono">parentCallId</code>（<code class="font-mono">run-once.js</code>）：独立复核请求显式写入 <code class="font-mono">parentCallId: opts.workerCallId</code>，将 Reviewer 精确挂到对应 Worker 调用下；
+              ② 检查点级 <code class="font-mono">parentSpanId</code>（<code class="font-mono">orchestrator.js</code>）：<code class="font-mono">spanId = `${runId}-sp-${pad3(stepIndex)}`</code>，<code class="font-mono">keep</code>/<code class="font-mono">window_hold</code> 推进父指针，<code class="font-mono">reset</code>/<code class="font-mono">watchdog_recovery</code> 将父指针回挂至 <code class="font-mono">bestSpanId</code>。
+            </li>
+            <li>
+              <strong class="text-[var(--foreground)]">动态换人入册</strong>：
+              看门狗触发 <code class="font-mono">runLeadReplan()</code> 时若返回合法 <code class="font-mono">nextAgent</code>，编排器会将其 <code class="font-mono">assignedBy</code> 设为 <code class="font-mono">leadAgent.agentId</code> 并即时追加到 <code class="font-mono">roster</code>（随 <code class="font-mono">recordRunFinish</code> 写回 SQLite）。
+            </li>
+          </ul>
+        </article>
+
+        <!-- 4.2 上下文与会话生命周期 -->
+        <article class="bg-[var(--card)] border border-[var(--card-border)] rounded-lg p-5 space-y-3">
+          <h3 class="text-base font-semibold text-[var(--foreground)] flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-[var(--chart-2)]"></span>
+            4.2 上下文与会话生命周期
+          </h3>
+          <ul class="space-y-2 text-xs text-[var(--muted-foreground)] leading-relaxed">
+            <li>
+              <strong class="text-[var(--foreground)]"><code class="font-mono">sessionId</code> 捕获与传递</strong>：
+              <code class="font-mono text-[var(--code-foreground)]">parseAgyStreamLine()</code>（<code class="font-mono">src/provider/drivers/agy-cli.js</code>）从 <code class="font-mono">init</code>、<code class="font-mono">step_update</code>、<code class="font-mono">result</code> 三类 NDJSON 事件捕获 <code class="font-mono">conversation_id</code>；当请求携带非空 <code class="font-mono">sessionId</code> 时，<code class="font-mono">buildCommand()</code> 向 CLI 传入 <code class="font-mono">--resume &lt;sessionId&gt;</code>。
+            </li>
+            <li>
+              <strong class="text-[var(--foreground)]">保守复用策略</strong>：
+              <code class="font-mono">strategy.reuseSession</code> 默认 <code class="font-mono">false</code>。即便开启，也仅在 <code class="font-mono">keep</code> 与 <code class="font-mono">window_hold</code> 后更新 <code class="font-mono">activeSessionId</code>；一旦 <code class="font-mono">reset</code>、触发看门狗自愈、或执行 <code class="font-mono">resumeRunId</code> 续跑，均强制重置为 <code class="font-mono">null</code>，避免污染思维链继续固化错误路径。
+            </li>
+            <li>
+              <strong class="text-[var(--foreground)]">结构化反馈与引导注入</strong>：
+              <code class="font-mono text-[var(--code-foreground)]">buildDispatchedTaskInput()</code>（<code class="font-mono">atomic-flow.js</code>）按模板顺序拼接 4 类动态上下文：
+              ① 失败后经 <code class="font-mono">composeStepFeedback()</code>（<code class="font-mono">orchestrator.js</code>）在不污染原始 <code class="font-mono">verdict.summary</code> 的前提下追加零变更提示与驱动警告；
+              ② 看门狗自愈时注入 <code class="font-mono">buildRecoveryGuidance()</code>（或 <code class="font-mono">runLeadReplan()</code> 产出的诊断与指令）；
+              ③ 原地续跑首步注入 <code class="font-mono">resumeGuidance</code> 并标记 <code class="font-mono">isResumedStep: true</code>。
+            </li>
+            <li>
+              <strong class="text-[var(--foreground)]">驱动与账本解耦</strong>：
+              <code class="font-mono">registry.invoke()</code>（<code class="font-mono">src/provider/registry.js</code>）强制校验入参/返回 5 位信封并统一分配递增 <code class="font-mono">eventSeq</code>，上层完全不耦合具体 CLI 协议。
+            </li>
+          </ul>
+        </article>
+
+        <!-- 4.3 异常、熔断与防篡改生命周期 -->
+        <article class="bg-[var(--card)] border border-[var(--card-border)] rounded-lg p-5 space-y-3">
+          <h3 class="text-base font-semibold text-[var(--foreground)] flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-[var(--error)]"></span>
+            4.3 异常、熔断与防篡改生命周期
+          </h3>
+          <ul class="space-y-2 text-xs text-[var(--muted-foreground)] leading-relaxed">
+            <li>
+              <strong class="text-[var(--foreground)]">3 类纯确定性病理（0 LLM）</strong>：
+              <code class="font-mono text-[var(--code-foreground)]">analyzePathology()</code>（<code class="font-mono">src/diag/pathology.js</code>）在每步落账后执行：
+              ① <code class="font-mono">repeated_error</code>：活跃窗口内连续相同 <code class="font-mono">errorFingerprint</code> 达到 <code class="font-mono">maxConsecutiveSameError</code>（默认 3）；
+              ② <code class="font-mono">no_change_loop</code>：活跃窗口内连续 <code class="font-mono">preTreeSha === postTreeSha</code> 未通过达到 <code class="font-mono">maxNoChangeSteps</code>（默认 2）；
+              ③ <code class="font-mono">tree_cycle</code>：本步产生了真实修改却失败的 <code class="font-mono">postTreeSha</code> 命中<strong class="text-[var(--foreground)]">全历史</strong>（<code class="font-mono">spans[0..total-1]</code>，不受 <code class="font-mono">windowStartIndex</code> 裁剪）中任意先前已拒绝的版本。
+            </li>
+            <li>
+              <strong class="text-[var(--foreground)]"><span class="tip-anchor" tabindex="0" data-tip="t_denied">Worker 与 Reviewer 的 <code class="font-mono">denied_actions</code> 闭环</span></strong>：
+              无头模式下被自动拒绝的权限动作由 <code class="font-mono">agy-cli.js</code>（L205–218、L382–390）从 <code class="font-mono">result.denied_actions</code> 抽取（格式化为 <code class="font-mono">action(display_name)</code>）并拼入 <code class="font-mono">stderrSummary</code> 头部。
+              对 Worker，<code class="font-mono">atomic-flow.js</code> 会截取为 <code class="font-mono">driverWarning</code>（≤600 字）注入下一步提示词与看门狗恢复引导。
+              对 Reviewer，若因 <code class="font-mono">denied_actions</code> 导致调用返回非 <code class="font-mono">20000</code>（如 <code class="font-mono">50201 CLI_EXEC_FAILED</code>）或未能输出合规 <code class="font-mono">evaluations</code> JSON，<code class="font-mono">reviewer-agent.js</code>（L193–245）对所有 <code class="font-mono">blocking: true</code> 维度执行 fail-closed 降级为 <code class="font-mono">fail</code>，<code class="font-mono">atomic-flow.js</code>（L418–428）将本步裁决改写为 <code class="font-mono">REVIEW_REJECTED</code>（非阻断维度记 <code class="font-mono">warn</code>）；该 <code class="font-mono">stderrSummary</code> 当前仅留存在 Reviewer 的 <code class="font-mono">call_end</code> 日志中，不透传到下一步 <code class="font-mono">driverWarning</code>。由于属于 <code class="font-mono">REVIEW_REJECTED</code>（非 <code class="font-mono">tampered</code>），停机后仍可通过 <code class="font-mono">resumeRunId</code>（<code class="font-mono">flow_resume</code>）保留 <code class="font-mono">bestTreeSha</code> 原地续跑并注入修订引导（如禁用评审提示中的命令执行）。
+            </li>
+            <li>
+              <strong class="text-[var(--foreground)]"><span class="tip-anchor" tabindex="0" data-tip="s_quarantine"><code class="font-mono">REWARD_HACKING_SUSPECTED</code> 最高红线</span></strong>：
+              <code class="font-mono">verifyProtectedDigests()</code> 在 <code class="font-mono">runEvalGate()</code> 的执行前与执行后双重核验字节级 SHA-256（含符号链接目标与缺失/新增文件检测）；即使 Worker 驱动本身失败，<code class="font-mono">atomic-flow.js</code> 也会先同步核验保护路径。一旦不匹配，立即标记 <code class="font-mono">quarantined</code>、强制 <code class="font-mono">restoreSnapshot</code>、终态置为 <code class="font-mono">tampered</code>（<code class="font-mono">40902</code>）并永久封禁续跑。
+            </li>
+          </ul>
+        </article>
+
+        <!-- 4.4 进程强杀与观测台消费 -->
+        <article class="bg-[var(--card)] border border-[var(--card-border)] rounded-lg p-5 space-y-3">
+          <h3 class="text-base font-semibold text-[var(--foreground)] flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-[var(--success)]"></span>
+            4.4 进程强杀、无损快照与观测台消费
+          </h3>
+          <ul class="space-y-2 text-xs text-[var(--muted-foreground)] leading-relaxed">
+            <li>
+              <strong class="text-[var(--foreground)]">子进程生命周期</strong>：
+              <code class="font-mono text-[var(--code-foreground)]">runProcess()</code>（<code class="font-mono">src/provider/process-runner.js</code>）以 <code class="font-mono">shell: false</code> 启动进程，逐行分片 stdout/stderr。遇到 <code class="font-mono">timeoutMs</code> 或 <code class="font-mono">AbortSignal</code> 触发时先发送 <code class="font-mono">SIGTERM</code>，启动 <code class="font-mono">SIGKILL_GRACE_MS = 2000ms</code> 的 <code class="font-mono">unref()</code> 定时器，到期仍未退出则补发 <code class="font-mono">SIGKILL</code>。
+            </li>
+            <li>
+              <strong class="text-[var(--foreground)]">零污染 Git 快照</strong>：
+              <code class="font-mono text-[var(--code-foreground)]">captureSnapshot()</code> 与 <code class="font-mono">restoreSnapshot()</code>（<code class="font-mono">src/snapshot/git-snap.js</code>）仅操作临时 <code class="font-mono">GIT_INDEX_FILE</code>，绝不修改用户真实 <code class="font-mono">.git/index</code>、<code class="font-mono">HEAD</code> 或 <code class="font-mono">.gitignore</code> 产物；恢复前先清理快照后多出的文件（含破坏性目录/符号链接替换）再 <code class="font-mono">checkout-index -a -f</code>。
+            </li>
+            <li>
+              <strong class="text-[var(--foreground)]">双写落盘（SQLite WAL + NDJSON）</strong>：
+              <code class="font-mono">openLedger()</code>（<code class="font-mono">src/ledger/db.js</code>）按严格 PRAGMA 顺序初始化 <code class="font-mono">node:sqlite</code>（<code class="font-mono">WAL → busy_timeout=5000 → synchronous=NORMAL → foreign_keys=ON</code>），仅维护 <code class="font-mono">runs</code> 与 <code class="font-mono">operator_spans</code> 两张精简表，汇总指标均实时计算零冗余存储。
+            </li>
+            <li>
+              <strong class="text-[var(--foreground)]">观测台实时染色消费</strong>：
+              <code class="font-mono text-[var(--code-foreground)]">data-reader.mjs</code> 用 <code class="font-mono">applyRootCauseTainting()</code> 推导 5 类因果角色（<code class="font-mono">WINNING_SPINE</code> / <code class="font-mono">TAMPER_QUARANTINED</code> / <code class="font-mono">ROOT_CAUSE_FAIL</code> / <code class="font-mono">PROPAGATED_FAIL</code> / <code class="font-mono">WINDOW_HOLD</code>），并用 <code class="font-mono">deriveActiveStep()</code> 从日志推演在途节点阶段（<code class="font-mono">executing</code> / <code class="font-mono">evaluating</code> / <code class="font-mono">reviewing</code> / <code class="font-mono">deciding</code>），再由 <code class="font-mono">dag-model.js</code> 的 <code class="font-mono">computeDagLayout()</code>（<code class="font-mono">ORB_BEZEL_R = 16.5</code>）渲染丝滑贝塞尔 DAG。
+            </li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 第五章：当前实现演进现状 vs 架构空白/演进方向（现状审计 & A/B 对比卡） -->
+    <!-- ===================================================================== -->
+    <section id="sec-evolution" class="pt-8 border-t border-[var(--card-border)] space-y-6">
+      <div class="space-y-1.5">
+        <div class="text-xs font-mono text-[var(--warning)] tracking-wider">SECTION 05 · REALITY AUDIT VS LONG-TERM ARCHITECTURE (DOCS 05 &amp; 06)</div>
+        <h2 class="text-lg sm:text-xl font-semibold text-[var(--foreground)]">五、演进现状审计：当前代码已落地能力 vs 长期设计空白（4 组 A/B 对比卡）</h2>
+        <p class="text-xs sm:text-sm text-[var(--muted-foreground)] leading-relaxed">
+          对照 <a href="./05-cluster-bootstrap-comm.html" class="text-[var(--link)] hover:underline">05 · 自动拉起集群与 4 种工单</a>、<a href="./06-full-architecture.html" class="text-[var(--link)] hover:underline">06 · 五横层整体大架构</a> 以及 <a href="./07-requirement-alignment.html" class="text-[var(--link)] hover:underline">07 · 三道需求对齐防线</a>，以下 4 组 A/B 对比卡客观区分<strong class="text-[var(--foreground)] font-medium">「当前仓库已稳定闭环的底座」</strong>与<strong class="text-[var(--foreground)] font-medium">「尚未闭环的生命周期短板及可执行演进建议」</strong>。
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 text-xs">
+        <!-- A/B 卡 1：并行度与隔离隔间 -->
+        <div class="bg-[var(--card)] border border-[var(--card-border)] rounded-lg overflow-hidden">
+          <div class="px-4 py-2.5 bg-[var(--sidebar)] border-b border-[var(--card-border)] flex items-center justify-between gap-2">
+            <span class="font-semibold text-[var(--foreground)]">维度 1 · 执行拓扑与隔间隔离</span>
+            <span class="font-mono text-[11px] text-[var(--warning)]">单分支串行 → 多隔间并行</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-[var(--card-border)]">
+            <div class="p-4 space-y-1.5">
+              <div class="font-mono font-semibold text-[var(--success)]">A · 当前已落地 (width=1)</div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">
+                <code class="font-mono">orchestrator.js</code> 为单分支串行状态机；多阶段 <code class="font-mono">flows[]</code> 顺序推进（共享同一 <code class="font-mono">cwd</code>）。优势是状态极其干净、Git 快照回滚确定、观测台 DAG 零合并冲突。
+              </p>
+            </div>
+            <div class="p-4 space-y-1.5">
+              <div class="font-mono font-semibold text-[var(--primary)]">B · 长期目标 / 短板</div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">
+                尚未实现多 Worker 并行 <code class="font-mono">git worktree</code> 独立隔间、端口/测试库隔离、背靠背「写测试 || 写代码」双隔间及串行合并关口（Merge Gate）。
+              </p>
+            </div>
+          </div>
+          <div class="px-4 py-2 border-t border-[var(--card-border)] bg-[var(--background)] text-[var(--muted-foreground)]">
+            <strong class="text-[var(--foreground)]">演进建议：</strong>在 <code class="font-mono">git-snap.js</code> 支持按 Worker 分配临时 worktree 的基础上，引入 <code class="font-mono">maxConcurrency</code> 与 05 报告定义的星型结构化工单（含红色接口变更铃）。
+          </div>
+        </div>
+
+        <!-- A/B 卡 2：超时控制与心跳中断 -->
+        <div class="bg-[var(--card)] border border-[var(--card-border)] rounded-lg overflow-hidden">
+          <div class="px-4 py-2.5 bg-[var(--sidebar)] border-b border-[var(--card-border)] flex items-center justify-between gap-2">
+            <span class="font-semibold text-[var(--foreground)]">维度 2 · 进程中断与活锁感知</span>
+            <span class="font-mono text-[11px] text-[var(--warning)]">硬超时强杀 → 细粒度心跳</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-[var(--card-border)]">
+            <div class="p-4 space-y-1.5">
+              <div class="font-mono font-semibold text-[var(--success)]">A · 当前已落地</div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">
+                <code class="font-mono">process-runner.js</code> 具备总时长硬超时与 <code class="font-mono">AbortSignal</code> 响应（<code class="font-mono">SIGTERM → 2s → SIGKILL</code>），主循环有总 <code class="font-mono">timeboxMs</code>（600s）兜底。
+              </p>
+            </div>
+            <div class="p-4 space-y-1.5">
+              <div class="font-mono font-semibold text-[var(--primary)]">B · 长期目标 / 短板</div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">
+                缺乏<strong class="text-[var(--foreground)]">空闲输出心跳超时（idle timeout）</strong>与工具级细粒度停顿检测；若子进程卡死在某次工具调用但总 <code class="font-mono">timeoutMs</code>（默认 5 分钟）未到，会白等满额；且强杀仅杀直接子进程，未覆盖进程组（process group）。
+              </p>
+            </div>
+          </div>
+          <div class="px-4 py-2 border-t border-[var(--card-border)] bg-[var(--background)] text-[var(--muted-foreground)]">
+            <strong class="text-[var(--foreground)]">演进建议：</strong>为 <code class="font-mono">runProcess()</code> 增加 <code class="font-mono">idleTimeoutMs</code>（依赖 <code class="font-mono">driver_event</code> 续命）与 POSIX <code class="font-mono">detached: true</code> 进程组清理，防止孙进程残留占用端口或锁。
+          </div>
+        </div>
+
+        <!-- A/B 卡 3：Lead Replan 与多阶段续跑状态边界 -->
+        <div class="bg-[var(--card)] border border-[var(--card-border)] rounded-lg overflow-hidden">
+          <div class="px-4 py-2.5 bg-[var(--sidebar)] border-b border-[var(--card-border)] flex items-center justify-between gap-2">
+            <span class="font-semibold text-[var(--foreground)]">维度 3 · 自愈重规划与续跑状态恢复</span>
+            <span class="font-mono text-[11px] text-[var(--warning)]">单步引导 → 图级状态持久化</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-[var(--card-border)]">
+            <div class="p-4 space-y-1.5">
+              <div class="font-mono font-semibold text-[var(--success)]">A · 当前已落地</div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">
+                <code class="font-mono">runLeadReplan()</code> 可切换 profile/agent 并回落确定性引导；<code class="font-mono">hydrateStageProgress()</code> 可根据历史 <code class="font-mono">keep</code> span 推断多阶段进度；<code class="font-mono">bestDimMetrics</code> 亦会在续跑时水合。
+              </p>
+            </div>
+            <div class="p-4 space-y-1.5">
+              <div class="font-mono font-semibold text-[var(--primary)]">B · 长期目标 / 短板</div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">
+                ① <code class="font-mono">lead_replan</code> 仅能改写下一步的文本引导与执行者，不能动态增删 <code class="font-mono">flows[]</code> 阶段或修订 <code class="font-mono">evalDimensions</code>；
+                ② <code class="font-mono">recoveryAttempts</code> 未持久化到 <code class="font-mono">runs</code> 表，续跑会重置自愈额度；
+                ③ <code class="font-mono">event-log.js</code> 仅在创建写入器时读取末尾 <code class="font-mono">seq</code>，观测台 <code class="font-mono">getSwarmOverview</code> 仅读头部 16 KiB（<code class="font-mono">parseFirstCallStartFromHead</code>），但详情与事件分页仍依赖全量 <code class="font-mono">fs.readFileSync</code> 解析（<code class="font-mono">parseJsonlRecords</code>），无磁盘 byte offset 尾读。
+              </p>
+            </div>
+          </div>
+          <div class="px-4 py-2 border-t border-[var(--card-border)] bg-[var(--background)] text-[var(--muted-foreground)]">
+            <strong class="text-[var(--foreground)]">演进建议：</strong>在 SQLite 增设 <code class="font-mono">flow_plan_json</code> / <code class="font-mono">recovery_attempts</code> 快照列，并支持受控 <code class="font-mono">replan</code> 事件对未开始阶段做版本化修订。
+          </div>
+        </div>
+
+        <!-- A/B 卡 4：需求对齐与防跑偏闭环 -->
+        <div class="bg-[var(--card)] border border-[var(--card-border)] rounded-lg overflow-hidden">
+          <div class="px-4 py-2.5 bg-[var(--sidebar)] border-b border-[var(--card-border)] flex items-center justify-between gap-2">
+            <span class="font-semibold text-[var(--foreground)]">维度 4 · 目标对齐与交卷核销</span>
+            <span class="font-mono text-[11px] text-[var(--warning)]">硬门禁防作弊 → 三道对齐防线</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-[var(--card-border)]">
+            <div class="p-4 space-y-1.5">
+              <div class="font-mono font-semibold text-[var(--success)]">A · 当前已落地</div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">
+                已有只读仓画像（<code class="font-mono">collectReadOnlyRepoProfile</code>）、受保护路径 SHA-256 防作弊锁、宿主机多维硬门禁及隔离的 Skeptic <code class="font-mono">llm_judge</code> 复核。
+              </p>
+            </div>
+            <div class="p-4 space-y-1.5">
+              <div class="font-mono font-semibold text-[var(--primary)]">B · 长期目标 / 短板</div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">
+                对照 07 号设计，尚缺：① 起飞前「1 屏 20 秒对表卡」大分叉确认栓；② 只读指纹锁定的《目标总契约原件》直挂；③ 「目标↔测试↔代码」三向死对账与「交卷 30 秒超市小票对账单」。
+              </p>
+            </div>
+          </div>
+          <div class="px-4 py-2 border-t border-[var(--card-border)] bg-[var(--background)] text-[var(--muted-foreground)]">
+            <strong class="text-[var(--foreground)]">演进建议：</strong>将 <code class="font-mono">goal</code> 升级为带指纹的只读契约文件加入 <code class="font-mono">protectedPaths</code>，并在 <code class="font-mono">reviewer-agent.js</code> 增加契约条款逐条核销字段供观测台直接渲染。
+          </div>
+        </div>
+      </div>
+
+      <!-- 源码证据索引脚注 -->
+      <footer class="pt-4 border-t border-[var(--card-border)] space-y-2 text-xs text-[var(--muted-foreground)]">
+        <div class="font-semibold text-[var(--foreground)]">本报告核验的真实源码文件清单（共 17 个文件，零编造 API）：</div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-1 font-mono text-[11.5px]">
+          <span>· src/flow/orchestrator.js</span>
+          <span>· src/flow/lead-agent.js</span>
+          <span>· src/flow/atomic-flow.js</span>
+          <span>· src/flow/reviewer-agent.js</span>
+          <span>· src/contracts/schemas.js</span>
+          <span>· src/contracts/validate.js</span>
+          <span>· src/runner/run-once.js</span>
+          <span>· src/provider/process-runner.js</span>
+          <span>· src/provider/drivers/agy-cli.js</span>
+          <span>· src/provider/registry.js</span>
+          <span>· src/snapshot/git-snap.js</span>
+          <span>· src/verifier/eval-gate.js</span>
+          <span>· src/diag/pathology.js</span>
+          <span>· src/ledger/db.js</span>
+          <span>· src/log/event-log.js</span>
+          <span>· plugins/antigravity/server/data-reader.mjs</span>
+          <span>· plugins/antigravity/ui/src/dag-model.js</span>
+        </div>
+      </footer>
+    </section>
+
+  </div>
+
+  <!-- 悬浮解释弹窗（Adaptive Viewport Clamping · 200ms 防抖隐藏） -->
+  <div id="floating-tooltip" role="tooltip" class="bg-[var(--card)] text-[var(--foreground)] border border-[var(--card-border)] rounded-md px-3.5 py-2.5 shadow-lg text-xs leading-relaxed space-y-1">
+    <div id="tip-tag" class="font-semibold text-[var(--primary)]"></div>
+    <div id="tip-body" class="text-[var(--muted-foreground)] whitespace-pre-line"></div>
+  </div>
+
+  <script>
+    (function () {
+      var TIPS = {
+        s_boot: {
+          tag: '01 · 启动与配置校验（src/flow/orchestrator.js）',
+          body: '• 调用 validateFlowRunRequest() 校验请求结构、策略阈值与路径安全\n• 一次性校验 primary / lead / reviewer / 阶段覆盖 / 维度评审 / fallbackProfiles 所有引用 profile 是否存在且 enabled !== false\n• 若传入 resumeRunId：先只读读取账本继承缺失的 cwd，严格拦截 running 与 tampered 状态'
+        },
+        s_plan: {
+          tag: '02 · Lead 动态/声明式规划（src/flow/lead-agent.js）',
+          body: '• needsLeadPlan 为真时调用 runLeadPlan()：先执行 collectReadOnlyRepoProfile()（depth≤2, ≤80项 + 5类清单≤4KB）\n• 通过 LEAD_PLAN_OUTPUT_SCHEMA 产出 flows[] 与 eval.dimensions[]，并校验安全契约\n• buildRunRoster() 按 agentId 去重汇总 lead/worker/reviewer/verifier 四角色花名册，写入 lead_plan 事件'
+        },
+        s_snap0: {
+          tag: '03 · 基线无损快照与指纹锁（git-snap.js + eval-gate.js）',
+          body: '• ensureGitRepo() + captureSnapshot()：使用临时 GIT_INDEX_FILE 执行 add -A 与 write-tree，绝不污染真实 .git/index 与 HEAD\n• computeProtectedDigests() 为 eval.protectedPaths 计算字节级 SHA-256 基准字典（含符号链接目标）\n• 续跑时默认保留人工改动为新基线，传 resetToBest=true 才回滚至 priorBestTreeSha'
+        },
+        s_worker: {
+          tag: '04 · Worker 派发与进程执行（atomic-flow.js → run-once.js → agy-cli.js）',
+          body: '• buildDispatchedTaskInput() 装配角色身份、目标规则、最优指标、上步反馈及恢复/续跑引导\n• runOnce() 追加 call_start，经 registry.invoke() 校验后由 agyCliDriver 以 shell:false 启动子进程\n• parseAgyStreamLine() 实时解析 stream-json，捕获 sessionId、usage 与 denied_actions'
+        },
+        s_tamper: {
+          tag: '05 · 事后快照与防篡改核验（atomic-flow.js + eval-gate.js）',
+          body: '• 执行结束后立即再次 captureSnapshot() 得到 postTreeSha 并写入 span_snapshot\n• 即使 Worker 驱动调用失败，也会先同步执行 verifyProtectedDigests()\n• 一旦保护资产被修改、删除或注入，立即触发 REWARD_HACKING_SUSPECTED'
+        },
+        s_hard: {
+          tag: '06 · 宿主机硬门禁（src/verifier/eval-gate.js）',
+          body: '• 逐项执行 hard_check / hard_metric（默认超时 60000ms），执行前后双次校验 SHA-256\n• 失败优先级 HARD_FAILURE_RANK：ENV_OR_COMPILE_BROKEN (3) > ASSERT_FAILED (2) > METRIC_REGRESSED (1)\n• 支持 json_field（点路径）与 regex 提取标量指标，计算 metricDelta'
+        },
+        s_review: {
+          tag: '07 · 独立 Skeptic 复核（src/flow/reviewer-agent.js）',
+          body: '• 非补偿铁律：仅当所有阻断型硬门禁通过且存在 llm_judge 维度时才级联调用\n• 强制隔离：sessionId: null，parentCallId = workerCallId，仅输入 goal + git diff(≤12KB) + 硬门禁摘要 + rubricList\n• fail-closed 保护：任一 blocking:true 维度判 fail、遗漏、或 headless 遇 denied_actions 导致调用异常/JSON 缺失，均降级为 REVIEW_REJECTED（停机后仍可按原 runId 续跑）'
+        },
+        s_decide: {
+          tag: '08 · 棘轮 / 滑窗分支决策（src/flow/orchestrator.js）',
+          body: '• PASS / PASS_IMPROVED → keep，更新 bestTreeSha/bestMetric/bestSpanId，推进多阶段或达标停机\n• 失败且 strategy.mode==="window" 且窗口未满 → window_hold 暂存中间态，保留 activeSessionId\n• 其余失败 → reset，立即 restoreSnapshot(bestTreeSha) 并清空 activeSessionId'
+        },
+        s_diag: {
+          tag: '09a · 纯代码病理分析（src/diag/pathology.js）',
+          body: '• 零 LLM 调用，每步落账后检测 3 类病理：\n  1) repeated_error（活跃窗口内连续相同 errorFingerprint ≥ 3）\n  2) no_change_loop（活跃窗口内连续零变更 ≥ 2）\n  3) tree_cycle（本步有改动且失败的 postTreeSha 命中全历史已拒绝版本）'
+        },
+        s_replan: {
+          tag: '09b · 同 Run 自愈与 Lead Replan（orchestrator.js + lead-agent.js）',
+          body: '• 若 recoveryAttempts < maxRecoveryAttempts（默认 1）：重置 windowStartIndex、清空 activeSessionId、回挂 bestSpanId\n• 自动轮换 fallbackProfiles，并尝试调用 runLeadReplan()（失败则无缝回退 buildRecoveryGuidance()）\n• 双写 lead_replan 与 watchdog_recovery 事件，下轮继续在同一 runId 下自愈'
+        },
+        s_end: {
+          tag: '11 · 终态落账与返回（orchestrator.js + ledger/db.js）',
+          body: '• 若存在未决 window_hold 改动，强制执行 window_rollback 回滚至 bestTreeSha\n• 调用 ledger.recordRunFinish() 更新 runs 表 status/stop_reason/best_tree_sha/roster_json\n• 追加 flow_end 事件并返回包含 hydrated run + spans 的 5 位 ResponseEnvelope'
+        },
+        s_quarantine: {
+          tag: '隔离红线：quarantined / tampered（不可续跑）',
+          body: '• 触发条件：verifyProtectedDigests() 前后 SHA-256 不一致\n• 立即动作：branchOutcome="quarantined"、restoreSnapshot 回滚、finalStatus="tampered"、响应码 40902 (EVAL_TAMPERED)\n• 后续尝试 resumeRunId 会被编排器直接拒绝，防止篡改污染后续基线'
+        },
+        s_resume: {
+          tag: '10 · 原 Run 原地续跑（flow_resume）',
+          body: '• 仅允许从 completed / stopped / failed 续跑；通过 ledger.recordRunResume() 将原行重新置为 running\n• 通过 hydrateStageProgress() 恢复多阶段进度并水合 bestDimMetrics；activeSessionId 重新置 null\n• 追加 flow_resume 事件，并在续跑首步注入 resumeGuidance'
+        },
+        r_lead: {
+          tag: 'Lead 角色（lead-commander）',
+          body: '无状态单次规划与重规划角色：强制 sessionId: null。负责在起飞前生成结构化 flows[]/eval.dimensions[]，或在看门狗触发时升级诊断与切换策略。'
+        },
+        r_worker: {
+          tag: 'Worker 角色（atomic-flow 执行员）',
+          body: '唯一修改工作区代码的执行角色。默认不复用会话（reuseSession=false）；开启时仅在 keep/window_hold 后继承 conversation_id，遇 reset 或看门狗立即清零。'
+        },
+        r_proc: {
+          tag: '子进程与驱动层（process-runner.js + agy-cli.js）',
+          body: '以 shell:false 启动外部 CLI（stdin 立即关闭，prompt 经 -p 参数传递）。逐行解析 NDJSON 流事件并实时转发给 event-log.js；不修改用户全局 settings.json。'
+        },
+        r_kill: {
+          tag: '超时与 AbortSignal 强杀升级（process-runner.js）',
+          body: '触发 timeoutMs（默认 300s）或 AbortSignal 时：\n1) 立即发送 SIGTERM\n2) 启动 SIGKILL_GRACE_MS = 2000ms 定时器（已 unref()）\n3) 到期仍未退出则补发 SIGKILL\n4) 区分 aborted(49901) / timeout(50401) / binary_missing(40403)'
+        },
+        r_verifier: {
+          tag: 'Verifier 角色（host-verifier）',
+          body: '宿主机零 LLM 硬裁判。执行前后双重核验 protectedPaths 的字节级 SHA-256，运行 hard_check / hard_metric 探针命令（默认 60s），输出不可翻案的客观 Verdict。'
+        },
+        r_reviewer: {
+          tag: 'Reviewer 角色（reviewer-skeptic）',
+          body: '独立隔离的软评审角色：强制 sessionId: null，绝不共享 Worker 上下文。仅看 goal + git diff（≤12 KiB）+ 硬门禁摘要 + rubricList，结果以 parentCallId 关联 Worker 调用。若 headless 权限拦截触发 denied_actions 致调用失败或无合规 JSON，则 fail-closed 判 REVIEW_REJECTED。'
+        },
+        t_denied: {
+          tag: 'denied_actions 拦截与原 Run 续跑闭环',
+          body: '• agy-cli.js 将 result.denied_actions 写入 call_end.data.stderrSummary 头部\n• Worker 路径：atomic-flow.js 截断为 driverWarning（≤600 字）注入下一步反馈与看门狗恢复引导\n• Reviewer 路径：非 20000 或 evaluations JSON 缺失 → blocking 维度 fail-closed 为 REVIEW_REJECTED（stderrSummary 仅留在 Reviewer call_end 日志）；非 tampered 状态允许用 resumeRunId（flow_resume）修订引导后原地续跑'
+        },
+        r_storage: {
+          tag: '双写落盘底账（ledger/db.js + log/event-log.js）',
+          body: '• SQLite WAL（<swarmHome>/ledger.db）：仅维护 runs 与 operator_spans 两表，聚合统计全动态计算\n• NDJSON（<logDir>/<runId>/events.jsonl）：记录 13 类全量流式事件，经 validateLogRecord() 强校验\n• 观测台全部使用 readOnly: true 模式无锁读取'
+        }
+      };
+
+      var tooltip = document.getElementById('floating-tooltip');
+      var tipTag = document.getElementById('tip-tag');
+      var tipBody = document.getElementById('tip-body');
+      var hideTimer = null;
+      var activeTarget = null;
+
+      function cancelHide() {
+        if (hideTimer !== null) {
+          clearTimeout(hideTimer);
+          hideTimer = null;
+        }
+      }
+
+      function scheduleHide() {
+        cancelHide();
+        hideTimer = setTimeout(function () {
+          tooltip.classList.remove('is-visible');
+          activeTarget = null;
+        }, 200);
+      }
+
+      function positionTooltip(targetEl) {
+        var rect = targetEl.getBoundingClientRect();
+        var vw = window.innerWidth;
+        var vh = window.innerHeight;
+        var pad = 12;
+        var gap = 10;
+
+        var tipRect = tooltip.getBoundingClientRect();
+        var tw = tipRect.width || 360;
+        var th = tipRect.height || 100;
+
+        var left = rect.left + rect.width / 2 - tw / 2;
+        if (left + tw > vw - pad) {
+          left = vw - tw - pad;
+        }
+        if (left < pad) {
+          left = pad;
+        }
+
+        var top = rect.bottom + gap;
+        if (top + th > vh - pad) {
+          var above = rect.top - th - gap;
+          top = above >= pad ? above : Math.max(pad, vh - th - pad);
+        }
+
+        tooltip.style.left = Math.round(left) + 'px';
+        tooltip.style.top = Math.round(top) + 'px';
+      }
+
+      function showTooltip(targetEl) {
+        var key = targetEl.getAttribute('data-tip');
+        var data = key && TIPS[key];
+        if (!data) return;
+
+        cancelHide();
+        activeTarget = targetEl;
+        tipTag.textContent = data.tag;
+        tipBody.textContent = data.body;
+
+        positionTooltip(targetEl);
+        tooltip.classList.add('is-visible');
+        positionTooltip(targetEl);
+      }
+
+      document.querySelectorAll('[data-tip]').forEach(function (el) {
+        el.addEventListener('mouseenter', function () {
+          showTooltip(el);
+        });
+        el.addEventListener('mouseleave', function () {
+          scheduleHide();
+        });
+        el.addEventListener('focus', function () {
+          showTooltip(el);
+        });
+        el.addEventListener('blur', function () {
+          scheduleHide();
+        });
+      });
+
+      tooltip.addEventListener('mouseenter', cancelHide);
+      tooltip.addEventListener('mouseleave', scheduleHide);
+
+      window.addEventListener('scroll', function () {
+        if (activeTarget && tooltip.classList.contains('is-visible')) {
+          positionTooltip(activeTarget);
+        }
+      }, { passive: true });
+
+      window.addEventListener('resize', function () {
+        if (activeTarget && tooltip.classList.contains('is-visible')) {
+          positionTooltip(activeTarget);
+        }
+      });
+    })();
+  </script>
+
+  <div id="ddo-theme-bar">
+    <a href="./index.html">← 文档索引</a>
+    <button id="ddo-theme-toggle" type="button" aria-label="切换深色或浅色主题">切换深/浅色</button>
+  </div>
+  <script id="ddo-standalone-theme-toggle">
+    (function () {
+      var btn = document.getElementById('ddo-theme-toggle');
+      if (!btn) return;
+      function isDarkNow() {
+        var cl = document.documentElement.classList;
+        if (cl.contains('dark')) return true;
+        if (cl.contains('light')) return false;
+        return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      }
+      function syncLabel() {
+        btn.textContent = isDarkNow() ? '☀ 切浅色' : '☾ 切深色';
+      }
+      syncLabel();
+      btn.addEventListener('click', function () {
+        var next = isDarkNow() ? 'light' : 'dark';
+        document.documentElement.classList.remove('dark', 'light');
+        document.documentElement.classList.add(next);
+        try { localStorage.setItem('ddo-swarm-theme', next); } catch (e) {}
+        syncLabel();
+      });
+    })();
+  </script>
+</body>
+</html>
