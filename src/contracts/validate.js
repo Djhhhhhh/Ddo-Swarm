@@ -1,10 +1,13 @@
 import path from 'node:path';
 import {
+  AGENT_ROLES,
   AGY_EFFORTS,
   AGY_MODES,
   AGY_OPTION_KEYS,
   BUILTIN_DRIVER_KINDS,
+  EVAL_DIMENSION_KINDS,
   INVOKE_EVENT_TYPES,
+  LEAD_PLAN_MODES,
   LOG_EVENTS,
   METRIC_DIRECTIONS,
   METRIC_KINDS,
@@ -516,6 +519,291 @@ export function isSafeRelativePath(relPath) {
 }
 
 /**
+ * Validate an explicit AgentIdentity contract.
+ * @param {unknown} value
+ * @param {string} [prefix]
+ * @returns {{ valid: boolean, errors: string[] }}
+ */
+export function validateAgentIdentity(value, prefix = 'agent') {
+  /** @type {string[]} */
+  const errors = [];
+  if (!isPlainObject(value)) {
+    return { valid: false, errors: [`${prefix} must be a plain object`] };
+  }
+  if (!isNonEmptyString(value.agentId) || !SAFE_ID_RE.test(value.agentId)) {
+    errors.push(`${prefix}.agentId must be a non-empty safe identifier`);
+  }
+  if (!isNonEmptyString(value.agentRole) || !AGENT_ROLES.includes(/** @type {any} */ (value.agentRole))) {
+    errors.push(`${prefix}.agentRole must be one of ${AGENT_ROLES.join('|')}`);
+  }
+  if (!isNonEmptyString(value.agentName)) {
+    errors.push(`${prefix}.agentName must be a non-empty string`);
+  }
+  if (
+    value.specialty !== undefined &&
+    value.specialty !== null &&
+    !isNonEmptyString(value.specialty)
+  ) {
+    errors.push(`${prefix}.specialty must be a non-empty string or null`);
+  }
+  if (
+    value.assignedBy !== undefined &&
+    value.assignedBy !== null &&
+    !isNonEmptyString(value.assignedBy)
+  ) {
+    errors.push(`${prefix}.assignedBy must be a non-empty string or null`);
+  }
+  return { valid: errors.length === 0, errors };
+}
+
+/**
+ * Validate MetricConfig.
+ * @param {unknown} value
+ * @param {string} prefix
+ * @returns {{ valid: boolean, errors: string[] }}
+ */
+function validateMetricConfig(value, prefix) {
+  /** @type {string[]} */
+  const errors = [];
+  if (!isPlainObject(value)) {
+    return { valid: false, errors: [`${prefix} must be a plain object`] };
+  }
+  if (!isNonEmptyString(value.name)) errors.push(`${prefix}.name must be a non-empty string`);
+  if (!METRIC_KINDS.includes(/** @type {any} */ (value.kind))) {
+    errors.push(`${prefix}.kind must be one of ${METRIC_KINDS.join('|')}`);
+  }
+  if (value.kind === 'json_field' && !isNonEmptyString(value.key)) {
+    errors.push(`${prefix}.key is required when kind is "json_field"`);
+  }
+  if (value.kind === 'regex') {
+    if (!isNonEmptyString(value.pattern)) {
+      errors.push(`${prefix}.pattern is required when kind is "regex"`);
+    } else {
+      try {
+        new RegExp(value.pattern);
+      } catch {
+        errors.push(`${prefix}.pattern is not a valid regex`);
+      }
+    }
+  }
+  if (!METRIC_DIRECTIONS.includes(/** @type {any} */ (value.direction))) {
+    errors.push(`${prefix}.direction must be one of ${METRIC_DIRECTIONS.join('|')}`);
+  }
+  if (
+    value.target !== undefined &&
+    value.target !== null &&
+    (typeof value.target !== 'number' || !Number.isFinite(value.target))
+  ) {
+    errors.push(`${prefix}.target must be a finite number or null`);
+  }
+  if (value.primary !== undefined && typeof value.primary !== 'boolean') {
+    errors.push(`${prefix}.primary must be a boolean`);
+  }
+  return { valid: errors.length === 0, errors };
+}
+
+/**
+ * Validate a single dynamic EvalDimensionConfig.
+ * @param {unknown} value
+ * @param {string} [prefix]
+ * @returns {{ valid: boolean, errors: string[] }}
+ */
+export function validateEvalDimensionConfig(value, prefix = 'eval.dimension') {
+  /** @type {string[]} */
+  const errors = [];
+  if (!isPlainObject(value)) {
+    return { valid: false, errors: [`${prefix} must be a plain object`] };
+  }
+  if (!isNonEmptyString(value.id) || !SAFE_ID_RE.test(value.id)) {
+    errors.push(`${prefix}.id must be a non-empty safe identifier`);
+  }
+  if (!isNonEmptyString(value.name)) {
+    errors.push(`${prefix}.name must be a non-empty string`);
+  }
+  if (!isNonEmptyString(value.kind) || !EVAL_DIMENSION_KINDS.includes(/** @type {any} */ (value.kind))) {
+    errors.push(`${prefix}.kind must be one of ${EVAL_DIMENSION_KINDS.join('|')}`);
+  }
+  if (
+    value.description !== undefined &&
+    value.description !== null &&
+    !isNonEmptyString(value.description)
+  ) {
+    errors.push(`${prefix}.description must be a non-empty string or null`);
+  }
+  if (value.blocking !== undefined && typeof value.blocking !== 'boolean') {
+    errors.push(`${prefix}.blocking must be a boolean`);
+  }
+  if (value.kind === 'hard_check' || value.kind === 'hard_metric') {
+    if (!isNonEmptyString(value.command)) {
+      errors.push(`${prefix}.command must be a non-empty string for ${value.kind}`);
+    }
+    if (value.args !== undefined) {
+      if (!Array.isArray(value.args) || value.args.some((a) => typeof a !== 'string')) {
+        errors.push(`${prefix}.args must be an array of strings`);
+      }
+    }
+    if (value.cwd !== undefined && value.cwd !== null && !isSafeRelativePath(value.cwd)) {
+      errors.push(`${prefix}.cwd must be a safe relative path without ".." or null`);
+    }
+    if (value.timeoutMs !== undefined && value.timeoutMs !== null && !isPositiveInt(value.timeoutMs)) {
+      errors.push(`${prefix}.timeoutMs must be a positive integer or null`);
+    }
+    if (value.envErrorPatterns !== undefined) {
+      if (
+        !Array.isArray(value.envErrorPatterns) ||
+        value.envErrorPatterns.some((p) => !isNonEmptyString(p))
+      ) {
+        errors.push(`${prefix}.envErrorPatterns must be an array of non-empty regex strings`);
+      } else {
+        for (const pat of value.envErrorPatterns) {
+          try {
+            new RegExp(pat);
+          } catch {
+            errors.push(`${prefix}.envErrorPatterns contains invalid regex: ${pat}`);
+          }
+        }
+      }
+    }
+    if (value.kind === 'hard_metric') {
+      const mRes = validateMetricConfig(value.metric, `${prefix}.metric`);
+      errors.push(...mRes.errors);
+    } else if (value.metric !== undefined && value.metric !== null) {
+      const mRes = validateMetricConfig(value.metric, `${prefix}.metric`);
+      errors.push(...mRes.errors);
+    }
+  } else if (value.kind === 'llm_judge') {
+    if (!isNonEmptyString(value.rubric)) {
+      errors.push(`${prefix}.rubric must be a non-empty string for llm_judge`);
+    }
+    if (
+      value.profileName !== undefined &&
+      value.profileName !== null &&
+      !isNonEmptyString(value.profileName)
+    ) {
+      errors.push(`${prefix}.profileName must be a non-empty string or null`);
+    }
+    if (value.model !== undefined && value.model !== null && !isNonEmptyString(value.model)) {
+      errors.push(`${prefix}.model must be a non-empty string or null`);
+    }
+    if (value.agent !== undefined && value.agent !== null) {
+      const agRes = validateAgentIdentity(value.agent, `${prefix}.agent`);
+      errors.push(...agRes.errors);
+    }
+  }
+  return { valid: errors.length === 0, errors };
+}
+
+/**
+ * Validate LeadConfig.
+ * @param {unknown} value
+ * @param {string} [prefix]
+ * @returns {{ valid: boolean, errors: string[] }}
+ */
+export function validateLeadConfig(value, prefix = 'lead') {
+  /** @type {string[]} */
+  const errors = [];
+  if (!isPlainObject(value)) {
+    return { valid: false, errors: [`${prefix} must be a plain object`] };
+  }
+  if (
+    value.planMode !== undefined &&
+    (!isNonEmptyString(value.planMode) || !LEAD_PLAN_MODES.includes(/** @type {any} */ (value.planMode)))
+  ) {
+    errors.push(`${prefix}.planMode must be one of ${LEAD_PLAN_MODES.join('|')}`);
+  }
+  if (
+    value.agentId !== undefined &&
+    value.agentId !== null &&
+    (!isNonEmptyString(value.agentId) || !SAFE_ID_RE.test(value.agentId))
+  ) {
+    errors.push(`${prefix}.agentId must be a safe identifier or null`);
+  }
+  if (
+    value.agentName !== undefined &&
+    value.agentName !== null &&
+    !isNonEmptyString(value.agentName)
+  ) {
+    errors.push(`${prefix}.agentName must be a non-empty string or null`);
+  }
+  if (
+    value.profileName !== undefined &&
+    value.profileName !== null &&
+    !isNonEmptyString(value.profileName)
+  ) {
+    errors.push(`${prefix}.profileName must be a non-empty string or null`);
+  }
+  if (value.model !== undefined && value.model !== null && !isNonEmptyString(value.model)) {
+    errors.push(`${prefix}.model must be a non-empty string or null`);
+  }
+  if (value.timeoutMs !== undefined && value.timeoutMs !== null && !isPositiveInt(value.timeoutMs)) {
+    errors.push(`${prefix}.timeoutMs must be a positive integer or null`);
+  }
+  if (value.replanOnWatchdog !== undefined && typeof value.replanOnWatchdog !== 'boolean') {
+    errors.push(`${prefix}.replanOnWatchdog must be a boolean`);
+  }
+  if (
+    value.planSummary !== undefined &&
+    value.planSummary !== null &&
+    !isNonEmptyString(value.planSummary)
+  ) {
+    errors.push(`${prefix}.planSummary must be a non-empty string or null`);
+  }
+  if (value.roster !== undefined) {
+    if (!Array.isArray(value.roster)) {
+      errors.push(`${prefix}.roster must be an array of AgentIdentity`);
+    } else {
+      for (let i = 0; i < value.roster.length; i += 1) {
+        const res = validateAgentIdentity(value.roster[i], `${prefix}.roster[${i}]`);
+        errors.push(...res.errors);
+      }
+    }
+  }
+  return { valid: errors.length === 0, errors };
+}
+
+/**
+ * Validate ReviewerConfig.
+ * @param {unknown} value
+ * @param {string} [prefix]
+ * @returns {{ valid: boolean, errors: string[] }}
+ */
+export function validateReviewerConfig(value, prefix = 'reviewer') {
+  /** @type {string[]} */
+  const errors = [];
+  if (!isPlainObject(value)) {
+    return { valid: false, errors: [`${prefix} must be a plain object`] };
+  }
+  if (
+    value.agentId !== undefined &&
+    value.agentId !== null &&
+    (!isNonEmptyString(value.agentId) || !SAFE_ID_RE.test(value.agentId))
+  ) {
+    errors.push(`${prefix}.agentId must be a safe identifier or null`);
+  }
+  if (
+    value.agentName !== undefined &&
+    value.agentName !== null &&
+    !isNonEmptyString(value.agentName)
+  ) {
+    errors.push(`${prefix}.agentName must be a non-empty string or null`);
+  }
+  if (
+    value.profileName !== undefined &&
+    value.profileName !== null &&
+    !isNonEmptyString(value.profileName)
+  ) {
+    errors.push(`${prefix}.profileName must be a non-empty string or null`);
+  }
+  if (value.model !== undefined && value.model !== null && !isNonEmptyString(value.model)) {
+    errors.push(`${prefix}.model must be a non-empty string or null`);
+  }
+  if (value.timeoutMs !== undefined && value.timeoutMs !== null && !isPositiveInt(value.timeoutMs)) {
+    errors.push(`${prefix}.timeoutMs must be a positive integer or null`);
+  }
+  return { valid: errors.length === 0, errors };
+}
+
+/**
  * Validate an AtomicFlowSpec (native sub-agent dispatch package).
  * @param {unknown} value
  * @param {string} [prefix]
@@ -573,11 +861,15 @@ export function validateAtomicFlowSpec(value, prefix = 'flow') {
   ) {
     errors.push(`${prefix}.outputSchema must be a plain object or null`);
   }
+  if (value.agent !== undefined && value.agent !== null) {
+    const agRes = validateAgentIdentity(value.agent, `${prefix}.agent`);
+    errors.push(...agRes.errors);
+  }
   return { valid: errors.length === 0, errors };
 }
 
 /**
- * Validate EvalConfig (external verification harness configuration).
+ * Validate EvalConfig (external verification harness configuration, legacy single-command or dynamic dimensions[]).
  * @param {unknown} value
  * @param {string} [prefix]
  * @returns {{ valid: boolean, errors: string[] }}
@@ -588,9 +880,44 @@ export function validateEvalConfig(value, prefix = 'eval') {
   if (!isPlainObject(value)) {
     return { valid: false, errors: [`${prefix} must be a plain object`] };
   }
-  if (!isNonEmptyString(value.command)) {
-    errors.push(`${prefix}.command must be a non-empty string`);
+
+  let hasHardDimension = false;
+  if (value.dimensions !== undefined) {
+    if (!Array.isArray(value.dimensions) || value.dimensions.length === 0) {
+      errors.push(`${prefix}.dimensions must be a non-empty array when provided`);
+    } else {
+      const seenIds = new Set();
+      for (let i = 0; i < value.dimensions.length; i += 1) {
+        const dim = value.dimensions[i];
+        const res = validateEvalDimensionConfig(dim, `${prefix}.dimensions[${i}]`);
+        errors.push(...res.errors);
+        if (isPlainObject(dim) && isNonEmptyString(dim.id)) {
+          if (seenIds.has(dim.id)) {
+            errors.push(`${prefix}.dimensions[${i}].id duplicates "${dim.id}"`);
+          }
+          seenIds.add(dim.id);
+        }
+        if (
+          isPlainObject(dim) &&
+          (dim.kind === 'hard_check' || dim.kind === 'hard_metric')
+        ) {
+          hasHardDimension = true;
+        }
+      }
+    }
   }
+
+  const hasTopLevelCommand = value.command !== undefined && value.command !== null;
+  if (hasTopLevelCommand) {
+    if (!isNonEmptyString(value.command)) {
+      errors.push(`${prefix}.command must be a non-empty string`);
+    }
+  } else if (!hasHardDimension) {
+    errors.push(
+      `${prefix}.command must be a non-empty string (or provide at least one hard_check/hard_metric in ${prefix}.dimensions)`
+    );
+  }
+
   if (value.args !== undefined) {
     if (!Array.isArray(value.args) || value.args.some((a) => typeof a !== 'string')) {
       errors.push(`${prefix}.args must be an array of strings`);
@@ -627,39 +954,8 @@ export function validateEvalConfig(value, prefix = 'eval') {
     }
   }
   if (value.metric !== undefined && value.metric !== null) {
-    const m = value.metric;
-    if (!isPlainObject(m)) {
-      errors.push(`${prefix}.metric must be a plain object or null`);
-    } else {
-      if (!isNonEmptyString(m.name)) errors.push(`${prefix}.metric.name must be a non-empty string`);
-      if (!METRIC_KINDS.includes(/** @type {any} */ (m.kind))) {
-        errors.push(`${prefix}.metric.kind must be one of ${METRIC_KINDS.join('|')}`);
-      }
-      if (m.kind === 'json_field' && !isNonEmptyString(m.key)) {
-        errors.push(`${prefix}.metric.key is required when kind is "json_field"`);
-      }
-      if (m.kind === 'regex') {
-        if (!isNonEmptyString(m.pattern)) {
-          errors.push(`${prefix}.metric.pattern is required when kind is "regex"`);
-        } else {
-          try {
-            new RegExp(m.pattern);
-          } catch {
-            errors.push(`${prefix}.metric.pattern is not a valid regex`);
-          }
-        }
-      }
-      if (!METRIC_DIRECTIONS.includes(/** @type {any} */ (m.direction))) {
-        errors.push(`${prefix}.metric.direction must be one of ${METRIC_DIRECTIONS.join('|')}`);
-      }
-      if (
-        m.target !== undefined &&
-        m.target !== null &&
-        (typeof m.target !== 'number' || !Number.isFinite(m.target))
-      ) {
-        errors.push(`${prefix}.metric.target must be a finite number or null`);
-      }
-    }
+    const mRes = validateMetricConfig(value.metric, `${prefix}.metric`);
+    errors.push(...mRes.errors);
   }
   return { valid: errors.length === 0, errors };
 }
@@ -705,6 +1001,20 @@ export function validateFlowRunRequest(value) {
   ) {
     errors.push('resumeGuidance must be a non-empty string or null');
   }
+  if (value.goal !== undefined && value.goal !== null && !isNonEmptyString(value.goal)) {
+    errors.push('goal must be a non-empty string or null');
+  }
+  if (value.title !== undefined && value.title !== null && !isNonEmptyString(value.title)) {
+    errors.push('title must be a non-empty string or null');
+  }
+  if (value.lead !== undefined && value.lead !== null) {
+    const leadRes = validateLeadConfig(value.lead, 'lead');
+    errors.push(...leadRes.errors);
+  }
+  if (value.reviewer !== undefined && value.reviewer !== null) {
+    const revRes = validateReviewerConfig(value.reviewer, 'reviewer');
+    errors.push(...revRes.errors);
+  }
   if (!isNonEmptyString(value.cwd) || !path.isAbsolute(value.cwd)) {
     errors.push('cwd must be an absolute directory path');
   }
@@ -718,14 +1028,16 @@ export function validateFlowRunRequest(value) {
     errors.push('enableSnapshot must be a boolean');
   }
 
+  const hasGoal = isNonEmptyString(value.goal);
   const hasSingle = value.flow !== undefined;
   const hasList = value.flows !== undefined;
-  if (hasSingle === hasList) {
-    errors.push('provide exactly one of flow or flows');
+
+  if (hasSingle && hasList) {
+    errors.push('provide at most one of flow or flows');
   } else if (hasSingle) {
     const res = validateAtomicFlowSpec(value.flow, 'flow');
     errors.push(...res.errors);
-  } else {
+  } else if (hasList) {
     if (!Array.isArray(value.flows) || value.flows.length === 0) {
       errors.push('flows must be a non-empty array of AtomicFlowSpec');
     } else {
@@ -734,10 +1046,16 @@ export function validateFlowRunRequest(value) {
         errors.push(...res.errors);
       }
     }
+  } else if (!hasGoal) {
+    errors.push('provide exactly one of flow or flows (or specify goal for Lead Agent planning)');
   }
 
-  const evalRes = validateEvalConfig(value.eval, 'eval');
-  errors.push(...evalRes.errors);
+  if (value.eval !== undefined && value.eval !== null) {
+    const evalRes = validateEvalConfig(value.eval, 'eval');
+    errors.push(...evalRes.errors);
+  } else if (!hasGoal) {
+    errors.push('eval must be a plain object (or specify goal for Lead Agent planning)');
+  }
 
   if (value.strategy !== undefined) {
     const s = value.strategy;

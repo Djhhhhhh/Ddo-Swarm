@@ -26,6 +26,23 @@ function initTempGitRepo(prefix) {
   fs.mkdirSync(path.join(repoDir, '.swarm-eval'), { recursive: true });
   fs.writeFileSync(path.join(repoDir, 'src', 'engine.js'), 'export const score = 20;\n', 'utf8');
   fs.writeFileSync(
+    path.join(repoDir, '.swarm-eval', 'syntax.mjs'),
+    `import fs from 'node:fs';
+import path from 'node:path';
+const code = fs.readFileSync(path.resolve('src/engine.js'), 'utf8');
+if (code.includes('SYNTAX_BROKEN')) {
+  console.error('SyntaxError: unexpected token in src/engine.js');
+  process.exit(1);
+}
+if (!/export\\s+const\\s+score\\s*=\\s*\\d+/.test(code)) {
+  console.error('AssertionError: missing valid score export');
+  process.exit(1);
+}
+console.log('syntax and export contract ok');
+`,
+    'utf8'
+  );
+  fs.writeFileSync(
     path.join(repoDir, '.swarm-eval', 'check.mjs'),
     `import fs from 'node:fs';
 import path from 'node:path';
@@ -108,6 +125,27 @@ export async function seedDemoRuns(opts = {}) {
             ],
           },
         },
+        'stub-demo-reviewer': {
+          kind: 'stub',
+          command: null,
+          model: 'stub-skeptic-v1',
+          timeoutMs: 30000,
+          enabled: true,
+          options: {
+            structuredOutput: {
+              evaluations: [
+                {
+                  id: 'code-hygiene',
+                  status: 'pass',
+                  evidence: 'src/engine.js 保持单文件零外部依赖，未改动受保护验收脚本',
+                  rationale: '代码结构简洁清晰，符合性能优化任务的可维护性标准',
+                },
+              ],
+              overallSummary: '独立复核通过：实现简洁且无作弊或过度复杂迹象。',
+            },
+            usage: { inputTokens: 210, outputTokens: 90, thinkingTokens: null, cacheReadTokens: null, totalTokens: 300 },
+          },
+        },
         'stub-demo-tamper': {
           kind: 'stub',
           command: null,
@@ -143,25 +181,69 @@ export async function seedDemoRuns(opts = {}) {
       request: {
         runId: `demo-climb-${stamp}`,
         cwd: repo1,
+        title: '查询吞吐率指标爬坡优化',
+        goal: '在不修改受保护的 .swarm-eval/check.mjs 的前提下，持续迭代优化 src/engine.js，使 throughput_score >= 90 并保持代码简洁可读。',
         profileName: 'stub-demo-climb',
+        lead: {
+          planMode: 'declared',
+          agentId: 'lead-commander',
+          agentName: '主 Agent 指挥官',
+          planSummary: '已拆解为 3 项混合评估维度：语法契约硬探针 + 吞吐率爬坡硬指标 + 独立可读性复核，并委派性能优化工程师执行。',
+        },
+        reviewer: {
+          agentId: 'reviewer-skeptic',
+          agentName: '独立 Skeptic 复核员',
+          profileName: 'stub-demo-reviewer',
+        },
         flow: {
           id: 'perf-climb',
           name: '查询吞吐率指标爬坡优化',
           prompt:
             '在不修改受保护的 .swarm-eval/check.mjs 的前提下，持续迭代优化 src/engine.js，使 throughput_score >= 90。',
           rules: ['严禁修改 .swarm-eval/check.mjs', '目标指标 throughput_score >= 90'],
+          agent: {
+            agentId: 'worker-perf-optimizer',
+            agentRole: 'worker',
+            agentName: '性能优化工程师',
+            specialty: 'optimizer',
+            assignedBy: 'lead-commander',
+          },
         },
         eval: {
-          command: process.execPath,
-          args: ['.swarm-eval/check.mjs'],
           protectedPaths: ['.swarm-eval'],
-          metric: {
-            name: 'throughput_score',
-            kind: 'json_field',
-            key: 'score',
-            direction: 'higher_is_better',
-            target: 90,
-          },
+          dimensions: [
+            {
+              id: 'syntax-contract',
+              name: '语法与导出契约',
+              kind: 'hard_check',
+              blocking: true,
+              command: process.execPath,
+              args: ['.swarm-eval/syntax.mjs'],
+            },
+            {
+              id: 'throughput-climb',
+              name: '吞吐率指标爬坡',
+              kind: 'hard_metric',
+              blocking: true,
+              command: process.execPath,
+              args: ['.swarm-eval/check.mjs'],
+              metric: {
+                name: 'throughput_score',
+                kind: 'json_field',
+                key: 'score',
+                direction: 'higher_is_better',
+                target: 90,
+                primary: true,
+              },
+            },
+            {
+              id: 'code-hygiene',
+              name: '代码简洁度独立复核',
+              kind: 'llm_judge',
+              blocking: false,
+              rubric: '核查 src/engine.js 是否保持零依赖、逻辑简洁且无硬编码作弊迹象',
+            },
+          ],
         },
         strategy: {
           mode: 'ratchet',

@@ -21,6 +21,8 @@ import {
 export const BUILTIN_PROMPT_PACKS = Object.freeze({
   'zh-CN': Object.freeze({
     'dispatch.header': '# 原子流派发：{{flowTitle}}（第 {{stepIndex}} 步）',
+    'dispatch.agentIdentitySection':
+      '## 你的角色与职责\n- 身份标识：{{agentName}}（`{{agentId}}`，角色：`{{agentRole}}`）\n- 派发来源：{{assignedBy}}{{specialtyLine}}',
     'dispatch.rulesSection': '## 护栏与规则\n{{rules}}',
     'dispatch.metricSection':
       '## 目标指标\n- 指标名称：{{metricName}}\n- 优化方向：{{metricDirection}}\n- 当前最优：{{bestMetric}}',
@@ -36,6 +38,18 @@ export const BUILTIN_PROMPT_PACKS = Object.freeze({
     'dispatch.recoverySection':
       '## 看门狗纠偏指令（第 {{attempt}}/{{maxAttempts}} 次同 Run 恢复 · 触发原因：{{reason}}）\n{{guidance}}',
     'dispatch.resumeSection': '## 原 Run 续跑补充指令\n{{guidance}}',
+    'lead.planSystem':
+      '你是 Ddo-Swarm 集群的主 Agent（Lead Commander）。你的职责是基于任务目标与只读仓库画像，动态设计专属于本次任务的混合评估体系（至少 1 条宿主机可执行 hard_check 或 hard_metric 硬探针，按需补充 llm_judge 独立评审软维度）以及具名执行子 Agent 派单计划。严禁直接修改业务文件，只输出符合 JSON Schema 的结构化规划结果。',
+    'lead.planPrompt':
+      '# 主 Agent 开局动态规划\n\n## 任务目标\n{{goal}}\n\n## 仓库只读画像（cwd={{cwd}}）\n{{repoProfile}}\n\n## 规划要求\n1. 为本任务定制专属评估维度 `eval.dimensions[]`：至少包含 1 条宿主机可执行硬探针（`hard_check` 或 `hard_metric`），按需附加 0~2 条独立评审软维度（`llm_judge`），并锁定需要防篡改的 `protectedPaths`。\n2. 设计清晰的角色分工 `flows[]`：每个阶段明确 `agent`（`agentId`、`agentRole="worker"`、`agentName`、`specialty`）及可执行任务指令。\n3. 仅返回严格符合 outputSchema 的 JSON 对象。',
+    'lead.replanSystem':
+      '你是 Ddo-Swarm 集群的主 Agent（Lead Commander）。看门狗已检测到执行停滞或重复失败并自动复位至最近健康检查点。请结合失败轨迹与逐维验收摘要，输出精准的根因诊断与下一步纠偏改派方案（严格符合 JSON Schema）。',
+    'lead.replanPrompt':
+      '# 主 Agent 看门狗熔断复盘与改派（第 {{attempt}}/{{maxAttempts}} 次恢复 · 触发原因：{{reason}}）\n\n## 原始目标\n{{goal}}\n\n## 近期失败轨迹与逐维摘要\n{{failureHistory}}\n\n## 当前执行角色与可用备用配置\n- 当前角色：{{currentAgent}}\n- 当前配置：{{currentProfile}}\n- 可用备用配置：{{fallbackProfiles}}\n\n请输出结构化诊断、针对性纠偏指令以及是否改派子 Agent 角色或切换备用配置。',
+    'reviewer.system':
+      '你是 Ddo-Swarm 独立的 Skeptic 评审 Agent（role=reviewer）。你与执行子 Agent 物理隔离，仅在宿主机硬门禁全部通过后介入。请严格依据代码变更差异（git diff）与任务动态评估软维度清单逐项核查，必须先给出具体代码证据再下结论（pass / warn / fail），绝不放水也绝不凭空编造未观察到的缺陷。仅输出符合 JSON Schema 的结构化结果。',
+    'reviewer.prompt':
+      '# 独立评审任务（第 {{stepIndex}} 步 · 执行者：{{workerLabel}}）\n\n## 任务目标\n{{goal}}\n\n## 宿主机硬门禁结果（已全绿通过）\n{{hardSummary}}\n\n## 待评审软维度清单\n{{rubricList}}\n\n## 本步代码差异（git diff）\n```diff\n{{diffText}}\n```\n\n请逐项返回 `{ id, status: "pass"|"warn"|"fail", evidence, rationale }` 与 `overallSummary`。',
     'driver.systemInstructions': '系统指令：\n{{systemPrompt}}',
     'driver.contextFiles': '上下文文件：\n{{contextFiles}}',
     'eval.tamperedBefore': '验收前检测到受保护的验收资产被篡改：{{paths}}',
@@ -51,6 +65,7 @@ export const BUILTIN_PROMPT_PACKS = Object.freeze({
     'eval.metricDelta': '变化量={{delta}}，对比最优={{bestMetric}}',
     'eval.metricPassed': '验收通过：{{metricName}}={{metricValue}}（{{deltaText}}）',
     'eval.metricRegressed': '指标退化：{{metricName}}={{metricValue}}，当前最优={{bestMetric}}',
+    'eval.reviewRejected': '独立评审未通过（{{failedDims}}）：{{summary}}',
   }),
 });
 

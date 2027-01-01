@@ -17,6 +17,39 @@ export function resolveLedgerPath(overridePath = null) {
 }
 
 /**
+ * Safely parse a nullable JSON text column without throwing on corrupt/missing legacy data.
+ * @param {unknown} raw
+ * @returns {any}
+ */
+function safeJsonParse(raw) {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Idempotently add new nullable columns to existing SQLite tables without touching legacy data.
+ * @param {DatabaseSync} db
+ * @param {string} tableName
+ * @param {Array<[string, string]>} columns
+ */
+function ensureSchemaColumns(db, tableName, columns) {
+  const existing = new Set(
+    /** @type {Array<{ name: string }>} */ (db.prepare(`PRAGMA table_info(${tableName})`).all()).map(
+      (c) => c.name
+    )
+  );
+  for (const [colName, colType] of columns) {
+    if (!existing.has(colName)) {
+      db.exec(`ALTER TABLE ${tableName} ADD COLUMN ${colName} ${colType};`);
+    }
+  }
+}
+
+/**
  * Map a raw SQLite `operator_spans` row to camelCase OperatorSpan + computed metricDelta.
  * @param {Record<string, any>} row
  * @param {number | null} [metricDelta]
@@ -31,6 +64,10 @@ function mapSpanRow(row, metricDelta = null) {
     callId: row.call_id,
     profileName: row.profile_name,
     model: row.model,
+    agentId: row.agent_id ?? null,
+    agentRole: row.agent_role ?? null,
+    agentName: row.agent_name ?? null,
+    assignedBy: row.assigned_by ?? null,
     preTreeSha: row.pre_tree_sha,
     postTreeSha: row.post_tree_sha,
     branchOutcome: row.branch_outcome,
@@ -41,6 +78,7 @@ function mapSpanRow(row, metricDelta = null) {
     durationMs: row.duration_ms,
     totalTokens: row.total_tokens,
     summary: row.summary,
+    evalResults: safeJsonParse(row.eval_results_json),
     createdAt: row.created_at,
   };
 }
@@ -88,6 +126,10 @@ function hydrateRunAndSpans(runRow, spanRows) {
     metricName: runRow.metric_name,
     metricDirection: runRow.metric_direction,
     logPath: runRow.log_path,
+    goal: runRow.goal ?? null,
+    leadAgentId: runRow.lead_agent_id ?? null,
+    evalDimensions: safeJsonParse(runRow.eval_dimensions_json),
+    roster: safeJsonParse(runRow.roster_json),
     startedAt: runRow.started_at,
     finishedAt: runRow.finished_at,
     // Dynamically aggregated (never stored redundantly in `runs`):
@@ -123,7 +165,7 @@ export function openLedger(ledgerPathOverride = null, opts = {}) {
       db.exec('PRAGMA synchronous = NORMAL;');
       db.exec('PRAGMA foreign_keys = ON;');
 
-      // Compact 2-table schema (runs: 12 cols, operator_spans: 18 cols, zero redundant derived columns).
+      // Compact 2-table schema with idempotent nullable column evolution (zero redundant derived columns).
       db.exec(`
         CREATE TABLE IF NOT EXISTS runs (
           run_id TEXT PRIMARY KEY,
@@ -136,6 +178,10 @@ export function openLedger(ledgerPathOverride = null, opts = {}) {
           metric_name TEXT,
           metric_direction TEXT,
           log_path TEXT,
+          goal TEXT,
+          lead_agent_id TEXT,
+          eval_dimensions_json TEXT,
+          roster_json TEXT,
           started_at TEXT NOT NULL,
           finished_at TEXT
         );
@@ -149,6 +195,10 @@ export function openLedger(ledgerPathOverride = null, opts = {}) {
           call_id TEXT NOT NULL,
           profile_name TEXT NOT NULL,
           model TEXT,
+          agent_id TEXT,
+          agent_role TEXT,
+          agent_name TEXT,
+          assigned_by TEXT,
           pre_tree_sha TEXT,
           post_tree_sha TEXT,
           branch_outcome TEXT NOT NULL,
@@ -158,12 +208,27 @@ export function openLedger(ledgerPathOverride = null, opts = {}) {
           duration_ms INTEGER NOT NULL,
           total_tokens INTEGER,
           summary TEXT,
+          eval_results_json TEXT,
           created_at TEXT NOT NULL
         );
 
         CREATE INDEX IF NOT EXISTS idx_spans_run_step
           ON operator_spans(run_id, step_index);
       `);
+
+      ensureSchemaColumns(db, 'runs', [
+        ['goal', 'TEXT'],
+        ['lead_agent_id', 'TEXT'],
+        ['eval_dimensions_json', 'TEXT'],
+        ['roster_json', 'TEXT'],
+      ]);
+      ensureSchemaColumns(db, 'operator_spans', [
+        ['agent_id', 'TEXT'],
+        ['agent_role', 'TEXT'],
+        ['agent_name', 'TEXT'],
+        ['assigned_by', 'TEXT'],
+        ['eval_results_json', 'TEXT'],
+      ]);
     } else {
       db.exec('PRAGMA busy_timeout = 5000;');
     }
@@ -182,8 +247,9 @@ export function openLedger(ledgerPathOverride = null, opts = {}) {
         INSERT INTO runs (
           run_id, cwd, strategy_mode, status, stop_reason,
           initial_tree_sha, best_tree_sha, metric_name, metric_direction,
-          log_path, started_at, finished_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          log_path, goal, lead_agent_id, eval_dimensions_json, roster_json,
+          started_at, finished_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
 
   const reopenRunStmt = readOnly
@@ -196,6 +262,10 @@ export function openLedger(ledgerPathOverride = null, opts = {}) {
             best_tree_sha = ?,
             metric_name = COALESCE(metric_name, ?),
             metric_direction = COALESCE(metric_direction, ?),
+            goal = COALESCE(goal, ?),
+            lead_agent_id = COALESCE(lead_agent_id, ?),
+            eval_dimensions_json = COALESCE(eval_dimensions_json, ?),
+            roster_json = COALESCE(?, roster_json),
             finished_at = NULL
         WHERE run_id = ?
       `);
@@ -204,7 +274,11 @@ export function openLedger(ledgerPathOverride = null, opts = {}) {
     ? null
     : db.prepare(`
         UPDATE runs
-        SET status = ?, stop_reason = ?, best_tree_sha = ?, finished_at = ?
+        SET status = ?,
+            stop_reason = ?,
+            best_tree_sha = ?,
+            roster_json = COALESCE(?, roster_json),
+            finished_at = ?
         WHERE run_id = ?
       `);
 
@@ -213,10 +287,11 @@ export function openLedger(ledgerPathOverride = null, opts = {}) {
     : db.prepare(`
         INSERT INTO operator_spans (
           span_id, run_id, parent_span_id, step_index, flow_id, call_id,
-          profile_name, model, pre_tree_sha, post_tree_sha,
+          profile_name, model, agent_id, agent_role, agent_name, assigned_by,
+          pre_tree_sha, post_tree_sha,
           branch_outcome, verdict_class, metric_value, error_fingerprint,
-          duration_ms, total_tokens, summary, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          duration_ms, total_tokens, summary, eval_results_json, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
 
   const getRunStmt = db.prepare('SELECT * FROM runs WHERE run_id = ?');
@@ -250,6 +325,10 @@ export function openLedger(ledgerPathOverride = null, opts = {}) {
       entry.metricName ?? null,
       entry.metricDirection ?? null,
       entry.logPath ?? null,
+      entry.goal ?? null,
+      entry.leadAgentId ?? null,
+      Array.isArray(entry.evalDimensions) ? JSON.stringify(entry.evalDimensions) : null,
+      Array.isArray(entry.roster) ? JSON.stringify(entry.roster) : null,
       entry.startedAt ?? new Date().toISOString(),
       null
     );
@@ -257,13 +336,17 @@ export function openLedger(ledgerPathOverride = null, opts = {}) {
 
   /**
    * Reopen an existing run in place so resumed steps append under the same runId.
-   * Backfills metric_name/metric_direction when the initial run had none.
+   * Backfills metric_name/metric_direction/eval_dimensions/roster when absent.
    * @param {{
    *   runId: string,
    *   strategyMode: string,
    *   bestTreeSha: string | null,
    *   metricName?: string | null,
    *   metricDirection?: string | null,
+   *   goal?: string | null,
+   *   leadAgentId?: string | null,
+   *   evalDimensions?: import('../contracts/schemas.js').EvalDimensionConfig[] | null,
+   *   roster?: import('../contracts/schemas.js').AgentIdentity[] | null,
    * }} entry
    */
   function recordRunResume(entry) {
@@ -272,6 +355,10 @@ export function openLedger(ledgerPathOverride = null, opts = {}) {
       entry.bestTreeSha ?? null,
       entry.metricName ?? null,
       entry.metricDirection ?? null,
+      entry.goal ?? null,
+      entry.leadAgentId ?? null,
+      Array.isArray(entry.evalDimensions) ? JSON.stringify(entry.evalDimensions) : null,
+      Array.isArray(entry.roster) ? JSON.stringify(entry.roster) : null,
       entry.runId
     );
   }
@@ -290,6 +377,7 @@ export function openLedger(ledgerPathOverride = null, opts = {}) {
       entry.status,
       entry.stopReason ?? null,
       entry.bestTreeSha ?? null,
+      Array.isArray(entry.roster) ? JSON.stringify(entry.roster) : null,
       entry.finishedAt ?? new Date().toISOString(),
       entry.runId
     );
@@ -308,6 +396,10 @@ export function openLedger(ledgerPathOverride = null, opts = {}) {
       span.callId,
       span.profileName,
       span.model ?? null,
+      span.agentId ?? null,
+      span.agentRole ?? null,
+      span.agentName ?? null,
+      span.assignedBy ?? null,
       span.preTreeSha ?? null,
       span.postTreeSha ?? null,
       span.branchOutcome,
@@ -317,6 +409,7 @@ export function openLedger(ledgerPathOverride = null, opts = {}) {
       span.durationMs,
       span.totalTokens ?? null,
       span.summary ?? null,
+      Array.isArray(span.evalResults) ? JSON.stringify(span.evalResults) : null,
       span.createdAt
     );
   }

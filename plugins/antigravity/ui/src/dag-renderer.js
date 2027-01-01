@@ -440,10 +440,11 @@ function triggerNodeReveal(el, delayMs = 0) {
  * and on-hover full causal lineage tracing.
  *
  * @param {HTMLElement} wrapEl
- * @param {{ onSelectSpan?: (spanId: string) => void }} [opts]
+ * @param {{ onSelectSpan?: (spanId: string) => void, onSelectRoot?: () => void }} [opts]
  */
 export function createDagController(wrapEl, opts = {}) {
   const onSelectSpan = typeof opts.onSelectSpan === 'function' ? opts.onSelectSpan : () => {};
+  const onSelectRoot = typeof opts.onSelectRoot === 'function' ? opts.onSelectRoot : () => {};
 
   const svg = svgEl('svg', {
     role: 'img',
@@ -505,7 +506,10 @@ export function createDagController(wrapEl, opts = {}) {
     const activeFocusId = hoveredNodeId;
     if (!activeFocusId || !currentLayout) {
       svg.classList.remove('dag-dimmed');
-      if (rootNodeEl) rootNodeEl.classList.remove('is-causal', 'is-active');
+      if (rootNodeEl) {
+        rootNodeEl.classList.remove('is-causal', 'is-active');
+        rootNodeEl.classList.toggle('selected', selectedSpanId === ROOT_NODE_ID);
+      }
       for (const [id, el] of nodeEls.entries()) {
         el.classList.remove('is-causal', 'is-active');
         el.classList.toggle('selected', id === selectedSpanId);
@@ -523,6 +527,7 @@ export function createDagController(wrapEl, opts = {}) {
     if (rootNodeEl) {
       rootNodeEl.classList.toggle('is-causal', closure.nodes.has(ROOT_NODE_ID));
       rootNodeEl.classList.toggle('is-active', activeFocusId === ROOT_NODE_ID);
+      rootNodeEl.classList.toggle('selected', selectedSpanId === ROOT_NODE_ID);
     }
     for (const [id, el] of nodeEls.entries()) {
       el.classList.toggle('is-causal', closure.nodes.has(id));
@@ -547,10 +552,22 @@ export function createDagController(wrapEl, opts = {}) {
   }
 
   function ensureRootNode(root, animateIn) {
+    const rootTitle = root.label || '主流程';
+    const rootTooltip = `${rootTitle}（初始树 ${root.sha}）· 点击查看完整首轮输入`;
     if (!rootNodeEl) {
-      const g = svgEl('g', { class: 'dag-node-g dag-root-g', 'data-node-id': ROOT_NODE_ID });
+      const g = svgEl('g', {
+        class: 'dag-node-g dag-root-g',
+        'data-node-id': ROOT_NODE_ID,
+        role: 'button',
+        tabindex: '0',
+        'aria-label': rootTooltip,
+      });
       const { x, y } = root;
       const r = ORB_BEZEL_R;
+
+      const tip = svgEl('title', { class: 'dag-root-tooltip' });
+      tip.textContent = rootTooltip;
+      g.appendChild(tip);
 
       g.appendChild(svgEl('circle', { cx: x, cy: y, r: 26, fill: 'url(#aura-accent)', class: 'dag-aura-static' }));
       g.appendChild(
@@ -605,6 +622,7 @@ export function createDagController(wrapEl, opts = {}) {
       g.appendChild(svgEl('circle', { cx: x, cy: y, r: 4, fill: 'var(--accent)' }));
 
       const titleTxt = svgEl('text', {
+        class: 'dag-root-title',
         x,
         y: y - 24,
         'text-anchor': 'middle',
@@ -612,22 +630,31 @@ export function createDagController(wrapEl, opts = {}) {
         'font-weight': 600,
         fill: 'var(--fg)',
       });
-      titleTxt.textContent = '主流程';
+      titleTxt.textContent = rootTitle;
       g.appendChild(titleTxt);
 
-      const shaTxt = svgEl('text', {
-        class: 'dag-root-sha',
+      const subTxt = svgEl('text', {
+        class: 'dag-root-sub',
         x,
         y: y + 32,
         'text-anchor': 'middle',
-        'font-size': 11.5,
-        'font-family': 'monospace',
-        fill: 'var(--fg-muted)',
+        'font-size': 12,
+        'font-weight': 500,
+        fill: 'var(--accent)',
       });
-      shaTxt.textContent = root.sha;
-      g.appendChild(shaTxt);
+      subTxt.textContent = '首轮输入';
+      g.appendChild(subTxt);
 
       g.appendChild(svgEl('circle', { cx: x, cy: y, r: 28, fill: 'transparent' }));
+      g.addEventListener('click', () => {
+        onSelectRoot();
+      });
+      g.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter' || ev.key === ' ') {
+          ev.preventDefault();
+          onSelectRoot();
+        }
+      });
       g.addEventListener('mouseenter', () => {
         hoveredNodeId = ROOT_NODE_ID;
         applyCausalState();
@@ -640,9 +667,14 @@ export function createDagController(wrapEl, opts = {}) {
       rootNodeEl = g;
       if (animateIn) triggerNodeReveal(g, 0);
     } else {
-      const shaTxt = rootNodeEl.querySelector('.dag-root-sha');
-      if (shaTxt && shaTxt.textContent !== root.sha) {
-        shaTxt.textContent = root.sha;
+      rootNodeEl.setAttribute('aria-label', rootTooltip);
+      const tip = rootNodeEl.querySelector('.dag-root-tooltip');
+      if (tip && tip.textContent !== rootTooltip) {
+        tip.textContent = rootTooltip;
+      }
+      const titleTxt = rootNodeEl.querySelector('.dag-root-title');
+      if (titleTxt && titleTxt.textContent !== rootTitle) {
+        titleTxt.textContent = rootTitle;
       }
     }
   }

@@ -17,8 +17,16 @@ import { renderPromptTemplate, resolvePromptCatalog } from '../prompts/catalog.j
 import { createDriverRegistry } from '../provider/registry.js';
 import { generateId } from '../runner/run-once.js';
 import { captureSnapshot, ensureGitRepo, restoreSnapshot } from '../snapshot/git-snap.js';
-import { computeProtectedDigests } from '../verifier/eval-gate.js';
+import { computeProtectedDigests, resolvePrimaryMetricConfig } from '../verifier/eval-gate.js';
 import { executeAtomicFlowStep } from './atomic-flow.js';
+import {
+  DEFAULT_LEAD_AGENT_ID,
+  DEFAULT_LEAD_AGENT_NAME,
+  buildRunRoster,
+  resolveWorkerIdentity,
+  runLeadPlan,
+  runLeadReplan,
+} from './lead-agent.js';
 
 /**
  * Check whether an objective metric target has been reached.
@@ -201,15 +209,27 @@ export async function runFlow(opts) {
   const resetToBest = normalizedReq.resetToBest === true;
   const defaultProfileName = normalizedReq.profileName ?? config.activeProfile;
   const defaultModel = normalizedReq.model ?? null;
-  const flows = normalizedReq.flows ? normalizedReq.flows : [/** @type {any} */ (normalizedReq.flow)];
+  const providedFlows = normalizedReq.flows
+    ? normalizedReq.flows
+    : normalizedReq.flow
+      ? [/** @type {any} */ (normalizedReq.flow)]
+      : null;
+  const providedEval = normalizedReq.eval ?? null;
+  const leadCfg = normalizedReq.lead ?? null;
+  const reviewerCfg = normalizedReq.reviewer ?? null;
   const fallbackProfiles = Array.isArray(normalizedReq.strategy?.fallbackProfiles)
     ? [...normalizedReq.strategy.fallbackProfiles]
     : [];
 
-  // Validate all referenced profiles (primary, stage overrides, and fallback profiles) upfront.
+  // Validate all referenced profiles (primary, lead, reviewer, stage overrides, dimension reviewers, fallbackProfiles) upfront.
   const profilesToValidate = new Set([defaultProfileName, ...fallbackProfiles]);
-  for (const fl of flows) {
+  if (leadCfg?.profileName) profilesToValidate.add(leadCfg.profileName);
+  if (reviewerCfg?.profileName) profilesToValidate.add(reviewerCfg.profileName);
+  for (const fl of providedFlows ?? []) {
     profilesToValidate.add(fl.profileName ?? defaultProfileName);
+  }
+  for (const dim of providedEval?.dimensions ?? []) {
+    if (dim.profileName) profilesToValidate.add(dim.profileName);
   }
   for (const pName of profilesToValidate) {
     const p = config.profiles?.[pName];
@@ -242,25 +262,10 @@ export async function runFlow(opts) {
   const promptTemplates = /** @type {any} */ (resolvedPrompts.data).templates;
 
   const enableSnapshot = normalizedReq.enableSnapshot !== false;
-  const evalCfg = normalizedReq.eval;
-  const metricCfg = evalCfg.metric ?? null;
-  const strategy = {
-    mode: normalizedReq.strategy?.mode ?? 'ratchet',
-    windowSize: normalizedReq.strategy?.windowSize ?? DEFAULT_WINDOW_SIZE,
-    maxSteps: normalizedReq.strategy?.maxSteps ?? DEFAULT_FLOW_MAX_STEPS,
-    timeboxMs: normalizedReq.strategy?.timeboxMs ?? DEFAULT_FLOW_TIMEBOX_MS,
-    maxConsecutiveSameError:
-      normalizedReq.strategy?.maxConsecutiveSameError ?? DEFAULT_MAX_CONSECUTIVE_SAME_ERROR,
-    maxNoChangeSteps: normalizedReq.strategy?.maxNoChangeSteps ?? DEFAULT_MAX_NO_CHANGE_STEPS,
-    maxRecoveryAttempts:
-      normalizedReq.strategy?.maxRecoveryAttempts ?? DEFAULT_MAX_RECOVERY_ATTEMPTS,
-    fallbackProfiles,
-    stopOnPass:
-      normalizedReq.strategy?.stopOnPass !== undefined
-        ? normalizedReq.strategy.stopOnPass
-        : !metricCfg,
-    reuseSession: normalizedReq.strategy?.reuseSession ?? false,
-  };
+  const needsLeadPlan =
+    Boolean(normalizedReq.goal) &&
+    leadCfg?.planMode !== 'disabled' &&
+    (!providedFlows || !providedEval || leadCfg?.planMode === 'auto');
 
   /** @type {ReturnType<typeof openLedger> | null} */
   let ledger = null;
@@ -323,7 +328,7 @@ export async function runFlow(opts) {
     }
   }
 
-  // Pre-flight Git check & baseline snapshot.
+  // Pre-flight Git check & baseline snapshot (read-only capture before Lead planning).
   /** @type {string | null} */
   let initialTreeSha = null;
   /** @type {string | null} */
@@ -367,6 +372,156 @@ export async function runFlow(opts) {
     resumeBaselineTreeSha = existingBundle.run.bestTreeSha ?? initialTreeSha;
   }
 
+  const runId = resumeRunId ?? normalizedReq.runId ?? generateId('run');
+  const registry = opts.registry ?? createDriverRegistry();
+  const eventLog = createEventLog(config.logDir, runId);
+
+  // Phase A: Lead Agent pre-run dynamic planning (when --goal / auto planning is requested).
+  /** @type {import('../contracts/schemas.js').AtomicFlowSpec[]} */
+  let flows = providedFlows ?? [];
+  /** @type {import('../contracts/schemas.js').EvalConfig} */
+  let evalCfg = /** @type {any} */ (providedEval);
+  /** @type {import('../contracts/schemas.js').AgentIdentity | null} */
+  let leadAgent = null;
+  /** @type {import('../contracts/schemas.js').AgentIdentity[]} */
+  let roster = [];
+  /** @type {string | null} */
+  let runTitle = normalizedReq.title ?? null;
+  /** @type {string | null} */
+  let runGoal = normalizedReq.goal ?? existingBundle?.run?.goal ?? null;
+  /** @type {string | null} */
+  let leadPlanSummary = leadCfg?.planSummary ?? null;
+
+  if (needsLeadPlan && !existingBundle) {
+    const planRes = await runLeadPlan({
+      config,
+      runId,
+      goal: /** @type {string} */ (normalizedReq.goal),
+      cwd: normalizedReq.cwd,
+      leadConfig: leadCfg,
+      reviewerConfig: reviewerCfg,
+      existingFlows: providedFlows,
+      existingEval: providedEval,
+      defaultProfileName,
+      defaultModel,
+      promptTemplates,
+      signal: opts.signal ?? null,
+      registry,
+      eventLog,
+    });
+    if (!planRes.ok || !planRes.plan) {
+      closeLedgerQuietly();
+      return planRes.envelope;
+    }
+    flows = planRes.plan.flows;
+    evalCfg = planRes.plan.eval;
+    leadAgent = planRes.plan.leadAgent;
+    roster = planRes.plan.roster;
+    runTitle = runTitle ?? planRes.plan.title;
+    leadPlanSummary = planRes.plan.planSummary;
+  } else {
+    if (leadCfg && leadCfg.planMode !== 'disabled') {
+      leadAgent = {
+        agentId: leadCfg.agentId ?? DEFAULT_LEAD_AGENT_ID,
+        agentRole: 'lead',
+        agentName: leadCfg.agentName ?? DEFAULT_LEAD_AGENT_NAME,
+        specialty: 'planner-commander',
+        assignedBy: 'user',
+      };
+    } else if (existingBundle?.run?.leadAgentId) {
+      const priorLead = Array.isArray(existingBundle.run.roster)
+        ? existingBundle.run.roster.find((r) => r.agentId === existingBundle.run.leadAgentId)
+        : null;
+      leadAgent = priorLead ?? {
+        agentId: existingBundle.run.leadAgentId,
+        agentRole: 'lead',
+        agentName: DEFAULT_LEAD_AGENT_NAME,
+        specialty: 'planner-commander',
+        assignedBy: 'user',
+      };
+    }
+
+    if (!evalCfg && existingBundle?.run?.evalDimensions) {
+      evalCfg = { dimensions: existingBundle.run.evalDimensions };
+    }
+    if (!evalCfg || flows.length === 0) {
+      closeLedgerQuietly();
+      return createEnvelope(
+        RESPONSE_CODES.INVALID_REQUEST,
+        'flow and eval are required when Lead Agent planning is disabled or skipped',
+        { runId }
+      );
+    }
+
+    roster = buildRunRoster({
+      leadAgent,
+      flows,
+      evalConfig: evalCfg,
+      reviewerConfig: reviewerCfg,
+      declaredRoster: leadCfg?.roster ?? existingBundle?.run?.roster ?? null,
+    });
+
+    if (leadAgent && !existingBundle) {
+      const summary =
+        leadPlanSummary ??
+        `已按 ${leadAgent.agentName} 声明式方案载入 ${evalCfg.dimensions?.length ?? 1} 项评估维度与 ${flows.length} 个执行阶段`;
+      leadPlanSummary = summary;
+      eventLog.append('lead_plan', 'flow', {
+        runId,
+        leadAgent,
+        profileName: leadCfg?.profileName ?? defaultProfileName,
+        model: leadCfg?.model ?? defaultModel,
+        title: runTitle ?? flows[0]?.name ?? flows[0]?.id ?? runId,
+        planSummary: summary,
+        roster,
+        flowIds: flows.map((f) => f.id),
+        evalDimensions: Array.isArray(evalCfg.dimensions) ? evalCfg.dimensions : null,
+        declared: true,
+      });
+    }
+  }
+
+  // Validate any dynamic profile names produced by Lead Agent before entering execution loop.
+  const dynamicProfiles = new Set();
+  for (const fl of flows) {
+    if (fl.profileName) dynamicProfiles.add(fl.profileName);
+  }
+  for (const dim of evalCfg.dimensions ?? []) {
+    if (dim.profileName) dynamicProfiles.add(dim.profileName);
+  }
+  for (const pName of dynamicProfiles) {
+    const p = config.profiles?.[pName];
+    if (!p || p.enabled === false) {
+      closeLedgerQuietly();
+      return createEnvelope(
+        RESPONSE_CODES.LEAD_PLAN_INVALID,
+        `Lead Agent plan referenced unavailable profile: ${pName}`,
+        { runId, profileName: pName }
+      );
+    }
+  }
+
+  const primaryMetricInfo = resolvePrimaryMetricConfig(evalCfg);
+  const metricCfg = primaryMetricInfo?.metric ?? null;
+  const evalDimensions = Array.isArray(evalCfg.dimensions) ? evalCfg.dimensions : null;
+  const strategy = {
+    mode: normalizedReq.strategy?.mode ?? 'ratchet',
+    windowSize: normalizedReq.strategy?.windowSize ?? DEFAULT_WINDOW_SIZE,
+    maxSteps: normalizedReq.strategy?.maxSteps ?? DEFAULT_FLOW_MAX_STEPS,
+    timeboxMs: normalizedReq.strategy?.timeboxMs ?? DEFAULT_FLOW_TIMEBOX_MS,
+    maxConsecutiveSameError:
+      normalizedReq.strategy?.maxConsecutiveSameError ?? DEFAULT_MAX_CONSECUTIVE_SAME_ERROR,
+    maxNoChangeSteps: normalizedReq.strategy?.maxNoChangeSteps ?? DEFAULT_MAX_NO_CHANGE_STEPS,
+    maxRecoveryAttempts:
+      normalizedReq.strategy?.maxRecoveryAttempts ?? DEFAULT_MAX_RECOVERY_ATTEMPTS,
+    fallbackProfiles,
+    stopOnPass:
+      normalizedReq.strategy?.stopOnPass !== undefined
+        ? normalizedReq.strategy.stopOnPass
+        : !metricCfg,
+    reuseSession: normalizedReq.strategy?.reuseSession ?? false,
+  };
+
   // Compute baseline SHA-256 digests for protected eval assets (after optional resetToBest).
   /** @type {Map<string, string> | null} */
   let beforeDigests = null;
@@ -381,10 +536,6 @@ export async function runFlow(opts) {
     }
   }
 
-  const runId = resumeRunId ?? normalizedReq.runId ?? generateId('run');
-  const registry = opts.registry ?? createDriverRegistry();
-  const eventLog = createEventLog(config.logDir, runId);
-
   /** @type {import('../contracts/schemas.js').OperatorSpan[]} */
   const spans = existingBundle ? [...existingBundle.spans] : [];
   const maxExistingStep = spans.reduce((m, s) => Math.max(m, s.stepIndex), 0);
@@ -393,6 +544,18 @@ export async function runFlow(opts) {
   const stageProgress = existingBundle
     ? hydrateStageProgress(spans, flows)
     : { stageIdx: 0, finalStageKept: false };
+
+  // Hydrate per-dimension best metrics from previously kept spans on resume.
+  /** @type {Map<string, number>} */
+  const bestDimMetrics = new Map();
+  for (const sp of spans) {
+    if (sp.branchOutcome !== 'keep' || !Array.isArray(sp.evalResults)) continue;
+    for (const dr of sp.evalResults) {
+      if (typeof dr.metricValue === 'number' && Number.isFinite(dr.metricValue)) {
+        bestDimMetrics.set(dr.id, dr.metricValue);
+      }
+    }
+  }
 
   let bestTreeSha = resumeBaselineTreeSha;
   /** @type {number | null} */
@@ -414,6 +577,8 @@ export async function runFlow(opts) {
   let recoveryAttempts = 0;
   /** @type {string | null} */
   let activeRecoveryProfile = null;
+  /** @type {import('../contracts/schemas.js').AgentIdentity | null} */
+  let activeRecoveryAgent = null;
   /** @type {{ attempt: number, maxAttempts: number, reason: string, guidance: string } | null} */
   let pendingRecoveryContext = null;
   let pendingIsResumedStep = Boolean(existingBundle);
@@ -429,6 +594,10 @@ export async function runFlow(opts) {
         bestTreeSha,
         metricName: metricCfg?.name ?? null,
         metricDirection: metricCfg?.direction ?? null,
+        goal: runGoal,
+        leadAgentId: leadAgent?.agentId ?? null,
+        evalDimensions,
+        roster,
       });
     } else {
       ledger.recordRunStart({
@@ -439,6 +608,10 @@ export async function runFlow(opts) {
         metricName: metricCfg?.name ?? null,
         metricDirection: metricCfg?.direction ?? null,
         logPath: eventLog.logPath,
+        goal: runGoal,
+        leadAgentId: leadAgent?.agentId ?? null,
+        evalDimensions,
+        roster,
       });
     }
   } catch (err) {
@@ -463,6 +636,9 @@ export async function runFlow(opts) {
       guidance: pendingResumeGuidance,
       strategy,
       flowIds: flows.map((f) => f.id),
+      leadAgent,
+      roster,
+      evalDimensions,
       enableSnapshot,
       promptLocale,
     });
@@ -470,6 +646,12 @@ export async function runFlow(opts) {
     eventLog.append('flow_start', 'flow', {
       runId,
       cwd: normalizedReq.cwd,
+      title: runTitle,
+      goal: runGoal,
+      leadAgent,
+      leadPlanSummary,
+      roster,
+      evalDimensions,
       strategy,
       flowIds: flows.map((f) => f.id),
       initialTreeSha,
@@ -505,6 +687,8 @@ export async function runFlow(opts) {
       }
 
       const flowSpec = flows[Math.min(stageIdx, flows.length - 1)];
+      const workerAgent =
+        activeRecoveryAgent ?? resolveWorkerIdentity(flowSpec, leadAgent?.agentId ?? 'user-spec');
       const stepRecoveryCtx = pendingRecoveryContext;
       const stepIsResumed = pendingIsResumedStep;
       const stepResumeGuidance = pendingResumeGuidance;
@@ -518,6 +702,11 @@ export async function runFlow(opts) {
         stepIndex,
         flowSpec,
         evalConfig: evalCfg,
+        primaryMetric: metricCfg,
+        workerAgent,
+        leadAgentId: leadAgent?.agentId ?? null,
+        runGoal: runGoal ?? flowSpec.prompt,
+        reviewerConfig: reviewerCfg,
         cwd: normalizedReq.cwd,
         defaultProfileName,
         defaultModel,
@@ -526,6 +715,7 @@ export async function runFlow(opts) {
         enableSnapshot,
         beforeDigests,
         bestMetric,
+        bestDimMetrics,
         lastFeedback,
         lastVerdictClass,
         recoveryContext: stepRecoveryCtx,
@@ -579,6 +769,13 @@ export async function runFlow(opts) {
         keptInThisInvocation += 1;
         bestTreeSha = stepRes.postTreeSha ?? bestTreeSha;
         if (verdict.metricValue !== null) bestMetric = verdict.metricValue;
+        if (Array.isArray(verdict.dimensionResults)) {
+          for (const dr of verdict.dimensionResults) {
+            if (typeof dr.metricValue === 'number' && Number.isFinite(dr.metricValue)) {
+              bestDimMetrics.set(dr.id, dr.metricValue);
+            }
+          }
+        }
         bestSpanId = spanId;
         currentParentSpanId = spanId;
         windowPending = 0;
@@ -589,6 +786,7 @@ export async function runFlow(opts) {
 
         if (stageIdx < flows.length - 1) {
           stageIdx += 1;
+          activeRecoveryAgent = null;
         } else {
           finalStageKept = true;
           if (isMetricTargetReached(bestMetric, metricCfg)) {
@@ -641,6 +839,12 @@ export async function runFlow(opts) {
 
       const effectiveStepProfile =
         invokeData.profileName ?? activeRecoveryProfile ?? (flowSpec.profileName ?? defaultProfileName);
+      const stepWorkerAgent = stepRes.workerAgent ?? workerAgent;
+      const workerTokens = invokeData.usage?.totalTokens ?? null;
+      const combinedTokens =
+        workerTokens !== null || (stepRes.reviewTokens ?? 0) > 0
+          ? (workerTokens ?? 0) + (stepRes.reviewTokens ?? 0)
+          : null;
 
       /** @type {import('../contracts/schemas.js').OperatorSpan} */
       const span = {
@@ -652,6 +856,10 @@ export async function runFlow(opts) {
         callId: stepRes.callId,
         profileName: effectiveStepProfile,
         model: invokeData.model ?? (activeRecoveryProfile ? null : (flowSpec.model ?? defaultModel)),
+        agentId: stepWorkerAgent.agentId,
+        agentRole: stepWorkerAgent.agentRole,
+        agentName: stepWorkerAgent.agentName,
+        assignedBy: stepWorkerAgent.assignedBy ?? null,
         preTreeSha: stepRes.preTreeSha,
         postTreeSha: stepRes.postTreeSha,
         branchOutcome,
@@ -659,8 +867,9 @@ export async function runFlow(opts) {
         metricValue: verdict.metricValue,
         errorFingerprint: verdict.errorFingerprint,
         durationMs: stepRes.durationMs,
-        totalTokens: invokeData.usage?.totalTokens ?? null,
+        totalTokens: combinedTokens,
         summary: verdict.summary,
+        evalResults: verdict.dimensionResults ?? null,
         createdAt: new Date().toISOString(),
       };
 
@@ -670,6 +879,9 @@ export async function runFlow(opts) {
         spanId,
         parentSpanId: parentForThisStep,
         stepIndex,
+        agentId: stepWorkerAgent.agentId,
+        agentRole: stepWorkerAgent.agentRole,
+        agentName: stepWorkerAgent.agentName,
         branchOutcome,
         verdictClass: verdict.verdictClass,
         bestTreeSha,
@@ -703,11 +915,82 @@ export async function runFlow(opts) {
             activeRecoveryProfile = toProfile;
           }
 
-          const guidance = buildRecoveryGuidance(reason, {
+          let guidance = buildRecoveryGuidance(reason, {
             driverWarning: stepRes.driverWarning ?? null,
             fromProfile,
             toProfile,
           });
+          let replanDiagnosis = null;
+          let toAgent = stepWorkerAgent;
+
+          // Lead Agent escalation replan (with guaranteed deterministic fallback).
+          if (leadAgent && leadCfg?.replanOnWatchdog !== false) {
+            const replanRes = await runLeadReplan({
+              config,
+              runId,
+              goal: runGoal ?? flowSpec.prompt,
+              cwd: normalizedReq.cwd,
+              leadAgent,
+              leadConfig: leadCfg,
+              defaultProfileName,
+              defaultModel,
+              attempt: recoveryAttempts,
+              maxAttempts: strategy.maxRecoveryAttempts,
+              reason,
+              recentSpans: spans,
+              currentAgent: stepWorkerAgent,
+              currentProfile: fromProfile,
+              fallbackProfiles: strategy.fallbackProfiles,
+              promptTemplates,
+              signal: opts.signal ?? null,
+              registry,
+              eventLog,
+            });
+
+            if (replanRes.ok) {
+              replanDiagnosis = replanRes.diagnosis;
+              guidance = `${replanRes.diagnosis}\n${replanRes.guidance}`;
+              if (replanRes.nextProfileName) {
+                toProfile = replanRes.nextProfileName;
+                activeRecoveryProfile = toProfile;
+              }
+              if (replanRes.nextAgent) {
+                toAgent = replanRes.nextAgent;
+                activeRecoveryAgent = replanRes.nextAgent;
+                if (!roster.some((r) => r.agentId === toAgent.agentId)) {
+                  roster = [...roster, toAgent];
+                }
+              }
+              eventLog.append('lead_replan', replanRes.callId ?? 'flow', {
+                attempt: recoveryAttempts,
+                maxAttempts: strategy.maxRecoveryAttempts,
+                reason,
+                leadAgent,
+                diagnosis: replanDiagnosis,
+                guidance: replanRes.guidance,
+                fromAgentId: stepWorkerAgent.agentId,
+                toAgentId: toAgent.agentId,
+                toAgentName: toAgent.agentName,
+                fromProfile,
+                toProfile,
+                fallbackUsed: false,
+              });
+            } else {
+              eventLog.append('lead_replan', replanRes.callId ?? 'flow', {
+                attempt: recoveryAttempts,
+                maxAttempts: strategy.maxRecoveryAttempts,
+                reason,
+                leadAgent,
+                fromAgentId: stepWorkerAgent.agentId,
+                toAgentId: toAgent.agentId,
+                fromProfile,
+                toProfile,
+                fallbackUsed: true,
+                fallbackReason: replanRes.error ?? 'replan failed',
+              });
+            }
+          }
+
           pendingRecoveryContext = {
             attempt: recoveryAttempts,
             maxAttempts: strategy.maxRecoveryAttempts,
@@ -722,6 +1005,8 @@ export async function runFlow(opts) {
             pathologyFlags: diag.pathologyFlags,
             fromProfile,
             toProfile,
+            fromAgentId: stepWorkerAgent.agentId,
+            toAgentId: toAgent.agentId,
             parentSpanId: bestSpanId,
             guidance,
           });
@@ -781,6 +1066,7 @@ export async function runFlow(opts) {
       status: finalStatus,
       stopReason,
       bestTreeSha,
+      roster,
     });
 
     const hydrated = ledger.getRunWithSpans(runId);
@@ -800,6 +1086,12 @@ export async function runFlow(opts) {
 
     return createEnvelope(finalCode, finalMessage, {
       ...(hydrated ? hydrated.run : { runId, status: finalStatus, stopReason, bestTreeSha }),
+      title: runTitle,
+      goal: runGoal,
+      leadAgent,
+      leadPlanSummary,
+      roster,
+      evalDimensions,
       spans: hydrated ? hydrated.spans : spans,
       logPath: eventLog.logPath,
       ledgerPath: ledger.ledgerPath,

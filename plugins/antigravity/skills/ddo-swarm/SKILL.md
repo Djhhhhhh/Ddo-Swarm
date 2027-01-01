@@ -1,11 +1,11 @@
 ---
 name: ddo-swarm
 description: >-
-  在 Antigravity 中发起、续跑与复盘 Ddo-Swarm 自主运行：目标优先零底层配置启动
-  `ddo-swarm flow`（15 秒只读勘察自动推导 eval 与默认策略，仅在需求未对齐或无法定义
-  eval 时向用户追问），支持看门狗熔断后基于原 `runId` 原地续跑（`--resume`），打开
-  交互式单页 Ddo-Swarm 实时观测台（自动同步、分支 Pipeline DAG、单次运行 4 维评估点阵、
-  单步三角色审计与角色过滤事件流），并诊断失败或防篡改隔离节点。每当用户想要运行、续跑、
+  在 Antigravity 中发起、续跑与复盘 Ddo-Swarm 自主运行：支持主 Agent（`--goal`）开局动态设计
+  混合分层评估体系与具名角色派单，或 15 秒只读勘察构造声明式 spec 启动 `ddo-swarm flow`，
+  支持看门狗熔断后主 Agent 复盘改派与基于原 `runId` 原地续跑（`--resume`），打开交互式单页
+  Ddo-Swarm 实时观测台（自动同步、主 Agent 分支 Pipeline DAG、按任务动态生成的 N 维混合评估点阵、
+  四角色审计明细与角色过滤事件流），并诊断失败或防篡改隔离节点。每当用户想要运行、续跑、
   查看或审计 Ddo-Swarm 自主迭代闭环时激活。
 ---
 
@@ -28,8 +28,9 @@ description: >-
    - 需求存在**重大业务方向歧义**（不同理解会导致产出方向完全相反，单测全绿但结果不是用户要的）；
    - 从项目现状**完全无法自动推导或构造客观可执行的 `eval` 验收标准**。
    - 触发追问时，仅用大白话问 1～2 个最关键的业务/验收问题，不夹带任何引擎内部参数名。
-4. **静默落盘临时 spec 并立即启动 + 打开观测台**：
-   - 默认使用中文编写任务描述与护栏规则，写入临时 flow spec JSON（例如 `/tmp/ddo-swarm-task.flow.json`），执行 `ddo-swarm flow --spec <path> --json`（全局已链接时直接用 `ddo-swarm`，否则使用 `node <Ddo-Swarm-repo>/bin/ddo-swarm.js flow ...`）。
+4. **启动方式（主 Agent 动态规划或声明式 Spec）并立即打开观测台**：
+   - **主 Agent 原生动态规划（推荐）**：直接执行 `ddo-swarm flow --goal "<任务目标>" --cwd <repo> --json`（可按需附加 `--lead-profile` / `--reviewer-profile`），由引擎内主 Agent 基于只读仓库画像动态生成专属评估维度 `eval.dimensions[]`（宿主机硬探针 + 按需独立评审软维度）与具名执行子 Agent 派单计划。
+   - **声明式 Spec 启动**：若已明确构造多维硬探针与角色花名册，写入临时 flow spec JSON（含 `lead`、`flows[].agent`、`eval.dimensions[]`），执行 `ddo-swarm flow --spec <path> --json`（全局已链接时直接用 `ddo-swarm`，否则使用 `node <Ddo-Swarm-repo>/bin/ddo-swarm.js flow ...`）。
    - 立即调用 `open_dashboard`，在侧栏打开原生观测台——运行期间每 1 秒静默自动同步，空闲时每 3 秒监听新运行。
 
 ## 2. 看门狗熔断与原 Run 原地续跑（铁律：禁止新建同名 Run）
@@ -54,6 +55,6 @@ description: >-
 
 ## 3. 复盘与审计已有运行
 
-- 调用 `open_dashboard`（`{}` 或 `{ "runId": "<id>" }`）打开单页原生观测台（顶栏运行切换器、分支 Pipeline DAG、单次运行 4 维评估点阵、单步三角色审计明细、启动配置与子 Agent 谱系、角色标签事件流）。
+- 调用 `open_dashboard`（`{}` 或 `{ "runId": "<id>" }`）打开单页原生观测台（顶栏运行切换器、主 Agent 根节点分支 Pipeline DAG、按任务动态生成的 N 维混合评估点阵、四角色花名册与步骤逐维评审明细、四角色过滤事件流）。
 - 回答运行如何创建、某一步为何被回退/纠偏/续跑或整体评估健康度时，调用 `get_overview` 或 `get_run_detail`。
 - 严禁凭空编造运行历史或指标。若 `hasLedger` 为 `false`，引导用户说出本次任务目标，由本技能自动勘察并直接发起真实 `ddo-swarm flow`。

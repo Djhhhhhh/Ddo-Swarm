@@ -31,8 +31,10 @@ const USAGE_TEXT = `Usage:
     [--context-file <path>...] [--cwd <dir>] [--log-dir <dir>]
     [--timeout <ms>] [--json]
 
-  ddo-swarm flow --spec <flow.json|->
+  ddo-swarm flow (--goal <text> | --spec <flow.json|->)
     [--resume <runId>] [--reset-to-best] [--guidance <text>]
+    [--lead-profile <name>] [--lead-model <model>] [--no-lead-replan]
+    [--reviewer-profile <name>] [--reviewer-model <model>]
     [--profile <name>] [--model <model>] [--cwd <dir>] [--config <path>]
     [--log-dir <dir>] [--ledger <path>] [--max-steps <n>] [--timebox <ms>]
     [--strategy ratchet|window] [--window-size <n>]
@@ -602,6 +604,16 @@ function formatFlowText(env) {
   const lines = [
     `[${env.code}] ${env.message} run=${d.runId} status=${d.status} reason=${d.stopReason ?? '—'} steps=${d.totalSteps ?? 0} kept=${d.keptCount ?? 0} reset=${d.resetCount ?? 0}`,
   ];
+  if (d.leadAgent) {
+    lines.push(`Lead Agent: ${d.leadAgent.agentName} (${d.leadAgent.agentId})`);
+  }
+  if (Array.isArray(d.evalDimensions) && d.evalDimensions.length > 0) {
+    lines.push(
+      `Eval dimensions (${d.evalDimensions.length}): ${d.evalDimensions
+        .map((dim) => `${dim.name}[${dim.kind}]`)
+        .join(', ')}`
+    );
+  }
   if (d.bestTreeSha) lines.push(`Best tree: ${d.bestTreeSha.slice(0, 12)}`);
   if (d.bestMetric !== null && d.bestMetric !== undefined) {
     lines.push(`Best metric (${d.metricName ?? 'metric'}): ${d.bestMetric}`);
@@ -635,21 +647,46 @@ function formatInspectText(env) {
       `Repo: ${r.cwd}  tree=${r.initialTreeSha?.slice(0, 8) ?? '—'} -> ${r.bestTreeSha?.slice(0, 8) ?? '—'}`,
       `Stats: steps=${r.totalSteps} kept=${r.keptCount} reset=${r.resetCount} waste=${(r.wasteRatio * 100).toFixed(1)}% bestMetric=${r.bestMetric ?? '—'}`,
     ];
-    for (const s of d.spans ?? []) {
+    if (r.leadAgentId) {
+      lines.push(`Lead: ${r.leadAgentId}`);
+    }
+    if (Array.isArray(r.evalDimensions) && r.evalDimensions.length > 0) {
       lines.push(
-        `  #${s.stepIndex} ${s.spanId} (parent=${s.parentSpanId ?? 'root'}) [${s.branchOutcome}] ${s.verdictClass} metric=${s.metricValue ?? '—'} ${s.durationMs}ms`
+        `Dimensions (${r.evalDimensions.length}): ${r.evalDimensions
+          .map((dim) => `${dim.name}[${dim.kind}]`)
+          .join(', ')}`
+      );
+    }
+    for (const s of d.spans ?? []) {
+      const roleTag = s.agentName ? ` agent=${s.agentName}(${s.agentRole ?? 'worker'})` : '';
+      lines.push(
+        `  #${s.stepIndex} ${s.spanId} (parent=${s.parentSpanId ?? 'root'})${roleTag} [${s.branchOutcome}] ${s.verdictClass} metric=${s.metricValue ?? '—'} ${s.durationMs}ms`
       );
     }
     return lines.join('\n');
   }
   const s = d.span;
-  return [
+  const lines = [
     `Span: ${s.spanId} (run=${s.runId} step=#${s.stepIndex} parent=${s.parentSpanId ?? 'root'})`,
     `Flow: ${s.flowId} call=${s.callId} profile=${s.profileName}${s.model ? ` model=${s.model}` : ''}`,
+  ];
+  if (s.agentId || s.agentName) {
+    lines.push(
+      `Agent: ${s.agentName ?? s.agentId} (${s.agentId ?? '—'} / ${s.agentRole ?? 'worker'})${s.assignedBy ? ` assignedBy=${s.assignedBy}` : ''}`
+    );
+  }
+  lines.push(
     `Tree: ${s.preTreeSha ?? '—'} -> ${s.postTreeSha ?? '—'}`,
     `Verdict: ${s.verdictClass} -> ${s.branchOutcome} metric=${s.metricValue ?? '—'} delta=${s.metricDelta ?? '—'}`,
-    `Summary: ${s.summary ?? '—'}`,
-  ].join('\n');
+    `Summary: ${s.summary ?? '—'}`
+  );
+  if (Array.isArray(s.evalResults) && s.evalResults.length > 0) {
+    lines.push('Dimensions:');
+    for (const dr of s.evalResults) {
+      lines.push(`  - ${dr.name} [${dr.kind}]: ${dr.status}${dr.summary ? ` (${dr.summary})` : ''}`);
+    }
+  }
+  return lines.join('\n');
 }
 
 /**
@@ -659,7 +696,7 @@ function formatInspectText(env) {
  */
 async function handleFlow(rest) {
   const asJsonRaw = rest.includes('--json');
-  const boolFlags = new Set(['no-snapshot', 'reset-to-best', 'json', 'help']);
+  const boolFlags = new Set(['no-snapshot', 'reset-to-best', 'no-lead-replan', 'json', 'help']);
   const arrayFlags = new Set(['fallback-profile']);
   let parsed;
   try {
@@ -678,51 +715,57 @@ async function handleFlow(rest) {
   if (flags.help) {
     return emit(createEnvelope(RESPONSE_CODES.OK, USAGE_TEXT.trim(), null), asJson, (e) => e.message);
   }
-  if (flags.spec === undefined) {
+  if (flags.spec === undefined && flags.goal === undefined) {
     return emit(
-      createEnvelope(RESPONSE_CODES.CLI_USAGE_ERROR, 'flow requires --spec <flow.json|->', null),
+      createEnvelope(
+        RESPONSE_CODES.CLI_USAGE_ERROR,
+        'flow requires --spec <flow.json|-> or --goal <text>',
+        null
+      ),
       asJson,
       formatFlowText
     );
   }
 
-  let rawSpecText = '';
-  if (flags.spec === '-') {
-    rawSpecText = await readStdinText();
-  } else {
-    const specPath = path.resolve(flags.spec);
-    if (!fs.existsSync(specPath)) {
+  /** @type {Record<string, any>} */
+  let specObj = {};
+  if (flags.spec !== undefined) {
+    let rawSpecText = '';
+    if (flags.spec === '-') {
+      rawSpecText = await readStdinText();
+    } else {
+      const specPath = path.resolve(flags.spec);
+      if (!fs.existsSync(specPath)) {
+        return emit(
+          createEnvelope(RESPONSE_CODES.FILE_NOT_FOUND, `spec file not found: ${specPath}`, {
+            path: specPath,
+          }),
+          asJson,
+          formatFlowText
+        );
+      }
+      rawSpecText = fs.readFileSync(specPath, 'utf8');
+    }
+
+    try {
+      const decoded = JSON.parse(rawSpecText);
+      if (!isPlainObject(decoded)) {
+        return emit(
+          createEnvelope(RESPONSE_CODES.INVALID_REQUEST, '--spec JSON must be an object', null),
+          asJson,
+          formatFlowText
+        );
+      }
+      specObj = decoded;
+    } catch (err) {
       return emit(
-        createEnvelope(RESPONSE_CODES.FILE_NOT_FOUND, `spec file not found: ${specPath}`, {
-          path: specPath,
+        createEnvelope(RESPONSE_CODES.INVALID_REQUEST, 'failed to parse --spec JSON', {
+          reason: err instanceof Error ? err.message : String(err),
         }),
         asJson,
         formatFlowText
       );
     }
-    rawSpecText = fs.readFileSync(specPath, 'utf8');
-  }
-
-  /** @type {Record<string, any>} */
-  let specObj;
-  try {
-    const decoded = JSON.parse(rawSpecText);
-    if (!isPlainObject(decoded)) {
-      return emit(
-        createEnvelope(RESPONSE_CODES.INVALID_REQUEST, '--spec JSON must be an object', null),
-        asJson,
-        formatFlowText
-      );
-    }
-    specObj = decoded;
-  } catch (err) {
-    return emit(
-      createEnvelope(RESPONSE_CODES.INVALID_REQUEST, 'failed to parse --spec JSON', {
-        reason: err instanceof Error ? err.message : String(err),
-      }),
-      asJson,
-      formatFlowText
-    );
   }
 
   const hasInvalidRawStrategy =
@@ -780,8 +823,36 @@ async function handleFlow(rest) {
           ? undefined
           : process.cwd();
 
+  const hasLeadOverrides =
+    flags['lead-profile'] !== undefined ||
+    flags['lead-model'] !== undefined ||
+    Boolean(flags['no-lead-replan']);
+  const leadPatch = hasLeadOverrides
+    ? {
+        ...(isPlainObject(specObj.lead) ? specObj.lead : {}),
+        ...(flags['lead-profile'] !== undefined ? { profileName: flags['lead-profile'] } : {}),
+        ...(flags['lead-model'] !== undefined ? { model: flags['lead-model'] } : {}),
+        ...(flags['no-lead-replan'] ? { replanOnWatchdog: false } : {}),
+      }
+    : specObj.lead;
+
+  const hasReviewerOverrides =
+    flags['reviewer-profile'] !== undefined || flags['reviewer-model'] !== undefined;
+  const reviewerPatch = hasReviewerOverrides
+    ? {
+        ...(isPlainObject(specObj.reviewer) ? specObj.reviewer : {}),
+        ...(flags['reviewer-profile'] !== undefined
+          ? { profileName: flags['reviewer-profile'] }
+          : {}),
+        ...(flags['reviewer-model'] !== undefined ? { model: flags['reviewer-model'] } : {}),
+      }
+    : specObj.reviewer;
+
   const flowRequest = {
     ...specObj,
+    ...(flags.goal !== undefined ? { goal: flags.goal } : {}),
+    ...(leadPatch !== undefined ? { lead: leadPatch } : {}),
+    ...(reviewerPatch !== undefined ? { reviewer: reviewerPatch } : {}),
     ...(effectiveResumeId ? { resumeRunId: effectiveResumeId } : {}),
     ...(flags['reset-to-best'] ? { resetToBest: true } : {}),
     ...(flags.guidance !== undefined ? { resumeGuidance: flags.guidance } : {}),

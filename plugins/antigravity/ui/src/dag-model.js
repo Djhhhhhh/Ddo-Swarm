@@ -35,6 +35,7 @@ export function verdictLabel(v) {
   if (v === 'PASS') return '验收通过';
   if (v === 'METRIC_REGRESSED') return '指标退化';
   if (v === 'ASSERT_FAILED') return '断言失败';
+  if (v === 'REVIEW_REJECTED') return '独立评审未过';
   if (v === 'ENV_OR_COMPILE_BROKEN') return '语法/环境错';
   if (v === 'REWARD_HACKING_SUSPECTED') return '篡改验收资产';
   return v || '—';
@@ -224,20 +225,37 @@ export function computeDagLayout(run, spans = [], activeStep = null) {
 
     let topLabel;
     let subLabel;
+    const shortAgent =
+      typeof item.agentName === 'string' && item.agentName.trim()
+        ? item.agentName.trim().slice(0, 10)
+        : null;
     if (isInFlight) {
       const phaseShort =
-        item.phase === 'evaluating' ? '验收中' : item.phase === 'deciding' ? '染色中' : '执行中';
+        item.phase === 'reviewing'
+          ? '评审中'
+          : item.phase === 'evaluating'
+            ? '验收中'
+            : item.phase === 'deciding'
+              ? '染色中'
+              : '执行中';
       topLabel = `#${item.stepIndex} · ${phaseShort}`;
-      subLabel = item.phaseLabel || '子 Agent 执行中';
+      subLabel = shortAgent ? `${shortAgent} · ${phaseShort}` : (item.phaseLabel || '子 Agent 执行中');
     } else {
-      topLabel = item.metricValue != null ? `#${item.stepIndex} · ${item.metricValue}` : `#${item.stepIndex}`;
+      topLabel =
+        item.metricValue != null
+          ? `#${item.stepIndex} · ${item.metricValue}`
+          : shortAgent
+            ? `#${item.stepIndex} · ${shortAgent}`
+            : `#${item.stepIndex}`;
       if (taintRole === 'TAMPER_QUARANTINED') {
         subLabel = '作弊拦截';
       } else if (taintRole === 'WINNING_SPINE') {
         subLabel =
           item.metricDelta != null
             ? `主干 ${item.metricDelta >= 0 ? '+' : ''}${item.metricDelta}`
-            : '主干保留';
+            : shortAgent && item.metricValue != null
+              ? `${shortAgent} · 保留`
+              : '主干保留';
       } else if (taintRole === 'WINDOW_HOLD') {
         subLabel = item.onWinningSpine ? '暂存→主干' : '窗口暂存';
       } else if (taintRole === 'PROPAGATED_FAIL') {
@@ -386,6 +404,11 @@ export function computeDagLayout(run, spans = [], activeStep = null) {
   const width = Math.ceil(Math.max(260, maxRight + 28));
   const height = Math.ceil(Math.max(140, maxBottom + 14));
 
+  const leadName =
+    typeof run?.leadAgent?.agentName === 'string' && run.leadAgent.agentName.trim()
+      ? run.leadAgent.agentName.trim()
+      : null;
+
   return {
     runId: run?.runId ?? '',
     width,
@@ -394,6 +417,8 @@ export function computeDagLayout(run, spans = [], activeStep = null) {
       id: ROOT_NODE_ID,
       x: padX,
       y: padY,
+      hasLead: Boolean(leadName),
+      label: leadName ?? '直连启动',
       sha: shortSha(run?.initialTreeSha),
     },
     nodes,

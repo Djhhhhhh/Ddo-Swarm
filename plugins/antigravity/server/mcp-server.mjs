@@ -139,6 +139,8 @@ const TOOLS = [
           type: 'string',
           enum: [
             'all',
+            'lead_plan',
+            'lead_replan',
             'flow_start',
             'flow_resume',
             'watchdog_recovery',
@@ -147,6 +149,7 @@ const TOOLS = [
             'call_end',
             'span_snapshot',
             'span_eval',
+            'span_review',
             'span_decision',
             'flow_end',
           ],

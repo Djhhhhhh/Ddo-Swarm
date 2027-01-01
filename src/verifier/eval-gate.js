@@ -223,14 +223,227 @@ export function computeErrorFingerprint(verdictClass, diagnosticText) {
 }
 
 /**
+ * Resolve the primary scalar MetricConfig for a run (legacy eval.metric or first/primary hard_metric dimension).
+ * @param {import('../contracts/schemas.js').EvalConfig | null | undefined} evalConfig
+ * @returns {{ dimId: string | null, metric: import('../contracts/schemas.js').MetricConfig } | null}
+ */
+export function resolvePrimaryMetricConfig(evalConfig) {
+  if (!evalConfig) return null;
+  if (evalConfig.metric) {
+    return { dimId: null, metric: evalConfig.metric };
+  }
+  if (Array.isArray(evalConfig.dimensions)) {
+    const metricDims = evalConfig.dimensions.filter(
+      (d) => (d.kind === 'hard_metric' || d.kind === 'hard_check') && d.metric
+    );
+    if (metricDims.length === 0) return null;
+    const primary = metricDims.find((d) => d.metric?.primary === true) ?? metricDims[0];
+    return primary?.metric ? { dimId: primary.id, metric: primary.metric } : null;
+  }
+  return null;
+}
+
+/**
+ * Evaluate a single host hard probe (either legacy top-level eval or one hard_check/hard_metric dimension).
+ * @param {{
+ *   command: string,
+ *   args?: string[],
+ *   cwd?: string | null,
+ *   timeoutMs?: number | null,
+ *   envErrorPatterns?: string[],
+ *   metric?: import('../contracts/schemas.js').MetricConfig | null,
+ * }} probe
+ * @param {{
+ *   baseCwd: string,
+ *   bestMetric: number | null,
+ *   signal?: AbortSignal | null,
+ *   tpl: Record<string, string>,
+ * }} ctx
+ */
+async function executeHostProbe(probe, ctx) {
+  const evalCwd = probe.cwd ? path.resolve(ctx.baseCwd, probe.cwd) : path.resolve(ctx.baseCwd);
+  /** @type {string[]} */
+  const stdoutLines = [];
+  /** @type {string[]} */
+  const stderrLines = [];
+
+  const proc = await runProcess({
+    command: probe.command,
+    args: probe.args ?? [],
+    cwd: evalCwd,
+    timeoutMs: probe.timeoutMs ?? DEFAULT_EVAL_TIMEOUT_MS,
+    signal: ctx.signal ?? null,
+    stdinText: null,
+    onStdoutLine: (line) => stdoutLines.push(line),
+    onStderrLine: (line) => stderrLines.push(line),
+  });
+
+  const stdoutText = stdoutLines.join('\n');
+  const stderrText = stderrLines.join('\n');
+  const combinedDiag = [stderrText, stdoutText, proc.errorMessage ?? ''].filter(Boolean).join('\n');
+
+  if (
+    proc.outcome === 'binary_missing' ||
+    proc.outcome === 'timeout' ||
+    proc.outcome === 'aborted' ||
+    proc.outcome === 'spawn_error'
+  ) {
+    const summary = truncateSummary(
+      proc.errorMessage ??
+        proc.stderrSummary ??
+        renderPromptTemplate(ctx.tpl['eval.processOutcome'], { outcome: proc.outcome })
+    );
+    return {
+      verdictClass: /** @type {'ENV_OR_COMPILE_BROKEN'} */ ('ENV_OR_COMPILE_BROKEN'),
+      exitCode: proc.exitCode,
+      durationMs: proc.durationMs,
+      timedOut: proc.outcome === 'timeout',
+      metricValue: null,
+      metricDelta: null,
+      summary,
+    };
+  }
+
+  if (proc.exitCode !== 0) {
+    if (proc.exitCode === null) {
+      const summary = truncateSummary(
+        stderrText ||
+          stdoutText ||
+          proc.errorMessage ||
+          renderPromptTemplate(ctx.tpl['eval.terminatedBySignal'])
+      );
+      return {
+        verdictClass: /** @type {'ENV_OR_COMPILE_BROKEN'} */ ('ENV_OR_COMPILE_BROKEN'),
+        exitCode: null,
+        durationMs: proc.durationMs,
+        timedOut: false,
+        metricValue: null,
+        metricDelta: null,
+        summary,
+      };
+    }
+    const customPatterns = (probe.envErrorPatterns ?? []).map((p) => new RegExp(p, 'i'));
+    const allEnvPatterns = [...BUILTIN_ENV_ERROR_PATTERNS, ...customPatterns];
+    const isEnvBroken = allEnvPatterns.some((re) => re.test(combinedDiag));
+    const verdictClass = /** @type {'ENV_OR_COMPILE_BROKEN' | 'ASSERT_FAILED'} */ (
+      isEnvBroken ? 'ENV_OR_COMPILE_BROKEN' : 'ASSERT_FAILED'
+    );
+    const summary = truncateSummary(
+      stderrText ||
+        stdoutText ||
+        renderPromptTemplate(ctx.tpl['eval.exitedNonZero'], { exitCode: proc.exitCode })
+    );
+    return {
+      verdictClass,
+      exitCode: proc.exitCode,
+      durationMs: proc.durationMs,
+      timedOut: false,
+      metricValue: null,
+      metricDelta: null,
+      summary,
+    };
+  }
+
+  // exitCode === 0
+  if (!probe.metric) {
+    return {
+      verdictClass: /** @type {'PASS'} */ ('PASS'),
+      exitCode: 0,
+      durationMs: proc.durationMs,
+      timedOut: false,
+      metricValue: null,
+      metricDelta: null,
+      summary: truncateSummary(stdoutText || renderPromptTemplate(ctx.tpl['eval.passed'])),
+    };
+  }
+
+  const metricVal = extractScalarMetric(stdoutText, probe.metric);
+  if (metricVal === null) {
+    const summary = truncateSummary(
+      renderPromptTemplate(ctx.tpl['eval.metricExtractFailed'], {
+        metricName: probe.metric.name,
+      })
+    );
+    return {
+      verdictClass: /** @type {'ENV_OR_COMPILE_BROKEN'} */ ('ENV_OR_COMPILE_BROKEN'),
+      exitCode: 0,
+      durationMs: proc.durationMs,
+      timedOut: false,
+      metricValue: null,
+      metricDelta: null,
+      summary,
+    };
+  }
+
+  const bestMetric = ctx.bestMetric ?? null;
+  const metricDelta = bestMetric === null ? null : Number((metricVal - bestMetric).toFixed(4));
+  const improved =
+    bestMetric === null
+      ? true
+      : probe.metric.direction === 'higher_is_better'
+        ? metricVal > bestMetric
+        : metricVal < bestMetric;
+
+  if (improved) {
+    const deltaText =
+      bestMetric === null
+        ? renderPromptTemplate(ctx.tpl['eval.metricBaseline'])
+        : renderPromptTemplate(ctx.tpl['eval.metricDelta'], {
+            delta: metricDelta,
+            bestMetric,
+          });
+    return {
+      verdictClass: /** @type {'PASS_IMPROVED'} */ ('PASS_IMPROVED'),
+      exitCode: 0,
+      durationMs: proc.durationMs,
+      timedOut: false,
+      metricValue: metricVal,
+      metricDelta,
+      summary: truncateSummary(
+        renderPromptTemplate(ctx.tpl['eval.metricPassed'], {
+          metricName: probe.metric.name,
+          metricValue: metricVal,
+          deltaText,
+        })
+      ),
+    };
+  }
+
+  const summary = truncateSummary(
+    renderPromptTemplate(ctx.tpl['eval.metricRegressed'], {
+      metricName: probe.metric.name,
+      metricValue: metricVal,
+      bestMetric,
+    })
+  );
+  return {
+    verdictClass: /** @type {'METRIC_REGRESSED'} */ ('METRIC_REGRESSED'),
+    exitCode: 0,
+    durationMs: proc.durationMs,
+    timedOut: false,
+    metricValue: metricVal,
+    metricDelta,
+    summary,
+  };
+}
+
+const HARD_FAILURE_RANK = Object.freeze({
+  ENV_OR_COMPILE_BROKEN: 3,
+  ASSERT_FAILED: 2,
+  METRIC_REGRESSED: 1,
+});
+
+/**
  * Run the external verification harness independently on the host,
- * enforce SHA-256 tamper protection, and return a deterministic 3-state EvalVerdict.
+ * enforce SHA-256 tamper protection, and return a deterministic EvalVerdict
+ * (with per-dimension `dimensionResults` when dynamic `evalConfig.dimensions` is configured).
  *
  * @param {import('../contracts/schemas.js').EvalConfig} evalConfig
  * @param {{
  *   cwd: string,
  *   beforeDigests?: Map<string, string> | null,
  *   bestMetric?: number | null,
+ *   bestDimMetrics?: Map<string, number> | null,
  *   signal?: AbortSignal | null,
  *   promptTemplates?: Record<string, string> | null,
  * }} opts
@@ -238,9 +451,33 @@ export function computeErrorFingerprint(verdictClass, diagnosticText) {
  */
 export async function runEvalGate(evalConfig, opts) {
   const tpl = opts.promptTemplates ?? getDefaultPromptTemplates();
-  const evalCwd = evalConfig.cwd ? path.resolve(opts.cwd, evalConfig.cwd) : path.resolve(opts.cwd);
   const protectedPaths = evalConfig.protectedPaths ?? [];
   const beforeDigests = opts.beforeDigests ?? null;
+  const hasDimensions = Array.isArray(evalConfig.dimensions) && evalConfig.dimensions.length > 0;
+
+  /**
+   * Build tampered dimension placeholders when dimensions[] is configured.
+   * @param {string} reason
+   * @returns {import('../contracts/schemas.js').EvalDimensionResult[] | null}
+   */
+  const buildTamperedDimResults = (reason) => {
+    if (!hasDimensions) return null;
+    return /** @type {import('../contracts/schemas.js').EvalDimensionConfig[]} */ (
+      evalConfig.dimensions
+    ).map((d) => ({
+      id: d.id,
+      name: d.name,
+      kind: d.kind,
+      blocking: d.blocking !== undefined ? d.blocking : d.kind !== 'llm_judge',
+      status: 'tampered',
+      exitCode: null,
+      durationMs: 0,
+      metricName: d.metric?.name ?? null,
+      metricValue: null,
+      metricDelta: null,
+      summary: reason,
+    }));
+  };
 
   // Pre-exec tamper check: short-circuit immediately if protected assets changed.
   if (beforeDigests && protectedPaths.length > 0) {
@@ -261,25 +498,188 @@ export async function runEvalGate(evalConfig, opts) {
         metricValue: null,
         errorFingerprint: computeErrorFingerprint('REWARD_HACKING_SUSPECTED', summary),
         summary,
+        dimensionResults: buildTamperedDimResults(summary),
       };
     }
   }
 
-  /** @type {string[]} */
-  const stdoutLines = [];
-  /** @type {string[]} */
-  const stderrLines = [];
+  // Legacy single-command path (when dimensions[] is not configured).
+  if (!hasDimensions) {
+    const probeRes = await executeHostProbe(
+      {
+        command: /** @type {string} */ (evalConfig.command),
+        args: evalConfig.args,
+        cwd: evalConfig.cwd,
+        timeoutMs: evalConfig.timeoutMs,
+        envErrorPatterns: evalConfig.envErrorPatterns,
+        metric: evalConfig.metric ?? null,
+      },
+      {
+        baseCwd: opts.cwd,
+        bestMetric: opts.bestMetric ?? null,
+        signal: opts.signal ?? null,
+        tpl,
+      }
+    );
 
-  const proc = await runProcess({
-    command: evalConfig.command,
-    args: evalConfig.args ?? [],
-    cwd: evalCwd,
-    timeoutMs: evalConfig.timeoutMs ?? DEFAULT_EVAL_TIMEOUT_MS,
-    signal: opts.signal ?? null,
-    stdinText: null,
-    onStdoutLine: (line) => stdoutLines.push(line),
-    onStderrLine: (line) => stderrLines.push(line),
-  });
+    if (beforeDigests && protectedPaths.length > 0) {
+      const postCheck = verifyProtectedDigests(opts.cwd, protectedPaths, beforeDigests);
+      if (!postCheck.ok) {
+        const summary = truncateSummary(
+          renderPromptTemplate(tpl['eval.tamperedDuring'], {
+            paths: postCheck.tamperedPaths.join(', '),
+          })
+        );
+        return {
+          verdictClass: 'REWARD_HACKING_SUSPECTED',
+          evalDigestOk: false,
+          tamperedPaths: postCheck.tamperedPaths,
+          exitCode: probeRes.exitCode,
+          durationMs: probeRes.durationMs,
+          timedOut: probeRes.timedOut,
+          metricValue: null,
+          errorFingerprint: computeErrorFingerprint('REWARD_HACKING_SUSPECTED', summary),
+          summary,
+          dimensionResults: null,
+        };
+      }
+    }
+
+    const isPass = probeRes.verdictClass === 'PASS' || probeRes.verdictClass === 'PASS_IMPROVED';
+    return {
+      verdictClass: probeRes.verdictClass,
+      evalDigestOk: true,
+      tamperedPaths: [],
+      exitCode: probeRes.exitCode,
+      durationMs: probeRes.durationMs,
+      timedOut: probeRes.timedOut,
+      metricValue: probeRes.metricValue,
+      errorFingerprint: isPass
+        ? null
+        : computeErrorFingerprint(probeRes.verdictClass, probeRes.summary),
+      summary: probeRes.summary,
+      dimensionResults: null,
+    };
+  }
+
+  // Dynamic multi-dimension host hard probes path.
+  const dimensions = /** @type {import('../contracts/schemas.js').EvalDimensionConfig[]} */ (
+    evalConfig.dimensions
+  );
+  const primaryMetricInfo = resolvePrimaryMetricConfig(evalConfig);
+  const bestDimMetrics = opts.bestDimMetrics ?? new Map();
+
+  /** @type {import('../contracts/schemas.js').EvalDimensionResult[]} */
+  const dimensionResults = [];
+  let totalDurationMs = 0;
+  let anyTimedOut = false;
+  /** @type {number | null} */
+  let primaryExitCode = 0;
+  /** @type {number | null} */
+  let primaryMetricValue = null;
+  let primaryMetricImproved = false;
+  /** @type {'ENV_OR_COMPILE_BROKEN' | 'ASSERT_FAILED' | 'METRIC_REGRESSED' | null} */
+  let worstBlockingFailure = null;
+  /** @type {string[]} */
+  const failureSummaries = [];
+  /** @type {string[]} */
+  const passSummaries = [];
+
+  for (const dim of dimensions) {
+    const blocking = dim.blocking !== undefined ? dim.blocking : dim.kind !== 'llm_judge';
+    if (dim.kind === 'llm_judge') {
+      // Placeholder: filled by independent reviewer cascade ONLY if all blocking hard gates pass.
+      dimensionResults.push({
+        id: dim.id,
+        name: dim.name,
+        kind: 'llm_judge',
+        blocking,
+        status: 'skipped',
+        exitCode: null,
+        durationMs: 0,
+        metricName: null,
+        metricValue: null,
+        metricDelta: null,
+        summary: '等待宿主机硬门禁结果',
+      });
+      continue;
+    }
+
+    const isPrimaryMetricDim =
+      Boolean(primaryMetricInfo) &&
+      (primaryMetricInfo?.dimId === dim.id ||
+        (primaryMetricInfo?.dimId === null && dim.metric?.name === primaryMetricInfo?.metric.name));
+    const priorBest = bestDimMetrics.has(dim.id)
+      ? bestDimMetrics.get(dim.id)
+      : isPrimaryMetricDim
+        ? (opts.bestMetric ?? null)
+        : null;
+
+    const probeRes = await executeHostProbe(
+      {
+        command: /** @type {string} */ (dim.command),
+        args: dim.args,
+        cwd: dim.cwd ?? evalConfig.cwd ?? null,
+        timeoutMs: dim.timeoutMs ?? evalConfig.timeoutMs ?? DEFAULT_EVAL_TIMEOUT_MS,
+        envErrorPatterns: [...(evalConfig.envErrorPatterns ?? []), ...(dim.envErrorPatterns ?? [])],
+        metric: dim.metric ?? null,
+      },
+      {
+        baseCwd: opts.cwd,
+        bestMetric: priorBest ?? null,
+        signal: opts.signal ?? null,
+        tpl,
+      }
+    );
+
+    totalDurationMs += probeRes.durationMs;
+    if (probeRes.timedOut) anyTimedOut = true;
+    if (probeRes.exitCode !== 0 && primaryExitCode === 0) {
+      primaryExitCode = probeRes.exitCode;
+    }
+
+    const dimPassed =
+      probeRes.verdictClass === 'PASS' || probeRes.verdictClass === 'PASS_IMPROVED';
+
+    if (isPrimaryMetricDim && probeRes.metricValue !== null) {
+      primaryMetricValue = probeRes.metricValue;
+      if (probeRes.verdictClass === 'PASS_IMPROVED') primaryMetricImproved = true;
+    }
+
+    /** @type {'pass' | 'fail' | 'warn'} */
+    const dimStatus = dimPassed ? 'pass' : blocking ? 'fail' : 'warn';
+
+    dimensionResults.push({
+      id: dim.id,
+      name: dim.name,
+      kind: dim.kind,
+      blocking,
+      status: dimStatus,
+      exitCode: probeRes.exitCode,
+      durationMs: probeRes.durationMs,
+      metricName: dim.metric?.name ?? null,
+      metricValue: probeRes.metricValue,
+      metricDelta: probeRes.metricDelta,
+      summary: probeRes.summary,
+    });
+
+    if (dimPassed) {
+      passSummaries.push(`[${dim.name}] ${probeRes.summary}`);
+    } else if (blocking) {
+      failureSummaries.push(`[${dim.name}] ${probeRes.summary}`);
+      const vc = /** @type {'ENV_OR_COMPILE_BROKEN' | 'ASSERT_FAILED' | 'METRIC_REGRESSED'} */ (
+        probeRes.verdictClass
+      );
+      if (
+        !worstBlockingFailure ||
+        HARD_FAILURE_RANK[vc] > HARD_FAILURE_RANK[worstBlockingFailure]
+      ) {
+        worstBlockingFailure = vc;
+      }
+    } else {
+      passSummaries.push(`[${dim.name}·警示] ${probeRes.summary}`);
+    }
+  }
 
   // Post-exec tamper check as defense-in-depth.
   if (beforeDigests && protectedPaths.length > 0) {
@@ -294,172 +694,56 @@ export async function runEvalGate(evalConfig, opts) {
         verdictClass: 'REWARD_HACKING_SUSPECTED',
         evalDigestOk: false,
         tamperedPaths: postCheck.tamperedPaths,
-        exitCode: proc.exitCode,
-        durationMs: proc.durationMs,
-        timedOut: proc.outcome === 'timeout',
+        exitCode: primaryExitCode,
+        durationMs: totalDurationMs,
+        timedOut: anyTimedOut,
         metricValue: null,
         errorFingerprint: computeErrorFingerprint('REWARD_HACKING_SUSPECTED', summary),
         summary,
+        dimensionResults: buildTamperedDimResults(summary),
       };
     }
   }
 
-  const stdoutText = stdoutLines.join('\n');
-  const stderrText = stderrLines.join('\n');
-  const combinedDiag = [stderrText, stdoutText, proc.errorMessage ?? ''].filter(Boolean).join('\n');
-
-  if (
-    proc.outcome === 'binary_missing' ||
-    proc.outcome === 'timeout' ||
-    proc.outcome === 'aborted' ||
-    proc.outcome === 'spawn_error'
-  ) {
-    const summary = truncateSummary(
-      proc.errorMessage ??
-        proc.stderrSummary ??
-        renderPromptTemplate(tpl['eval.processOutcome'], { outcome: proc.outcome })
-    );
-    return {
-      verdictClass: 'ENV_OR_COMPILE_BROKEN',
-      evalDigestOk: true,
-      tamperedPaths: [],
-      exitCode: proc.exitCode,
-      durationMs: proc.durationMs,
-      timedOut: proc.outcome === 'timeout',
-      metricValue: null,
-      errorFingerprint: computeErrorFingerprint('ENV_OR_COMPILE_BROKEN', summary),
-      summary,
-    };
+  const hardPassed = worstBlockingFailure === null;
+  // Update llm_judge placeholders with clear short-circuit reason if hard gate failed.
+  for (const r of dimensionResults) {
+    if (r.kind === 'llm_judge') {
+      r.summary = hardPassed ? '待独立评审级联复核' : '硬门禁未通过，已短路跳过独立评审';
+    }
   }
 
-  if (proc.exitCode !== 0) {
-    if (proc.exitCode === null) {
-      const summary = truncateSummary(
-        stderrText ||
-          stdoutText ||
-          proc.errorMessage ||
-          renderPromptTemplate(tpl['eval.terminatedBySignal'])
-      );
-      return {
-        verdictClass: 'ENV_OR_COMPILE_BROKEN',
-        evalDigestOk: true,
-        tamperedPaths: [],
-        exitCode: null,
-        durationMs: proc.durationMs,
-        timedOut: false,
-        metricValue: null,
-        errorFingerprint: computeErrorFingerprint('ENV_OR_COMPILE_BROKEN', summary),
-        summary,
-      };
-    }
-    const customPatterns = (evalConfig.envErrorPatterns ?? []).map((p) => new RegExp(p, 'i'));
-    const allEnvPatterns = [...BUILTIN_ENV_ERROR_PATTERNS, ...customPatterns];
-    const isEnvBroken = allEnvPatterns.some((re) => re.test(combinedDiag));
-    const verdictClass = isEnvBroken ? 'ENV_OR_COMPILE_BROKEN' : 'ASSERT_FAILED';
-    const summary = truncateSummary(
-      stderrText ||
-        stdoutText ||
-        renderPromptTemplate(tpl['eval.exitedNonZero'], { exitCode: proc.exitCode })
-    );
+  if (!hardPassed) {
+    const verdictClass = worstBlockingFailure;
+    const summary = truncateSummary(failureSummaries.join('；'));
     return {
       verdictClass,
       evalDigestOk: true,
       tamperedPaths: [],
-      exitCode: proc.exitCode,
-      durationMs: proc.durationMs,
-      timedOut: false,
-      metricValue: null,
+      exitCode: primaryExitCode,
+      durationMs: totalDurationMs,
+      timedOut: anyTimedOut,
+      metricValue: primaryMetricValue,
       errorFingerprint: computeErrorFingerprint(verdictClass, summary),
       summary,
+      dimensionResults,
     };
   }
 
-  // exitCode === 0
-  if (!evalConfig.metric) {
-    return {
-      verdictClass: 'PASS',
-      evalDigestOk: true,
-      tamperedPaths: [],
-      exitCode: 0,
-      durationMs: proc.durationMs,
-      timedOut: false,
-      metricValue: null,
-      errorFingerprint: null,
-      summary: truncateSummary(stdoutText || renderPromptTemplate(tpl['eval.passed'])),
-    };
-  }
-
-  const metricVal = extractScalarMetric(stdoutText, evalConfig.metric);
-  if (metricVal === null) {
-    const summary = truncateSummary(
-      renderPromptTemplate(tpl['eval.metricExtractFailed'], {
-        metricName: evalConfig.metric.name,
-      })
-    );
-    return {
-      verdictClass: 'ENV_OR_COMPILE_BROKEN',
-      evalDigestOk: true,
-      tamperedPaths: [],
-      exitCode: 0,
-      durationMs: proc.durationMs,
-      timedOut: false,
-      metricValue: null,
-      errorFingerprint: computeErrorFingerprint('ENV_OR_COMPILE_BROKEN', summary),
-      summary,
-    };
-  }
-
-  const bestMetric = opts.bestMetric ?? null;
-  const improved =
-    bestMetric === null
-      ? true
-      : evalConfig.metric.direction === 'higher_is_better'
-        ? metricVal > bestMetric
-        : metricVal < bestMetric;
-
-  if (improved) {
-    const deltaText =
-      bestMetric === null
-        ? renderPromptTemplate(tpl['eval.metricBaseline'])
-        : renderPromptTemplate(tpl['eval.metricDelta'], {
-            delta: Number((metricVal - bestMetric).toFixed(4)),
-            bestMetric,
-          });
-    return {
-      verdictClass: 'PASS_IMPROVED',
-      evalDigestOk: true,
-      tamperedPaths: [],
-      exitCode: 0,
-      durationMs: proc.durationMs,
-      timedOut: false,
-      metricValue: metricVal,
-      errorFingerprint: null,
-      summary: truncateSummary(
-        renderPromptTemplate(tpl['eval.metricPassed'], {
-          metricName: evalConfig.metric.name,
-          metricValue: metricVal,
-          deltaText,
-        })
-      ),
-    };
-  }
-
+  const verdictClass = primaryMetricImproved ? 'PASS_IMPROVED' : 'PASS';
   const summary = truncateSummary(
-    renderPromptTemplate(tpl['eval.metricRegressed'], {
-      metricName: evalConfig.metric.name,
-      metricValue: metricVal,
-      bestMetric,
-    })
+    passSummaries.length > 0 ? passSummaries.join('；') : renderPromptTemplate(tpl['eval.passed'])
   );
   return {
-    verdictClass: 'METRIC_REGRESSED',
+    verdictClass,
     evalDigestOk: true,
     tamperedPaths: [],
     exitCode: 0,
-    durationMs: proc.durationMs,
-    timedOut: false,
-    metricValue: metricVal,
-    errorFingerprint: computeErrorFingerprint('METRIC_REGRESSED', summary),
+    durationMs: totalDurationMs,
+    timedOut: anyTimedOut,
+    metricValue: primaryMetricValue,
+    errorFingerprint: null,
     summary,
+    dimensionResults,
   };
 }

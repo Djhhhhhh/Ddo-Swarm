@@ -398,32 +398,47 @@
     }
 
     .hero-goal-block {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
       max-width: 78ch;
     }
     .hero-goal-summary {
       margin: 0;
       font-size: 13px;
-      line-height: 1.7;
+      line-height: 1.68;
       color: var(--fg-sub);
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
     }
-    .hero-goal-expanded {
-      padding: 14px 0 10px;
-      border-top: 1px solid var(--line-soft);
-      border-bottom: 1px solid var(--line-soft);
+
+    /* Root node first-round input drawer sections (unboxed editorial) */
+    .root-goal-banner {
+      padding: 2px 0 2px 14px;
+      border-left: 2px solid var(--accent);
       display: flex;
       flex-direction: column;
-      gap: 16px;
+      gap: 4px;
     }
-    .hero-spec-sublabel {
+    .root-section-label {
       font-size: 11.5px;
       font-weight: 700;
-      letter-spacing: 0.05em;
+      letter-spacing: 0.04em;
       text-transform: uppercase;
       color: var(--fg-muted);
-      margin-bottom: 8px;
+    }
+    .root-goal-banner .root-section-label {
+      color: var(--accent);
+    }
+    .root-plan-block {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--line-soft);
+    }
+    .root-plan-block:last-child {
+      padding-bottom: 0;
+      border-bottom: none;
     }
 
     /* ── Step Inspector Side Drawer (Spacious Full-Height Reading Panel for Step Details) ── */
@@ -730,14 +745,24 @@
       transition: opacity 180ms ease;
     }
     .dag-node-g.is-inflight { cursor: default; }
+    .dag-node-g:focus-visible { outline: none; }
     .dag-node-g .node-ring {
       opacity: 0;
       transition: opacity 160ms ease;
     }
     .dag-node-g:hover .node-ring,
+    .dag-node-g:focus-visible .node-ring,
     .dag-node-g.selected .node-ring,
     .dag-node-g.is-active .node-ring {
       opacity: 0.85;
+    }
+    .dag-root-title {
+      transition: fill 140ms ease;
+    }
+    .dag-root-g:hover .dag-root-title,
+    .dag-root-g:focus-visible .dag-root-title,
+    .dag-root-g.selected .dag-root-title {
+      fill: var(--accent);
     }
     .dag-edge,
     .dag-spine-glow,
@@ -1309,6 +1334,71 @@
     }
     .mono { font-family: var(--mono); }
     .muted { color: var(--fg-muted); }
+
+    /* Dynamic evaluation dimension & 4-role identity inline markers (unboxed editorial) */
+    .dim-kind-tag,
+    .dim-block-tag,
+    .step-agent-tag {
+      display: inline-block;
+      font-size: 10.5px;
+      font-weight: 500;
+      margin-left: 5px;
+      vertical-align: middle;
+    }
+    .dim-kind-tag.kind-check { color: var(--ok); }
+    .dim-kind-tag.kind-metric { color: var(--accent); }
+    .dim-kind-tag.kind-judge { color: var(--hold); }
+    .dim-block-tag { color: var(--fg-muted); }
+    .step-agent-tag {
+      color: var(--fg-sub);
+      font-family: var(--mono);
+      font-size: 11px;
+    }
+    .roster-inline {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 14px;
+      align-items: center;
+    }
+    .roster-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      color: var(--fg);
+    }
+    .dim-audit-list {
+      margin: 10px 0 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .dim-audit-item {
+      padding: 4px 0 4px 12px;
+      border-left: 1.5px solid var(--line);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .dim-audit-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 10px;
+      font-size: 12.5px;
+    }
+    .dim-audit-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .dim-audit-detail {
+      font-size: 12px;
+      color: var(--fg-sub);
+      line-height: 1.55;
+      word-break: break-word;
+    }
   </style>
 </head>
 <body>

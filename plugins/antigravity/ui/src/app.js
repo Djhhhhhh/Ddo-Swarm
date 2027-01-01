@@ -3,7 +3,7 @@ import {
   applyDocumentTheme,
   applyHostStyleVariables,
 } from '@modelcontextprotocol/ext-apps';
-import { shortSha, taintMeta, verdictLabel } from './dag-model.js';
+import { ROOT_NODE_ID, shortSha, taintMeta, verdictLabel } from './dag-model.js';
 import { createDagController } from './dag-renderer.js';
 
 const app = new App({ name: 'Ddo-Swarm', version: '0.1.0' }, {});
@@ -24,9 +24,9 @@ const state = {
   hostCapabilities: {},
   lastDataSignature: '',
   knownRunIds: new Set(),
-  goalExpanded: false,
   drawerSpanId: null,
   drawerTab: 'dispatch',
+  rootDrawerTab: 'input',
 };
 
 let pollTimer = null;
@@ -124,9 +124,16 @@ function statusMeta(status, stopReason) {
 }
 
 function actorMeta(actorRole) {
-  if (actorRole === 'orchestrator') return { label: '主流程', dot: 'accent' };
-  if (actorRole === 'verifier') return { label: '裁判', dot: 'ok' };
-  return { label: '子Agent', dot: 'purple' };
+  if (actorRole === 'lead' || actorRole === 'orchestrator') return { label: '主 Agent', dot: 'accent' };
+  if (actorRole === 'reviewer') return { label: '独立评审', dot: 'hold' };
+  if (actorRole === 'verifier') return { label: '宿主机裁判', dot: 'ok' };
+  return { label: '执行子 Agent', dot: 'purple' };
+}
+
+function dimKindMeta(kind) {
+  if (kind === 'hard_metric') return { label: '硬指标', cls: 'kind-metric' };
+  if (kind === 'llm_judge') return { label: '独立评审', cls: 'kind-judge' };
+  return { label: '硬探针', cls: 'kind-check' };
 }
 
 function formatDuration(ms) {
@@ -347,13 +354,63 @@ function renderVerifierPanel(sp, verdictShort) {
     </div>
   `;
 
-  if (!raw) {
+  let dimsHtml = '';
+  if (Array.isArray(sp.evalResults) && sp.evalResults.length > 0) {
+    const dimItems = sp.evalResults
+      .map((dr) => {
+        const km = dimKindMeta(dr.kind);
+        const dot =
+          dr.status === 'pass'
+            ? 'ok'
+            : dr.status === 'warn'
+              ? 'warn'
+              : dr.status === 'skipped'
+                ? 'muted'
+                : 'err';
+        const statusText =
+          dr.status === 'pass'
+            ? dr.metricValue != null
+              ? `通过 (${dr.metricValue}${dr.metricDelta != null ? ` / ${dr.metricDelta >= 0 ? '+' : ''}${dr.metricDelta}` : ''})`
+              : '通过'
+            : dr.status === 'warn'
+              ? '警示'
+              : dr.status === 'skipped'
+                ? '已跳过'
+                : dr.status === 'tampered'
+                  ? '被篡改'
+                  : '未通过';
+        const detailLine = dr.evidence || dr.rationale || dr.summary || '';
+        return `
+          <div class="dim-audit-item">
+            <div class="dim-audit-head">
+              <span class="dim-audit-title">
+                <span class="dot ${dot}"></span>
+                <strong>${esc(dr.name)}</strong>
+                <span class="dim-kind-tag ${km.cls}">${esc(km.label)}</span>
+                <span class="dim-block-tag">${dr.blocking ? '必过' : '警示'}</span>
+              </span>
+              <span class="mono" style="font-size:11.5px;">${esc(statusText)}</span>
+            </div>
+            ${detailLine ? `<div class="dim-audit-detail">${esc(detailLine)}</div>` : ''}
+            ${dr.evidence && dr.rationale && dr.evidence !== dr.rationale ? `<div class="dim-audit-detail muted">理由：${esc(dr.rationale)}</div>` : ''}
+          </div>
+        `;
+      })
+      .join('');
+    dimsHtml = `<div class="dim-audit-list">${dimItems}</div>`;
+  }
+
+  if (!raw && !dimsHtml) {
     return `${metaLine}<p class="step-verdict-line muted">暂无宿主机裁判验收输出。</p>`;
+  }
+
+  if (!raw) {
+    return `${metaLine}${dimsHtml}`;
   }
 
   const lines = raw.split('\n').filter((l) => l.trim().length > 0);
   if (lines.length <= 2 && raw.length <= 220) {
-    return `${metaLine}<p class="step-verdict-line">${esc(raw)}</p>`;
+    return `${metaLine}${dimsHtml}<p class="step-verdict-line">${esc(raw)}</p>`;
   }
 
   const coloredLines = lines
@@ -366,7 +423,7 @@ function renderVerifierPanel(sp, verdictShort) {
     })
     .join('');
 
-  return `${metaLine}<div class="plain-log">${coloredLines}</div>`;
+  return `${metaLine}${dimsHtml}<div class="plain-log">${coloredLines}</div>`;
 }
 
 const PAYLOAD_KEY_LABELS = {
@@ -502,7 +559,7 @@ function computeSignature(ov, detail, eventsCount, lastSeq) {
 /**
  * Single-Run 4-Dimension Evaluation Lattice (strictly scoped to THIS run only!).
  */
-function renderSingleRunEvaluationLattice(spans) {
+function renderSingleRunEvaluationLattice(run, spans) {
   if (spans.length === 0) {
     return '<div class="muted" style="font-size:12px;">等待首步验收数据…</div>';
   }
@@ -514,6 +571,83 @@ function renderSingleRunEvaluationLattice(spans) {
     )
     .join('');
 
+  const dynamicDims = Array.isArray(run?.evalDimensions) && run.evalDimensions.length > 0 ? run.evalDimensions : null;
+
+  if (dynamicDims) {
+    const rows = [
+      {
+        num: '00',
+        name: '防篡改指纹锁',
+        kindHtml: '<span class="dim-kind-tag kind-check">硬守卫</span>',
+        evalCell: (sp) =>
+          sp.evalDigestOk !== false
+            ? { dot: 'ok', text: '完好' }
+            : { dot: 'err', text: '被篡改' },
+      },
+      ...dynamicDims.map((dim, idx) => {
+        const km = dimKindMeta(dim.kind);
+        const blocking = dim.blocking !== undefined ? dim.blocking : dim.kind !== 'llm_judge';
+        return {
+          num: String(idx + 1).padStart(2, '0'),
+          name: dim.name || dim.id,
+          kindHtml: `<span class="dim-kind-tag ${km.cls}">${esc(km.label)}</span><span class="dim-block-tag">${blocking ? '必过' : '警示'}</span>`,
+          evalCell: (sp) => {
+            const resList = Array.isArray(sp.evalResults) ? sp.evalResults : [];
+            const dr = resList.find((x) => x.id === dim.id);
+            if (!dr) {
+              if (sp.evalDigestOk === false) return { dot: 'err', text: '已熔断' };
+              return { dot: 'muted', text: '—' };
+            }
+            if (dr.status === 'tampered') return { dot: 'err', text: '被篡改' };
+            if (dr.status === 'skipped') return { dot: 'muted', text: '已跳过' };
+            if (dr.status === 'pass') {
+              if (dr.metricValue != null) {
+                const deltaStr =
+                  dr.metricDelta != null
+                    ? ` (${dr.metricDelta >= 0 ? '+' : ''}${dr.metricDelta})`
+                    : '';
+                return { dot: 'ok', text: `${dr.metricValue}${deltaStr}` };
+              }
+              return { dot: 'ok', text: '通过' };
+            }
+            if (dr.status === 'warn') {
+              return {
+                dot: 'warn',
+                text: dr.metricValue != null ? `警示 ${dr.metricValue}` : '警示',
+              };
+            }
+            if (dr.metricValue != null) {
+              return { dot: 'err', text: `未过 (${dr.metricValue})` };
+            }
+            return { dot: 'err', text: '未通过' };
+          },
+        };
+      }),
+    ];
+
+    const bodyRows = rows
+      .map((dim) => {
+        const tds = spans
+          .map((sp) => {
+            const res = dim.evalCell(sp);
+            return `<td><button class="lattice-cell ${res.dot}" data-jump-span="${esc(sp.spanId)}"><span class="dot ${res.dot}"></span><span>${esc(res.text)}</span></button></td>`;
+          })
+          .join('');
+        return `<tr><td class="dim-name"><span class="dim-num">${dim.num}</span>${esc(dim.name)} ${dim.kindHtml}</td>${tds}</tr>`;
+      })
+      .join('');
+
+    return `
+      <div class="scroll-x">
+        <table class="clean">
+          <thead><tr><th class="dim-col">任务专属动态评估维度</th>${colHeads}</tr></thead>
+          <tbody>${bodyRows}</tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  // Backward-compatible legacy 4-dimension view for older runs without evalDimensions.
   const dimensions = [
     {
       num: '01',
@@ -580,7 +714,7 @@ function renderSingleRunEvaluationLattice(spans) {
   return `
     <div class="scroll-x">
       <table class="clean">
-        <thead><tr><th class="dim-col">评估硬门禁维度</th>${colHeads}</tr></thead>
+        <thead><tr><th class="dim-col">评估硬门禁维度（传统兼容）</th>${colHeads}</tr></thead>
         <tbody>${bodyRows}</tbody>
       </table>
     </div>
@@ -589,14 +723,17 @@ function renderSingleRunEvaluationLattice(spans) {
 
 function eventTitle(evName) {
   const map = {
+    lead_plan: '主 Agent 动态规划',
+    lead_replan: '主 Agent 复盘改派',
     flow_start: '流程启动',
     flow_resume: '原地续跑',
     watchdog_recovery: '看门狗纠偏',
-    call_start: '派发子 Agent',
-    driver_event: '子 Agent 执行日志',
-    call_end: '子 Agent 完成返回',
+    call_start: '派发 Agent 调用',
+    driver_event: 'Agent 执行日志',
+    call_end: 'Agent 完成返回',
     span_snapshot: '代码快照对比',
     span_eval: '宿主机裁判验收',
+    span_review: '独立评审复核',
     span_decision: '主干裁决',
     flow_end: '流程结束',
   };
@@ -713,12 +850,16 @@ function renderAllStepsTimeline(spans, metricName) {
       const verdictShort = `${verdictLabel(sp.verdictClass)}${metricTag}`;
       const rawBrief = stripMarkdownToPlain(sp.summary || sp.taintReason || verdictShort);
       const briefLine = truncateText(rawBrief, 88);
+      const agentBadge = sp.agentName
+        ? `<span class="step-agent-tag">${esc(sp.agentName)}</span>`
+        : '';
 
       return `
         <button id="step-${esc(sp.spanId)}" type="button" class="step-row ${isActive ? 'is-active' : ''}" data-open-step="${esc(sp.spanId)}">
           <div class="step-sum-left">
             <span class="step-id">#${sp.stepIndex}</span>
             <span class="step-role tone-${tm.dot}"><span class="dot ${tm.dot}"></span>${esc(tm.label)}</span>
+            ${agentBadge}
             ${originLabel ? `<span class="step-origin">${esc(originLabel)}</span>` : ''}
             <span class="step-brief">${esc(briefLine)}</span>
           </div>
@@ -734,8 +875,240 @@ function renderAllStepsTimeline(spans, metricName) {
   return `<div class="step-list">${rows}</div>`;
 }
 
+function resolveFirstRoundInput(run, creation, spans, activeStep) {
+  const fromCreation = creation?.firstRoundInput ?? null;
+  const firstSpan = spans?.[0] ?? null;
+  const dispatchPrompt = String(
+    fromCreation?.dispatchPrompt ??
+      firstSpan?.dispatchPrompt ??
+      activeStep?.dispatchPrompt ??
+      ''
+  ).trim();
+  const fullSpec = resolveFullTaskSpec(run, spans);
+  const flowId =
+    fromCreation?.flowId ??
+    firstSpan?.flowId ??
+    activeStep?.flowId ??
+    creation?.flowIds?.[0] ??
+    null;
+  const agentName =
+    fromCreation?.agentName ?? firstSpan?.agentName ?? activeStep?.agentName ?? null;
+  const profileName =
+    fromCreation?.profileName ?? firstSpan?.profileName ?? activeStep?.profileName ?? null;
+  const model = fromCreation?.model ?? firstSpan?.model ?? activeStep?.model ?? null;
+  const startedAt = fromCreation?.ts ?? creation?.startedAt ?? run?.startedAt ?? null;
+  const dispatchTitle =
+    fromCreation?.title ?? firstSpan?.dispatchTitle ?? activeStep?.dispatchTitle ?? run?.title ?? '';
+
+  return {
+    dispatchPrompt,
+    dispatchTitle,
+    goal: fullSpec.goal,
+    guardrails: fullSpec.guardrails,
+    flowId,
+    agentName,
+    profileName,
+    model,
+    startedAt,
+  };
+}
+
+function renderRootDrawer() {
+  const run = state.detail?.run;
+  const creation = state.detail?.creation ?? null;
+  const spans = state.detail?.spans ?? [];
+  const activeStep = state.detail?.activeStep ?? null;
+  if (!run) {
+    slots.drawerBackdrop.classList.remove('open');
+    slots.stepDrawer.classList.remove('open');
+    return;
+  }
+
+  slots.drawerBackdrop.classList.add('open');
+  slots.stepDrawer.classList.add('open');
+
+  const firstSpan = spans[0] ?? null;
+  const canCtx = Boolean(state.hostCapabilities?.updateModelContext);
+  const firstInput = resolveFirstRoundInput(run, creation, spans, activeStep);
+  const leadName = run.leadAgent?.agentName || '主流程';
+  const hasPlanTab = Boolean(
+    run.leadPlanSummary ||
+      (Array.isArray(run.evalDimensions) && run.evalDimensions.length > 0) ||
+      (Array.isArray(run.roster) && run.roster.length > 0)
+  );
+  const activeTab = hasPlanTab && state.rootDrawerTab === 'plan' ? 'plan' : 'input';
+  const strat = creation?.strategy ?? {};
+
+  let bodyHtml = '';
+  if (activeTab === 'input') {
+    const cleanPrompt = firstInput.dispatchPrompt;
+    const cleanGoal = firstInput.goal;
+    const showDistinctGoal =
+      Boolean(cleanGoal) &&
+      Boolean(cleanPrompt) &&
+      !cleanPrompt.includes(cleanGoal.slice(0, Math.min(80, cleanGoal.length)));
+
+    const metaBits = [
+      firstInput.flowId ? `首轮阶段：${esc(firstInput.flowId)}` : null,
+      firstInput.agentName ? `派发给：${esc(firstInput.agentName)}` : null,
+      firstInput.profileName
+        ? `执行配置：${esc(firstInput.profileName)}${firstInput.model ? ` / ${esc(firstInput.model)}` : ''}`
+        : null,
+      `初始代码树：${esc(shortSha(run.initialTreeSha))}`,
+    ].filter(Boolean);
+
+    let promptSectionHtml = '';
+    if (cleanPrompt) {
+      promptSectionHtml = renderRichMarkdown(cleanPrompt, { stripLeadingTitle: true });
+    } else if (cleanGoal || firstInput.guardrails) {
+      promptSectionHtml = `
+        ${cleanGoal ? renderRichMarkdown(cleanGoal) : ''}
+        ${
+          firstInput.guardrails
+            ? `<div class="root-plan-block" style="margin-top:14px;"><div class="root-section-label">护栏与执行规则</div>${renderRichMarkdown(firstInput.guardrails)}</div>`
+            : ''
+        }
+      `;
+    } else {
+      promptSectionHtml = '<p class="step-verdict-line muted">暂无首轮派发输入原文记录。</p>';
+    }
+
+    bodyHtml = `
+      <div class="step-panel-meta">${metaBits.map((b) => `<span>${b}</span>`).join('<span>·</span>')}</div>
+      ${
+        showDistinctGoal
+          ? `
+            <div class="root-goal-banner">
+              <div class="root-section-label">任务总目标</div>
+              ${renderRichMarkdown(cleanGoal)}
+            </div>
+          `
+          : ''
+      }
+      ${promptSectionHtml}
+    `;
+  } else {
+    const roster = Array.isArray(run.roster) ? run.roster : [];
+    const dims = Array.isArray(run.evalDimensions) ? run.evalDimensions : [];
+    const rosterHtml =
+      roster.length > 0
+        ? `
+          <div class="root-plan-block">
+            <div class="root-section-label">角色花名册（${roster.length}）</div>
+            <div class="roster-inline">
+              ${roster
+                .map((ag) => {
+                  const am = actorMeta(ag.agentRole);
+                  return `<span class="roster-chip"><span class="dot ${am.dot}"></span><strong>${esc(ag.agentName)}</strong> <span class="muted">(${esc(am.label)}${ag.specialty ? ` · ${esc(ag.specialty)}` : ''})</span></span>`;
+                })
+                .join('')}
+            </div>
+          </div>
+        `
+        : '';
+
+    const dimsHtml =
+      dims.length > 0
+        ? `
+          <div class="root-plan-block">
+            <div class="root-section-label">动态验收契约（${dims.length} 维）</div>
+            <div class="dim-audit-list" style="margin:0;">
+              ${dims
+                .map((d) => {
+                  const km = dimKindMeta(d.kind);
+                  const blocking = d.blocking !== undefined ? d.blocking : d.kind !== 'llm_judge';
+                  const specText =
+                    d.rubric ||
+                    (d.command
+                      ? `${d.command}${Array.isArray(d.args) && d.args.length ? ` ${d.args.join(' ')}` : ''}`
+                      : d.description || '');
+                  return `
+                    <div class="dim-audit-item">
+                      <div class="dim-audit-head">
+                        <span class="dim-audit-title">
+                          <strong>${esc(d.name || d.id)}</strong>
+                          <span class="dim-kind-tag ${km.cls}">${esc(km.label)}</span>
+                          <span class="dim-block-tag">${blocking ? '必过' : '警示'}</span>
+                        </span>
+                      </div>
+                      ${specText ? `<div class="dim-audit-detail">${esc(specText)}</div>` : ''}
+                    </div>
+                  `;
+                })
+                .join('')}
+            </div>
+          </div>
+        `
+        : '';
+
+    bodyHtml = `
+      ${
+        run.leadPlanSummary
+          ? `
+            <div class="root-plan-block">
+              <div class="root-section-label">主 Agent 规划摘要</div>
+              ${renderRichMarkdown(run.leadPlanSummary)}
+            </div>
+          `
+          : ''
+      }
+      ${rosterHtml}
+      ${dimsHtml}
+    `;
+  }
+
+  slots.stepDrawer.innerHTML = `
+    <div class="drawer-top">
+      <div class="drawer-head-row">
+        <div class="drawer-title-group">
+          <span class="drawer-step-num">${esc(leadName)}</span>
+          <span class="drawer-role tone-accent"><span class="dot accent"></span>首轮派发输入</span>
+          <span class="muted mono" style="font-size:12px;">${esc(shortSha(run.initialTreeSha))}</span>
+        </div>
+        <div class="drawer-actions">
+          <button class="drawer-nav-btn" disabled title="已是起点">‹ 上步</button>
+          <button class="drawer-nav-btn" data-drawer-goto="${firstSpan ? esc(firstSpan.spanId) : ''}" ${firstSpan ? '' : 'disabled'} title="查看 Step #1 (→)">Step #1 ›</button>
+          <button id="btn-close-drawer" class="drawer-close" aria-label="关闭">✕</button>
+        </div>
+      </div>
+      <div class="drawer-meta">
+        <div class="drawer-meta-items">
+          <span>仓库 <strong style="color:var(--fg);font-weight:500;">${esc(repoBaseName(run.cwd))}</strong></span>
+          <span>·</span>
+          <span>策略 ${esc(strategyLabel(run.strategyMode, strat.windowSize))}</span>
+          <span>·</span>
+          <span class="mono">启动于 ${esc(shortTime(firstInput.startedAt))}</span>
+        </div>
+        ${canCtx ? `<button class="text-link cta btn-attach-root">发给对话排查 →</button>` : ''}
+      </div>
+      <div class="drawer-tabs" role="tablist">
+        <button class="drawer-tab ${activeTab === 'input' ? 'active' : ''}" role="tab" aria-selected="${activeTab === 'input'}" data-root-tab="input">
+          <span class="dot accent"></span>
+          <span>完整首轮输入</span>
+        </button>
+        ${
+          hasPlanTab
+            ? `
+              <button class="drawer-tab ${activeTab === 'plan' ? 'active' : ''}" role="tab" aria-selected="${activeTab === 'plan'}" data-root-tab="plan">
+                <span class="dot hold"></span>
+                <span>规划与验收契约</span>
+              </button>
+            `
+            : ''
+        }
+      </div>
+    </div>
+    <div class="drawer-body">${bodyHtml}</div>
+  `;
+}
+
 function renderStepDrawer() {
   if (!slots.stepDrawer || !slots.drawerBackdrop) return;
+  if (state.drawerSpanId === ROOT_NODE_ID) {
+    renderRootDrawer();
+    return;
+  }
+
   const spans = state.detail?.spans ?? [];
   const metricName = state.detail?.run?.metricName ?? null;
   const idx = state.drawerSpanId ? spans.findIndex((s) => s.spanId === state.drawerSpanId) : -1;
@@ -746,7 +1119,8 @@ function renderStepDrawer() {
   if (!isOpen) return;
 
   const sp = spans[idx];
-  const prevSpan = idx > 0 ? spans[idx - 1] : null;
+  const prevTargetId = idx > 0 ? spans[idx - 1].spanId : ROOT_NODE_ID;
+  const prevLabel = idx > 0 ? '‹ 上步' : '‹ 首轮输入';
   const nextSpan = idx < spans.length - 1 ? spans[idx + 1] : null;
   const tm = taintMeta(sp.taintRole);
   const canCtx = Boolean(state.hostCapabilities?.updateModelContext);
@@ -814,13 +1188,14 @@ function renderStepDrawer() {
           <span class="muted" style="font-size:12px;">${esc(verdictShort)}</span>
         </div>
         <div class="drawer-actions">
-          <button class="drawer-nav-btn" data-drawer-goto="${prevSpan ? esc(prevSpan.spanId) : ''}" ${prevSpan ? '' : 'disabled'} title="上一步 (←)">‹ 上步</button>
+          <button class="drawer-nav-btn" data-drawer-goto="${esc(prevTargetId)}" title="上一步 (←)">${esc(prevLabel)}</button>
           <button class="drawer-nav-btn" data-drawer-goto="${nextSpan ? esc(nextSpan.spanId) : ''}" ${nextSpan ? '' : 'disabled'} title="下一步 (→)">下步 ›</button>
           <button id="btn-close-drawer" class="drawer-close" aria-label="关闭">✕</button>
         </div>
       </div>
       <div class="drawer-meta">
         <div class="drawer-meta-items">
+          ${sp.agentName ? `<span>执行者：<strong style="color:var(--fg);font-weight:600;">${esc(sp.agentName)}</strong>${sp.assignedBy ? `（由 ${esc(sp.assignedBy)} 派发）` : ''}</span><span>·</span>` : ''}
           <span>${esc(sp.taintReason)}</span>
           <span>·</span>
           <span class="mono">${esc(sp.profileName)} / ${esc(sp.model ?? '—')}</span>
@@ -853,7 +1228,27 @@ function renderStepDrawer() {
   `;
 }
 
+function openRootDrawer(preferredTab = null) {
+  if (!state.detail?.run) return;
+  state.focusedSpanId = ROOT_NODE_ID;
+  state.drawerSpanId = ROOT_NODE_ID;
+  if (preferredTab) {
+    state.rootDrawerTab = preferredTab;
+  } else {
+    state.rootDrawerTab = 'input';
+  }
+  if (dagController) {
+    dagController.setSelected(ROOT_NODE_ID);
+  }
+  syncStepListActiveRow();
+  renderStepDrawer();
+}
+
 function openStepDrawer(spanId, preferredTab = null) {
+  if (spanId === ROOT_NODE_ID) {
+    openRootDrawer();
+    return;
+  }
   const spans = state.detail?.spans ?? [];
   const sp = spans.find((s) => s.spanId === spanId);
   if (!sp) return;
@@ -874,6 +1269,10 @@ function openStepDrawer(spanId, preferredTab = null) {
 function closeStepDrawer() {
   if (!state.drawerSpanId) return;
   state.drawerSpanId = null;
+  state.focusedSpanId = null;
+  if (dagController) {
+    dagController.setSelected(null);
+  }
   syncStepListActiveRow();
   renderStepDrawer();
 }
@@ -1072,7 +1471,7 @@ async function silentSync({ forceRender = false, targetRunId: requestedRunId = n
     if (isSwitchingRun) {
       state.focusedSpanId = null;
       state.actorFilter = 'all';
-      state.goalExpanded = false;
+      state.rootDrawerTab = 'input';
       closeStepDrawer();
     }
     state.overview = nextOverview;
@@ -1172,6 +1571,43 @@ async function loadMoreEvents() {
   }
 }
 
+async function attachRootToChat() {
+  const run = state.detail?.run;
+  if (!run) return;
+  const firstInput = resolveFirstRoundInput(
+    run,
+    state.detail?.creation ?? null,
+    state.detail?.spans ?? [],
+    state.detail?.activeStep ?? null
+  );
+  const lines = [
+    `[Ddo-Swarm Initial Dispatch]`,
+    `Task: ${run.title} (${run.runId})`,
+    `Lead: ${run.leadAgent?.agentName ?? '主流程'} · initialTreeSha=${shortSha(run.initialTreeSha)}`,
+    firstInput.goal ? `Goal: ${firstInput.goal}` : null,
+    firstInput.dispatchPrompt ? `First-Round Input:\n${firstInput.dispatchPrompt}` : null,
+  ].filter(Boolean);
+  try {
+    await app.updateModelContext({
+      content: [
+        {
+          type: 'text',
+          text: lines.join('\n'),
+          _meta: {
+            'com.google.antigravity/ui': {
+              label: `${run.title} · 首轮输入`,
+              description: `${run.leadAgent?.agentName ?? '主流程'} 完整首轮派发输入`,
+            },
+          },
+        },
+      ],
+    });
+    setToast('已将主流程完整首轮输入附带到对话');
+  } catch (err) {
+    setToast(`附带失败：${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
 async function attachSpanToChat(spanId) {
   const run = state.detail?.run;
   const sp = (state.detail?.spans ?? []).find((s) => s.spanId === spanId);
@@ -1261,7 +1697,7 @@ function mountShell() {
             <span class="legend-i"><span class="dot accent"></span>执行/验收中</span>
           </div>
         </div>
-        <div id="dag-subtitle" class="sec-hint">悬停节点高亮因果链路；点击节点在右侧打开步骤详情</div>
+        <div id="dag-subtitle" class="sec-hint">悬停节点高亮因果链路；点击起点节点查看完整首轮输入，点击步骤节点查看执行详情</div>
         <div id="dag-wrap" class="dag-wrap"></div>
       </section>
       <section id="slot-lattice" class="section"></section>
@@ -1291,14 +1727,7 @@ function mountShell() {
 
   dagController = createDagController(slots.dagWrap, {
     onSelectSpan: (spanId) => jumpToSpan(spanId),
-  });
-
-  slots.hero.addEventListener('click', (ev) => {
-    if (ev.target?.closest?.('#btn-toggle-goal')) {
-      state.goalExpanded = !state.goalExpanded;
-      slotSigs.hero = '';
-      render();
-    }
+    onSelectRoot: () => openRootDrawer(),
   });
 
   slots.drawerBackdrop.addEventListener('click', () => {
@@ -1313,16 +1742,33 @@ function mountShell() {
     const gotoBtn = ev.target?.closest?.('[data-drawer-goto]');
     if (gotoBtn) {
       const targetId = gotoBtn.getAttribute('data-drawer-goto');
-      if (targetId) openStepDrawer(targetId, state.drawerTab);
+      if (targetId === ROOT_NODE_ID) {
+        openRootDrawer();
+      } else if (targetId) {
+        openStepDrawer(targetId, state.drawerTab);
+      }
       return;
     }
-    const tabBtn = ev.target?.closest?.('button.drawer-tab');
+    const rootTabBtn = ev.target?.closest?.('button.drawer-tab[data-root-tab]');
+    if (rootTabBtn) {
+      const nextTab = rootTabBtn.getAttribute('data-root-tab');
+      if (nextTab && nextTab !== state.rootDrawerTab) {
+        state.rootDrawerTab = nextTab;
+        renderStepDrawer();
+      }
+      return;
+    }
+    const tabBtn = ev.target?.closest?.('button.drawer-tab[data-drawer-tab]');
     if (tabBtn) {
       const nextTab = tabBtn.getAttribute('data-drawer-tab');
       if (nextTab && nextTab !== state.drawerTab) {
         state.drawerTab = nextTab;
         renderStepDrawer();
       }
+      return;
+    }
+    if (ev.target?.closest?.('button.btn-attach-root')) {
+      attachRootToChat();
       return;
     }
     const attachBtn = ev.target?.closest?.('button.btn-attach-step');
@@ -1472,8 +1918,9 @@ function patchEventsSlot() {
   const openKeys = captureOpenDetails(slots.events);
   const roleFilters = [
     ['all', '全部'],
-    ['orchestrator', '主流程'],
-    ['sub_agent', '子Agent'],
+    ['lead', '主 Agent'],
+    ['worker', '执行子 Agent'],
+    ['reviewer', '独立评审'],
     ['verifier', '宿主机裁判'],
   ];
   const filteredEvents =
@@ -1580,13 +2027,13 @@ function render() {
   const invs = curCreation?.invocations ?? [];
   const profiles = cfg?.profiles ?? [];
 
-  // 1. Clean Editorial Hero (Complete in-flow goal toggle — NO side drawer for top intro)
+  // 1. Clean Editorial Hero (Concise brief only — click DAG root node for complete first-round input)
   const fullSpec = resolveFullTaskSpec(curRun, curSpans);
-  const heroSig = `${curRun.runId}|${curRun.title}|${fullSpec.goal}|${fullSpec.guardrails}|${state.goalExpanded ? 1 : 0}|${curRun.status}|${curRun.stopReason ?? ''}|${curRun.metricName ?? ''}|${curRun.bestMetric ?? ''}|${curRun.keptCount}/${curRun.totalSteps}|${curRun.quarantineCount}|${curRun.totalDurationMs}|${curRun.totalTokens}|${curActiveStep?.phase ?? ''}`;
+  const heroBriefSource = fullSpec.goal || curRun.leadPlanSummary || '';
+  const heroSig = `${curRun.runId}|${curRun.title}|${heroBriefSource}|${curRun.status}|${curRun.stopReason ?? ''}|${curRun.metricName ?? ''}|${curRun.bestMetric ?? ''}|${curRun.keptCount}/${curRun.totalSteps}|${curRun.quarantineCount}|${curRun.totalDurationMs}|${curRun.totalTokens}|${curActiveStep?.phase ?? ''}`;
   if (heroSig !== slotSigs.hero) {
     slotSigs.hero = heroSig;
-    const goalInfo = extractGoalPreview(fullSpec.goal);
-    const hasSpecDetail = goalInfo.hasMore || Boolean(fullSpec.guardrails);
+    const goalInfo = extractGoalPreview(heroBriefSource);
     const metricDisplay =
       curRun.bestMetric != null
         ? `<span class="hero-metric">当前最优 ${esc(curRun.metricName || '指标')} <strong>${esc(curRun.bestMetric)}</strong></span>`
@@ -1607,34 +2054,7 @@ function render() {
         goalInfo.preview
           ? `
             <div class="hero-goal-block">
-              ${
-                state.goalExpanded && hasSpecDetail
-                  ? `
-                    <div class="hero-goal-expanded">
-                      <div>
-                        ${renderRichMarkdown(fullSpec.goal)}
-                      </div>
-                      ${
-                        fullSpec.guardrails
-                          ? `
-                            <div>
-                              <div class="hero-spec-sublabel">护栏与执行规则</div>
-                              ${renderRichMarkdown(fullSpec.guardrails)}
-                            </div>
-                          `
-                          : ''
-                      }
-                      <div><button id="btn-toggle-goal" class="text-link cta">收起任务要求 ▴</button></div>
-                    </div>
-                  `
-                  : `
-                    <p class="hero-goal-summary">${esc(goalInfo.preview)}${
-                      hasSpecDetail
-                        ? ` <button id="btn-toggle-goal" class="text-link cta" style="margin-left:6px;">展开完整要求 ▾</button>`
-                        : ''
-                    }</p>
-                  `
-              }
+              <p class="hero-goal-summary">${esc(goalInfo.preview)}</p>
             </div>
           `
           : ''
@@ -1655,22 +2075,32 @@ function render() {
     slotSigs.dag = dagSig;
     if (slots.dagSubtitle) {
       slots.dagSubtitle.textContent = curActiveStep
-        ? `当前 Step #${curActiveStep.stepIndex}（${curActiveStep.phaseLabel}），验收完成后将原地染色定型 · 点击节点在右侧查看详情`
-        : '悬停节点高亮因果链路；点击节点在右侧打开步骤详情';
+        ? `当前 Step #${curActiveStep.stepIndex}（${curActiveStep.phaseLabel}），验收完成后将原地染色定型 · 点击起点查看首轮输入，点击步骤查看详情`
+        : '悬停节点高亮因果链路；点击起点节点查看完整首轮输入，点击步骤节点查看执行详情';
     }
     dagController.update(curRun, curSpans, curActiveStep, state.focusedSpanId);
+    if (state.drawerSpanId === ROOT_NODE_ID) {
+      renderStepDrawer();
+    }
   }
 
-  // 3. Single-run 4-dimension evaluation lattice
-  const latticeSig = `${curRun.runId}|${curSpans.map((s) => `${s.spanId}:${s.evalDigestOk}:${s.verdictClass}:${s.taintRole}:${s.metricValue ?? ''}:${s.metricDelta ?? ''}`).join('|')}`;
+  // 3. Single-run Dynamic (or legacy fallback) evaluation lattice
+  const dimSig = Array.isArray(curRun.evalDimensions)
+    ? curRun.evalDimensions.map((d) => `${d.id}:${d.kind}:${d.blocking}`).join(',')
+    : 'legacy';
+  const latticeSig = `${curRun.runId}|${dimSig}|${curSpans.map((s) => `${s.spanId}:${s.evalDigestOk}:${s.verdictClass}:${s.taintRole}:${s.metricValue ?? ''}:${s.metricDelta ?? ''}:${Array.isArray(s.evalResults) ? s.evalResults.map((r) => `${r.id}=${r.status}:${r.metricValue ?? ''}`).join(',') : ''}`).join('|')}`;
   if (latticeSig !== slotSigs.lattice) {
     slotSigs.lattice = latticeSig;
+    const hasDyn = Array.isArray(curRun.evalDimensions) && curRun.evalDimensions.length > 0;
+    const latticeTitle = hasDyn
+      ? `本次任务动态评估体系点阵（共 ${curRun.evalDimensions.length} 维${curRun.leadAgent ? ' · 主 Agent 定制' : ''}）`
+      : '本次任务评估体系点阵（传统兼容 4 维）';
     slots.lattice.innerHTML = `
       <div class="sec-head">
-        <span class="sec-title">本次任务 4 维评估体系点阵</span>
-        <span class="sec-hint">点击任意项在右侧打开对应步骤详情</span>
+        <span class="sec-title">${esc(latticeTitle)}</span>
+        <span class="sec-hint">点击任意项在右侧打开对应步骤详情与逐维证据</span>
       </div>
-      ${renderSingleRunEvaluationLattice(curSpans)}
+      ${renderSingleRunEvaluationLattice(curRun, curSpans)}
     `;
   }
 
@@ -1689,13 +2119,13 @@ function render() {
   }
 
   // 5. Compact Step Summary List (Click any step / DAG node -> opens Step Inspector Side Drawer)
-  const stepsSig = `${curRun.runId}|${curRun.metricName ?? ''}|${curSpans.map((s) => `${s.spanId}:${s.taintRole}:${s.verdictClass}:${s.metricValue ?? ''}:${s.summary ?? ''}`).join('|')}`;
+  const stepsSig = `${curRun.runId}|${curRun.metricName ?? ''}|${curSpans.map((s) => `${s.spanId}:${s.agentName ?? ''}:${s.taintRole}:${s.verdictClass}:${s.metricValue ?? ''}:${s.summary ?? ''}`).join('|')}`;
   if (stepsSig !== slotSigs.steps) {
     slotSigs.steps = stepsSig;
     slots.steps.innerHTML = `
       <div class="sec-head">
-        <span class="sec-title">每步三角色执行明细（共 ${curSpans.length} 步）</span>
-        <span class="sec-hint">点击任意步骤或在上方 DAG / 点阵中点击节点，从右侧打开完整三角色侧边栏</span>
+        <span class="sec-title">每步多角色执行明细（共 ${curSpans.length} 步）</span>
+        <span class="sec-hint">点击任意步骤或在上方 DAG / 点阵中点击节点，从右侧打开完整角色与逐维评审侧边栏</span>
       </div>
       ${renderAllStepsTimeline(curSpans, curRun.metricName)}
     `;
@@ -1704,26 +2134,51 @@ function render() {
     }
   }
 
-  // 6. Readable launch config & unboxed profile list (ZERO raw JSON card!)
-  const configSig = `${curRun.runId}|${curRun.bestTreeSha ?? ''}|${invs.length}|${curCreation?.recoveryCount ?? 0}|${curCreation?.resumeCount ?? 0}|${profiles.length}`;
+  // 6. Readable launch config, agent roster & unboxed profile list (ZERO raw JSON card!)
+  const roster = Array.isArray(curRun.roster) ? curRun.roster : [];
+  const configSig = `${curRun.runId}|${curRun.bestTreeSha ?? ''}|${roster.length}|${curRun.leadPlanSummary ?? ''}|${invs.length}|${curCreation?.recoveryCount ?? 0}|${curCreation?.replanCount ?? 0}|${curCreation?.resumeCount ?? 0}|${profiles.length}`;
   if (configSig !== slotSigs.config) {
     slotSigs.config = configSig;
     const openKeys = captureOpenDetails(slots.config);
     const invRowsHtml =
       invs.length === 0
-        ? '<tr><td colspan="4" class="muted">无子 Agent 调用日志</td></tr>'
+        ? '<tr><td colspan="5" class="muted">无 Agent 调用日志</td></tr>'
         : invs
             .map(
-              (i) => `
+              (i) => {
+                const am = actorMeta(i.agentRole);
+                const identityLabel = i.agentName || i.agentId || i.flowId || '—';
+                return `
           <tr>
             <td class="mono">#${i.stepIndex}</td>
-            <td>${esc(i.flowId ?? '—')}</td>
+            <td><span class="dot ${am.dot}"></span> ${esc(am.label)} · ${esc(identityLabel)}</td>
+            <td>${esc(i.assignedBy ?? '—')}</td>
             <td class="mono">${esc(i.profileName ?? '—')} / ${esc(i.model ?? '—')}</td>
             <td class="mono">${i.durationMs != null ? formatDuration(i.durationMs) : '—'} · ${formatTokens(i.totalTokens)} tok</td>
           </tr>
-        `
+        `;
+              }
             )
             .join('');
+
+    const rosterSummaryHtml =
+      roster.length > 0
+        ? `<div class="kv-row">
+            <span class="kv-k">角色花名册</span>
+            <span class="kv-v roster-inline">${roster
+              .map((ag) => {
+                const am = actorMeta(ag.agentRole);
+                return `<span class="roster-chip"><span class="dot ${am.dot}"></span><strong>${esc(ag.agentName)}</strong> <span class="muted">(${esc(am.label)})</span></span>`;
+              })
+              .join('')}</span>
+          </div>`
+        : '';
+    const leadSummaryHtml = curRun.leadPlanSummary
+      ? `<div class="kv-row">
+          <span class="kv-k">主 Agent 规划</span>
+          <span class="kv-v">${esc(curRun.leadPlanSummary)}</span>
+        </div>`
+      : '';
 
     const profileRowsHtml =
       profiles.length === 0
@@ -1766,6 +2221,8 @@ function render() {
         <span class="sec-hint mono">${esc(curRun.runId)} · 起点 ${esc(shortSha(curRun.initialTreeSha))} → 最优 ${esc(shortSha(curRun.bestTreeSha))}</span>
       </div>
       <div class="kv-list">
+        ${rosterSummaryHtml}
+        ${leadSummaryHtml}
         <div class="kv-row">
           <span class="kv-k">目标仓库</span>
           <span class="kv-v mono" title="${esc(cwdText)}">${esc(cwdText)}</span>
@@ -1776,7 +2233,7 @@ function render() {
         </div>
         <div class="kv-row">
           <span class="kv-k">保护与自愈</span>
-          <span class="kv-v">同错 ${esc(strat.maxConsecutiveSameError ?? '—')} 次 / 无变更 ${esc(strat.maxNoChangeSteps ?? '—')} 次 · 纠偏 ${curCreation?.recoveryCount ?? 0}/${esc(strat.maxRecoveryAttempts ?? 0)} · 续跑 ${curCreation?.resumeCount ?? 0}</span>
+          <span class="kv-v">同错 ${esc(strat.maxConsecutiveSameError ?? '—')} 次 / 无变更 ${esc(strat.maxNoChangeSteps ?? '—')} 次 · 纠偏 ${curCreation?.recoveryCount ?? 0}/${esc(strat.maxRecoveryAttempts ?? 0)}${curCreation?.replanCount ? `（主 Agent 复盘 ${curCreation.replanCount} 次）` : ''} · 续跑 ${curCreation?.resumeCount ?? 0}</span>
         </div>
         <div class="kv-row">
           <span class="kv-k">快照与验收指标</span>
@@ -1785,10 +2242,10 @@ function render() {
       </div>
       <div class="config-disclosures">
         <details class="plain-toggle" data-detail-key="inv-table">
-          <summary>查看子 Agent 调用谱系（${invs.length} 次调用）</summary>
+          <summary>查看全角色 Agent 调用谱系（${invs.length} 次调用）</summary>
           <div class="plain-toggle-body scroll-x">
             <table class="clean">
-              <thead><tr><th>步序</th><th>阶段</th><th>执行配置 / 模型</th><th>耗时与 Token</th></tr></thead>
+              <thead><tr><th>步序</th><th>角色与身份</th><th>派发来源</th><th>执行配置 / 模型</th><th>耗时与 Token</th></tr></thead>
               <tbody>${invRowsHtml}</tbody>
             </table>
           </div>
@@ -1844,12 +2301,18 @@ document.addEventListener('keydown', (ev) => {
   }
   if (state.drawerSpanId && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight')) {
     const spans = state.detail?.spans ?? [];
-    const idx = spans.findIndex((s) => s.spanId === state.drawerSpanId);
+    const navOrder = [ROOT_NODE_ID, ...spans.map((s) => s.spanId)];
+    const idx = navOrder.indexOf(state.drawerSpanId);
     if (idx >= 0) {
       const nextIdx = ev.key === 'ArrowLeft' ? idx - 1 : idx + 1;
-      if (nextIdx >= 0 && nextIdx < spans.length) {
+      if (nextIdx >= 0 && nextIdx < navOrder.length) {
         ev.preventDefault();
-        openStepDrawer(spans[nextIdx].spanId, state.drawerTab);
+        const nextId = navOrder[nextIdx];
+        if (nextId === ROOT_NODE_ID) {
+          openRootDrawer();
+        } else {
+          openStepDrawer(nextId, state.drawerTab);
+        }
       }
     }
   }

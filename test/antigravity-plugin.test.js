@@ -138,14 +138,27 @@ describe('Antigravity plugin data-reader, MCP App stdio server & standalone inst
       assert.equal(detail.code, OBSERVER_CODES.OK);
       assert.equal(detail.detail.run.title, '查询吞吐率指标爬坡优化');
       assert.ok(detail.detail.run.goal && detail.detail.run.goal.includes('throughput_score'));
+      assert.equal(detail.detail.run.leadAgent?.agentId, 'lead-commander');
+      assert.equal(detail.detail.run.evalDimensions?.length, 3);
+      assert.ok(detail.detail.run.roster.some((a) => a.agentRole === 'lead'));
+      assert.ok(detail.detail.run.roster.some((a) => a.agentRole === 'worker'));
+      assert.ok(detail.detail.run.roster.some((a) => a.agentRole === 'reviewer'));
+      assert.ok(detail.detail.run.roster.some((a) => a.agentRole === 'verifier'));
       assert.equal(detail.detail.creation.hasFlowStart, true);
       assert.deepEqual(detail.detail.creation.flowIds, ['perf-climb']);
       assert.equal(detail.detail.creation.strategy.mode, 'ratchet');
+      assert.ok(detail.detail.creation.firstRoundInput?.dispatchPrompt?.includes('throughput_score'));
+      assert.equal(detail.detail.creation.firstRoundInput?.agentName, '性能优化工程师');
       assert.equal(detail.detail.spans.length, 4);
       assert.equal(detail.detail.run.bestMetric, 92);
-      // Verify deterministic root-cause tainting and joined sub-agent I/O
+      // Verify deterministic root-cause tainting, explicit worker identity, and joined sub-agent I/O
       assert.equal(detail.detail.spans[0].taintRole, 'ROOT_CAUSE_FAIL');
+      assert.equal(detail.detail.spans[0].agentId, 'worker-perf-optimizer');
+      assert.equal(detail.detail.spans[0].agentRole, 'worker');
+      assert.equal(detail.detail.spans[0].assignedBy, 'lead-commander');
+      assert.equal(detail.detail.spans[0].evalResults?.find((d) => d.id === 'code-hygiene')?.status, 'skipped');
       assert.equal(detail.detail.spans[1].taintRole, 'WINNING_SPINE');
+      assert.equal(detail.detail.spans[1].evalResults?.find((d) => d.id === 'code-hygiene')?.status, 'pass');
       assert.equal(detail.detail.spans[3].taintRole, 'WINNING_SPINE');
       assert.ok(detail.detail.spans[1].priorFeedbackInjected.includes('SyntaxError'));
       assert.ok(detail.detail.spans[1].agentOutput.includes('score=58'));
@@ -161,8 +174,9 @@ describe('Antigravity plugin data-reader, MCP App stdio server & standalone inst
       });
       assert.equal(evPage1.code, OBSERVER_CODES.OK);
       assert.equal(evPage1.eventsPage.events.length, 5);
-      assert.equal(evPage1.eventsPage.events[0].actorRole, 'orchestrator');
-      assert.equal(evPage1.eventsPage.events[1].actorRole, 'sub_agent');
+      assert.equal(evPage1.eventsPage.events[0].actorRole, 'lead');
+      assert.equal(evPage1.eventsPage.events[1].actorRole, 'lead');
+      assert.equal(evPage1.eventsPage.events[2].actorRole, 'worker');
       assert.equal(evPage1.eventsPage.hasMore, true);
 
       const evPage2 = getSwarmRunEvents(climbRunId, {
@@ -380,7 +394,7 @@ describe('Antigravity plugin data-reader, MCP App stdio server & standalone inst
       const seeded = await seedDemoRuns({ swarmHome: tmpHome });
       const climbRunId = seeded.runs[0].runId;
 
-      // Overwrite events.jsonl with a legacy English-only log (no flowTitle/flowGoal/priorFeedback metadata)
+      // Overwrite events.jsonl with a legacy English-only log (strip lead_plan/flow_start title and metadata)
       const legacyLogPath = path.join(tmpHome, 'runs', climbRunId, 'events.jsonl');
       const originalLines = fs
         .readFileSync(legacyLogPath, 'utf8')
@@ -389,22 +403,27 @@ describe('Antigravity plugin data-reader, MCP App stdio server & standalone inst
         .map((l) => JSON.parse(l));
 
       let callIdx = 0;
-      const legacyLines = originalLines.map((rec) => {
-        if (rec.event !== 'call_start') return rec;
-        callIdx += 1;
-        const nextPayload = {
-          ...rec.payload,
-          metadata: { flowId: 'perf-climb', stepIndex: callIdx },
-          input: {
-            ...rec.payload.input,
-            prompt:
-              callIdx === 1
-                ? '# AtomicFlow Dispatch: Legacy English Title (Step 1)\n\nLegacy English goal body\n\n## Guardrails & Rules\n- Keep clean'
-                : '# AtomicFlow Dispatch: Legacy English Title (Step 2)\n\nLegacy English goal body\n\n## Previous Step Objective Feedback (ASSERT_FAILED)\nLegacy failure feedback line',
-          },
-        };
-        return { ...rec, payload: nextPayload };
-      });
+      const legacyLines = originalLines
+        .filter((rec) => rec.event !== 'lead_plan' && rec.event !== 'span_review')
+        .map((rec) => {
+          if (rec.event === 'flow_start') {
+            return { ...rec, payload: { ...rec.payload, title: null, goal: null } };
+          }
+          if (rec.event !== 'call_start' || rec.payload?.metadata?.agentRole === 'reviewer') return rec;
+          callIdx += 1;
+          const nextPayload = {
+            ...rec.payload,
+            metadata: { flowId: 'perf-climb', stepIndex: callIdx },
+            input: {
+              ...rec.payload.input,
+              prompt:
+                callIdx === 1
+                  ? '# AtomicFlow Dispatch: Legacy English Title (Step 1)\n\nLegacy English goal body\n\n## Guardrails & Rules\n- Keep clean'
+                  : '# AtomicFlow Dispatch: Legacy English Title (Step 2)\n\nLegacy English goal body\n\n## Previous Step Objective Feedback (ASSERT_FAILED)\nLegacy failure feedback line',
+            },
+          };
+          return { ...rec, payload: nextPayload };
+        });
       fs.writeFileSync(
         legacyLogPath,
         legacyLines.map((r) => JSON.stringify(r)).join('\n') + '\n',
@@ -414,12 +433,11 @@ describe('Antigravity plugin data-reader, MCP App stdio server & standalone inst
       const legacyDetail = getSwarmRunDetail(climbRunId, { swarmHome: tmpHome });
       assert.equal(legacyDetail.code, OBSERVER_CODES.OK);
       assert.equal(legacyDetail.detail.run.title, 'Legacy English Title');
-      assert.equal(legacyDetail.detail.run.goal, 'Legacy English goal body');
       assert.equal(legacyDetail.detail.spans[1].priorFeedbackInjected, 'Legacy failure feedback line');
 
       // Overwrite with wildly custom template + structured metadata -> metadata takes precedence cleanly
-      const customLines = originalLines.map((rec) => {
-        if (rec.event !== 'call_start') return rec;
+      const customLines = legacyLines.map((rec) => {
+        if (rec.event !== 'call_start' || rec.payload?.metadata?.agentRole === 'reviewer') return rec;
         return {
           ...rec,
           payload: {
@@ -447,7 +465,6 @@ describe('Antigravity plugin data-reader, MCP App stdio server & standalone inst
       const customDetail = getSwarmRunDetail(climbRunId, { swarmHome: tmpHome });
       assert.equal(customDetail.code, OBSERVER_CODES.OK);
       assert.equal(customDetail.detail.run.title, '自定义结构化标题');
-      assert.equal(customDetail.detail.run.goal, '自定义结构化目标');
       assert.equal(customDetail.detail.spans[1].priorFeedbackInjected, '自定义上一步反馈');
 
       // Append flow_resume & watchdog_recovery events and verify reader + bundled dashboard UI
@@ -488,7 +505,7 @@ describe('Antigravity plugin data-reader, MCP App stdio server & standalone inst
       });
       assert.equal(recEvents.code, OBSERVER_CODES.OK);
       assert.equal(recEvents.eventsPage.events.length, 1);
-      assert.equal(recEvents.eventsPage.events[0].actorRole, 'orchestrator');
+      assert.equal(recEvents.eventsPage.events[0].actorRole, 'lead');
 
       const builtHtml = fs.readFileSync(
         path.join(REPO_ROOT, 'plugins', 'antigravity', 'dist', 'dashboard.html'),
@@ -502,6 +519,9 @@ describe('Antigravity plugin data-reader, MCP App stdio server & standalone inst
       assert.ok(builtHtml.includes('ddo-swarm flow --resume'));
       assert.ok(builtHtml.includes('--propagated'));
       assert.ok(builtHtml.includes('prefers-reduced-motion'));
+      assert.ok(builtHtml.includes('data-root-tab'));
+      assert.equal(builtHtml.includes('btn-toggle-goal'), false);
+      assert.ok(srcUi.includes('完整首轮输入'));
       assert.ok(srcUi.includes('原 Run 续跑'));
       assert.ok(srcUi.includes('不要询问底层策略参数'));
     } finally {

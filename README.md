@@ -6,9 +6,10 @@
 
 ## 核心特点
 
-- **非补偿宿主机硬证据**：拒绝 LLM 口头自评分数与加权和稀泥；由宿主机独立运行外部 `eval-gate`，基于 SHA-256 守卫受保护验收路径，精确区分环境/编译异常、断言/指标退化与疑似篡改作弊。
-- **`Seeded GIT_INDEX_FILE` 无损代码树快照与单表投影**：连未跟踪新文件一并捕获且零污染主暂存区与 `.gitignore` 产物；依托 Node 22+ 内置 `node:sqlite` WAL 零冗余双表（`runs` + `operator_spans`）实时聚合指标，并由 Antigravity 原生插件提供实时单页观测台。
-- **零外部依赖与坏点隔离守恒绿**：纯 ESM（`Node.js >= 22`），合规接入官方 `agy-cli`（零代理、不改宿主全局配置）与离线 `stub` 驱动；确定性病理看门狗自动拦截连续同错、无变更空转与树哈希环路，异常即复位，保证主工作树始终洁净。
+- **前置主 Agent 规划与四角色显式谱系**：内置 `lead`（主 Agent 指挥官，负责开局动态设计评估维度与角色派单、看门狗熔断时复盘改派）、`worker`（具名执行子 Agent，常规步由确定性内核低延迟直驱，规避每步强控的 15× Token 税）、`reviewer`（隔离会话独立 Skeptic 复核员）与 `verifier`（宿主机硬裁判）四类显式身份，全链路贯通 SQLite 账本、JSONL 事件流与观测台。
+- **动态混合分层评估与非补偿硬证据**：每个任务由主 Agent 或 Spec 动态定制专属 `eval.dimensions[]`（宿主机 `hard_check` / `hard_metric` + 可选 `llm_judge` 软维度）；执行采用级联短路漏斗（SHA-256 防篡改锁 → 宿主机硬探针一票否决 → 硬门禁全绿才按需触发独立评审），绝不允许 LLM 自评覆盖硬门禁。
+- **`Seeded GIT_INDEX_FILE` 无损代码树快照与单表投影**：连未跟踪新文件一并捕获且零污染主暂存区与 `.gitignore` 产物；依托 Node 22+ 内置 `node:sqlite` WAL 零冗余双表（`runs` + `operator_spans`，支持幂等加列迁移与旧库零报错兼容）实时聚合指标，并由 Antigravity 原生插件提供实时单页观测台。
+- **零外部依赖与坏点隔离守恒绿**：纯 ESM（`Node.js >= 22`），合规接入官方 `agy-cli`（零代理、不改宿主全局配置，复用 `--json-schema` 结构化输出）与离线 `stub` 驱动；确定性病理看门狗自动拦截连续同错、无变更空转与树哈希环路，异常即复位并支持主 Agent 复盘改派，保证主工作树始终洁净。
 
 ## 演进进度与双轨路线
 
@@ -28,8 +29,8 @@ src/
   config/store.js            # 用户级配置（~/.ddo-swarm/config.json）原子读写
   contracts/{schemas,validate}.js  # 5 位响应信封与全量数据结构校验
   diag/pathology.js          # 0 LLM 轨迹病理看门狗（repeated_error / no_change_loop / tree_cycle）
-  flow/{atomic-flow,orchestrator}.js  # 原生子 Agent AtomicFlow 派发与树感知 FSM（width=1）
-  ledger/db.js               # Node 内置 node:sqlite WAL 双表账本（runs + operator_spans）
+  flow/{atomic-flow,lead-agent,reviewer-agent,orchestrator}.js  # 前置主 Agent 规划/纠偏、独立评审与确定性 FSM 编排（width=1）
+  ledger/db.js               # Node 内置 node:sqlite WAL 双表账本（runs + operator_spans，幂等列迁移）
   log/event-log.js           # 追加式 JSONL 事件流（events.jsonl，严格递增 seq）
   prompts/catalog.js         # 执行期 Prompt 模板目录（默认内置 zh-CN，支持配置/文件覆盖与 1.0.0 多语言预留）
   provider/                  # 两层合规驱动底座（registry、process-runner、agy-cli、stub）
@@ -86,7 +87,15 @@ node bin/ddo-swarm.js run --prompt-file ./prompt.txt --cwd /path/to/repo --json
 ### 3. 运行自主 `AtomicFlow` 闭环（`flow`）
 
 ```bash
-# 按 flow spec JSON 执行自主迭代（支持 ratchet / window 策略，自动快照/验收/落账）
+# 方式 A：目标优先，由主 Agent 自动勘察仓库并动态生成专属评估体系与具名角色派单
+node bin/ddo-swarm.js flow \
+  --goal "优化 src/engine.js 吞吐率至 >= 90 并保持代码简洁可读" \
+  --cwd /path/to/repo \
+  --strategy ratchet \
+  --max-steps 5 \
+  --json
+
+# 方式 B：按声明式 flow spec JSON 执行（支持 eval.dimensions[] 与 flow.agent 显式角色）
 node bin/ddo-swarm.js flow \
   --spec ./task.flow.json \
   --strategy ratchet \
@@ -117,7 +126,7 @@ node plugins/antigravity/scripts/seed-demo-run.mjs
 ## 测试与语法检查
 
 ```bash
-# 运行全部 6 组原生自动化测试（9 suites / 28 tests）
+# 运行全部原生自动化测试（12 suites）
 npm test
 
 # 全量 JS / MJS 语法检查

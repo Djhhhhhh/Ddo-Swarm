@@ -22,6 +22,8 @@ export const VALID_RUN_STATUS_FILTERS = new Set([
 ]);
 export const VALID_EVENT_TYPES = new Set([
   'all',
+  'lead_plan',
+  'lead_replan',
   'flow_start',
   'flow_resume',
   'watchdog_recovery',
@@ -30,13 +32,14 @@ export const VALID_EVENT_TYPES = new Set([
   'call_end',
   'span_snapshot',
   'span_eval',
+  'span_review',
   'span_decision',
   'flow_end',
 ]);
 
 const MAX_EVENTS_BYTES = 256 * 1024;
 const MAX_STRING_CHARS = 2048;
-const MAX_READABLE_TEXT_CHARS = 8192;
+const MAX_READABLE_TEXT_CHARS = 16384;
 const MAX_ARRAY_ITEMS = 24;
 const MAX_OBJECT_DEPTH = 5;
 
@@ -103,25 +106,54 @@ export function sanitizePayload(value, depth = 0) {
 }
 
 /**
- * Map an event name to its architectural actor role so users immediately tell
- * Orchestrator vs Sub-Agent vs Host Verifier apart.
- * @param {string} eventName
- * @returns {'orchestrator' | 'sub_agent' | 'verifier'}
+ * Safely parse a nullable JSON text column without throwing on legacy/corrupt data.
+ * @param {unknown} raw
+ * @returns {any}
  */
-export function classifyEventActor(eventName) {
+function safeJsonParse(raw) {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Map an event name + optional payload/callRole to its true architectural actor role:
+ * `lead` (主 Agent / 编排), `worker` (执行子 Agent), `reviewer` (独立评审), `verifier` (宿主机硬裁判).
+ * @param {string} eventName
+ * @param {Record<string, any> | null} [payload]
+ * @param {string | null} [callRoleHint]
+ * @returns {'lead' | 'worker' | 'reviewer' | 'verifier'}
+ */
+export function classifyEventActor(eventName, payload = null, callRoleHint = null) {
   if (
+    eventName === 'lead_plan' ||
+    eventName === 'lead_replan' ||
     eventName === 'flow_start' ||
     eventName === 'flow_resume' ||
     eventName === 'watchdog_recovery' ||
     eventName === 'span_decision' ||
     eventName === 'flow_end'
   ) {
-    return 'orchestrator';
+    return 'lead';
+  }
+  if (eventName === 'span_review') {
+    return 'reviewer';
   }
   if (eventName === 'span_snapshot' || eventName === 'span_eval') {
     return 'verifier';
   }
-  return 'sub_agent';
+  const metaRole =
+    payload?.metadata?.agentRole ??
+    payload?.data?.metadata?.agentRole ??
+    callRoleHint ??
+    null;
+  if (metaRole === 'lead' || metaRole === 'reviewer' || metaRole === 'verifier' || metaRole === 'worker') {
+    return metaRole;
+  }
+  return 'worker';
 }
 
 /**
@@ -299,6 +331,10 @@ function mapSpanRow(row, metricDelta) {
     callId: row.call_id,
     profileName: row.profile_name,
     model: row.model ?? null,
+    agentId: row.agent_id ?? null,
+    agentRole: row.agent_role ?? null,
+    agentName: row.agent_name ?? null,
+    assignedBy: row.assigned_by ?? null,
     preTreeSha: row.pre_tree_sha ?? null,
     postTreeSha: row.post_tree_sha ?? null,
     branchOutcome: row.branch_outcome,
@@ -309,6 +345,7 @@ function mapSpanRow(row, metricDelta) {
     durationMs: row.duration_ms,
     totalTokens: typeof row.total_tokens === 'number' ? row.total_tokens : null,
     summary: row.summary ?? null,
+    evalResults: safeJsonParse(row.eval_results_json),
     createdAt: row.created_at,
   };
 }
@@ -411,6 +448,8 @@ export function applyRootCauseTainting(spans) {
           taintReason = '本步引入语法/编译或环境错误，已自动回退至上一个健康检查点';
         } else if (sp.verdictClass === 'METRIC_REGRESSED') {
           taintReason = '代码可运行但目标指标低于当前最优基线，已自动回退';
+        } else if (sp.verdictClass === 'REVIEW_REJECTED') {
+          taintReason = '硬门禁通过但阻断型独立评审未通过，已自动回退';
         } else {
           taintReason = '外部客观验收未通过，已自动回退';
         }
@@ -430,8 +469,9 @@ export function applyRootCauseTainting(spans) {
 
 const ACTIVE_PHASE_LABELS = Object.freeze({
   executing: '子 Agent 执行中',
-  evaluating: '裁判验收中',
-  deciding: '裁决染色中',
+  evaluating: '宿主机裁判验收中',
+  reviewing: '独立评审复核中',
+  deciding: '主干裁决染色中',
 });
 
 /**
@@ -466,10 +506,11 @@ export function deriveActiveStep(run, spans = [], records = []) {
   let activeCallStart = null;
   for (let i = records.length - 1; i >= 0; i -= 1) {
     const rec = records[i];
-    if (rec?.event === 'call_start' && rec.callId && !settledCallIds.has(rec.callId)) {
-      activeCallStart = rec;
-      break;
-    }
+    if (rec?.event !== 'call_start' || !rec.callId || settledCallIds.has(rec.callId)) continue;
+    const role = rec.payload?.metadata?.agentRole;
+    if (role === 'lead' || role === 'reviewer') continue;
+    activeCallStart = rec;
+    break;
   }
   if (!activeCallStart) return null;
 
@@ -493,18 +534,29 @@ export function deriveActiveStep(run, spans = [], records = []) {
   }
 
   const activeCallId = String(activeCallStart.callId);
-  /** @type {'executing' | 'evaluating' | 'deciding'} */
+  /** @type {'executing' | 'evaluating' | 'reviewing' | 'deciding'} */
   let phase = 'executing';
   let observedModel = csPayload.model ?? null;
   for (const rec of records) {
-    if (rec?.callId !== activeCallId) continue;
-    if (rec.event === 'span_eval' || rec.event === 'span_decision') {
+    if (rec?.callId === activeCallId) {
+      if (rec.event === 'span_decision') {
+        phase = 'deciding';
+      } else if (rec.event === 'span_eval') {
+        phase = 'deciding';
+      } else if ((rec.event === 'call_end' || rec.event === 'span_snapshot') && phase === 'executing') {
+        phase = 'evaluating';
+      }
+      if (rec.event === 'call_end' && rec.payload?.data?.model) {
+        observedModel = rec.payload.data.model;
+      }
+    } else if (
+      rec?.event === 'call_start' &&
+      rec.payload?.parentCallId === activeCallId &&
+      rec.payload?.metadata?.agentRole === 'reviewer'
+    ) {
+      phase = 'reviewing';
+    } else if (rec?.event === 'span_review' && rec.payload?.workerCallId === activeCallId) {
       phase = 'deciding';
-    } else if ((rec.event === 'call_end' || rec.event === 'span_snapshot') && phase === 'executing') {
-      phase = 'evaluating';
-    }
-    if (rec.event === 'call_end' && rec.payload?.data?.model) {
-      observedModel = rec.payload.data.model;
     }
   }
 
@@ -532,6 +584,10 @@ export function deriveActiveStep(run, spans = [], records = []) {
     stepIndex: rawStepIndex,
     callId: activeCallId,
     flowId: typeof csMeta.flowId === 'string' ? csMeta.flowId : (spans[0]?.flowId ?? 'flow'),
+    agentId: typeof csMeta.agentId === 'string' ? csMeta.agentId : null,
+    agentRole: typeof csMeta.agentRole === 'string' ? csMeta.agentRole : 'worker',
+    agentName: typeof csMeta.agentName === 'string' ? csMeta.agentName : null,
+    assignedBy: typeof csMeta.assignedBy === 'string' ? csMeta.assignedBy : null,
     profileName: csPayload.profileName ?? null,
     model: observedModel,
     phase,
@@ -541,7 +597,10 @@ export function deriveActiveStep(run, spans = [], records = []) {
     isRecoveryStep: Boolean(csMeta.isRecoveryStep),
     recoveryReason: typeof csMeta.recoveryReason === 'string' ? csMeta.recoveryReason : null,
     isResumedStep: Boolean(csMeta.isResumedStep),
+    dispatchTitle: parsedPrompt.title ?? null,
     dispatchGoal: parsedPrompt.goal ?? null,
+    guardrails: parsedPrompt.guardrails ?? null,
+    dispatchPrompt: parsedPrompt.raw ?? null,
   };
 }
 
@@ -606,19 +665,28 @@ function parseFirstCallStartFromHead(logPath, maxBytes = 16384) {
     }
   }
   const lines = text.split(/\r?\n/);
+  /** @type {Array<Record<string, any>>} */
+  const headEvents = [];
   for (const line of lines) {
     const trimmed = line.trim();
     if (!trimmed) continue;
     try {
       const parsed = JSON.parse(trimmed);
-      if (parsed && typeof parsed === 'object' && parsed.event === 'call_start') {
-        return [parsed];
+      if (
+        parsed &&
+        typeof parsed === 'object' &&
+        (parsed.event === 'lead_plan' ||
+          parsed.event === 'flow_start' ||
+          (parsed.event === 'call_start' && parsed.payload?.metadata?.agentRole !== 'lead'))
+      ) {
+        headEvents.push(parsed);
+        if (parsed.event === 'call_start') break;
       }
     } catch {
       // Ignore partial line at chunk boundary.
     }
   }
-  return [];
+  return headEvents;
 }
 
 /**
@@ -641,21 +709,47 @@ function resolveEffectiveLogPath(runId, recordedLogPath, fallbackLogDir) {
  * @param {Array<Record<string, any>>} spanRows
  */
 function extractReadableRunTitle(runRow, records, spanRows) {
-  const firstCall = records.find((r) => r.event === 'call_start');
-  const parsed = extractDispatchContext(firstCall?.payload);
+  const leadPlanRec = records.find((r) => r.event === 'lead_plan');
+  const flowStartRec = records.find((r) => r.event === 'flow_start');
+  const firstWorkerCall =
+    records.find(
+      (r) =>
+        r.event === 'call_start' &&
+        r.payload?.metadata?.agentRole !== 'lead' &&
+        r.payload?.metadata?.agentRole !== 'reviewer'
+    ) ?? records.find((r) => r.event === 'call_start');
+  const parsed = extractDispatchContext(firstWorkerCall?.payload);
+
+  const planTitle =
+    typeof leadPlanRec?.payload?.title === 'string' && leadPlanRec.payload.title.trim()
+      ? leadPlanRec.payload.title.trim()
+      : typeof flowStartRec?.payload?.title === 'string' && flowStartRec.payload.title.trim()
+        ? flowStartRec.payload.title.trim()
+        : null;
+  const runGoal =
+    typeof runRow.goal === 'string' && runRow.goal.trim()
+      ? runRow.goal.trim()
+      : typeof flowStartRec?.payload?.goal === 'string' && flowStartRec.payload.goal.trim()
+        ? flowStartRec.payload.goal.trim()
+        : null;
+
+  if (planTitle) {
+    return { title: planTitle, goal: runGoal ?? parsed.goal, guardrails: parsed.guardrails };
+  }
   if (parsed.title) {
-    return { title: parsed.title, goal: parsed.goal, guardrails: parsed.guardrails };
+    return { title: parsed.title, goal: runGoal ?? parsed.goal, guardrails: parsed.guardrails };
   }
   const flowId = spanRows[0]?.flow_id ?? null;
   return {
     title: flowId ? `${flowId} (${runRow.strategy_mode})` : runRow.run_id,
-    goal: parsed.goal,
+    goal: runGoal ?? parsed.goal,
     guardrails: parsed.guardrails,
   };
 }
 
 /**
- * Join per-step Orchestrator input, Sub-Agent identity/output, and Verifier details from events.jsonl.
+ * Join per-step Lead/Orchestrator input, Worker identity/output, Host Verifier details,
+ * and Independent Reviewer results from events.jsonl.
  * @param {Array<Record<string, any>>} spans
  * @param {Array<Record<string, any>>} records
  */
@@ -666,8 +760,13 @@ function enrichSpansWithEvents(spans, records) {
   const callEndByCallId = new Map();
   /** @type {Map<string, Record<string, any>>} */
   const evalByCallId = new Map();
+  /** @type {Map<string, Record<string, any>>} */
+  const reviewByWorkerCallId = new Map();
 
   for (const r of records) {
+    if (r.event === 'span_review' && r.payload?.workerCallId) {
+      reviewByWorkerCallId.set(r.payload.workerCallId, r.payload ?? {});
+    }
     if (!r.callId) continue;
     if (r.event === 'call_start') callStartByCallId.set(r.callId, r.payload ?? {});
     else if (r.event === 'call_end') callEndByCallId.set(r.callId, r.payload ?? {});
@@ -678,13 +777,31 @@ function enrichSpansWithEvents(spans, records) {
     const cs = callStartByCallId.get(sp.callId) ?? null;
     const ce = callEndByCallId.get(sp.callId) ?? null;
     const ev = evalByCallId.get(sp.callId) ?? null;
+    const rev = reviewByWorkerCallId.get(sp.callId) ?? null;
     const ceData = ce?.data && typeof ce.data === 'object' ? ce.data : {};
     const promptParsed = extractDispatchContext(cs);
     const rawOut = typeof ceData.outputText === 'string' ? ceData.outputText.trim() : null;
     const csMeta = cs?.metadata && typeof cs.metadata === 'object' ? cs.metadata : {};
 
+    // Prefer persisted evalResults; fallback to event-stream span_eval + span_review merge.
+    let evalResults = Array.isArray(sp.evalResults) ? sp.evalResults : null;
+    if (!evalResults && Array.isArray(ev?.dimensionResults)) {
+      const reviewMap = new Map(
+        Array.isArray(rev?.results) ? rev.results.map((x) => [x.id, x]) : []
+      );
+      evalResults = ev.dimensionResults.map((d) => (reviewMap.has(d.id) ? reviewMap.get(d.id) : d));
+    }
+
     return {
       ...sp,
+      agentId: sp.agentId ?? (typeof csMeta.agentId === 'string' ? csMeta.agentId : null),
+      agentRole: sp.agentRole ?? (typeof csMeta.agentRole === 'string' ? csMeta.agentRole : 'worker'),
+      agentName: sp.agentName ?? (typeof csMeta.agentName === 'string' ? csMeta.agentName : null),
+      assignedBy: sp.assignedBy ?? (typeof csMeta.assignedBy === 'string' ? csMeta.assignedBy : null),
+      evalResults,
+      reviewAgent: rev?.reviewerAgent ?? null,
+      reviewSummary: typeof rev?.overallSummary === 'string' ? rev.overallSummary : null,
+      reviewBlockingFailed: Boolean(rev?.blockingFailed),
       parentCallId: cs?.parentCallId ?? ceData.parentCallId ?? null,
       driverKind: ceData.driverKind ?? null,
       sessionId: ceData.sessionId ?? cs?.sessionId ?? null,
@@ -773,11 +890,50 @@ function hydrateRunAndSpans(runRow, spanRows, records = [], opts = {}) {
   const rootCauseCount = fullSpans.filter((s) => s.taintRole === 'ROOT_CAUSE_FAIL').length;
   const propagatedCount = fullSpans.filter((s) => s.taintRole === 'PROPAGATED_FAIL').length;
 
+  const leadPlanRec = records.find((r) => r.event === 'lead_plan') ?? null;
+  const flowStartRec = records.find((r) => r.event === 'flow_start') ?? null;
+  const evalDimensions =
+    safeJsonParse(runRow.eval_dimensions_json) ??
+    (Array.isArray(leadPlanRec?.payload?.evalDimensions)
+      ? leadPlanRec.payload.evalDimensions
+      : Array.isArray(flowStartRec?.payload?.evalDimensions)
+        ? flowStartRec.payload.evalDimensions
+        : null);
+  const roster =
+    safeJsonParse(runRow.roster_json) ??
+    (Array.isArray(leadPlanRec?.payload?.roster)
+      ? leadPlanRec.payload.roster
+      : Array.isArray(flowStartRec?.payload?.roster)
+        ? flowStartRec.payload.roster
+        : []);
+  const leadAgentId = runRow.lead_agent_id ?? leadPlanRec?.payload?.leadAgent?.agentId ?? null;
+  const leadAgent =
+    leadPlanRec?.payload?.leadAgent ??
+    flowStartRec?.payload?.leadAgent ??
+    (leadAgentId && Array.isArray(roster)
+      ? roster.find((a) => a.agentId === leadAgentId) ?? {
+          agentId: leadAgentId,
+          agentRole: 'lead',
+          agentName: '主 Agent 指挥官',
+        }
+      : null);
+  const leadPlanSummary =
+    typeof leadPlanRec?.payload?.planSummary === 'string'
+      ? leadPlanRec.payload.planSummary
+      : typeof flowStartRec?.payload?.leadPlanSummary === 'string'
+        ? flowStartRec.payload.leadPlanSummary
+        : null;
+
   const run = {
     runId: runRow.run_id,
     title,
     goal,
     guardrails,
+    leadAgentId,
+    leadAgent,
+    leadPlanSummary,
+    roster: Array.isArray(roster) ? roster : [],
+    evalDimensions: Array.isArray(evalDimensions) ? evalDimensions : null,
     cwd: runRow.cwd,
     strategyMode: runRow.strategy_mode,
     status: runRow.status,
@@ -813,6 +969,8 @@ function hydrateRunAndSpans(runRow, spanRows, records = [], opts = {}) {
  * @param {Array<Record<string, any>>} spans
  */
 export function buildCreationContext(run, records, spans) {
+  const leadPlanRec = records.find((r) => r.event === 'lead_plan') ?? null;
+  const leadReplans = records.filter((r) => r.event === 'lead_replan');
   const flowStart = records.find((r) => r.event === 'flow_start') ?? null;
   const flowResumes = records.filter((r) => r.event === 'flow_resume');
   const watchdogRecoveries = records.filter((r) => r.event === 'watchdog_recovery');
@@ -842,13 +1000,18 @@ export function buildCreationContext(run, records, spans) {
     const p = rec.payload && typeof rec.payload === 'object' ? rec.payload : {};
     const endData = rec.callId ? callEndByCallId.get(rec.callId) ?? {} : {};
     const parsedPrompt = extractDispatchContext(p);
+    const meta = p.metadata && typeof p.metadata === 'object' ? p.metadata : {};
     return {
       seq: rec.seq ?? idx + 1,
       ts: rec.ts ?? null,
       callId: rec.callId ?? null,
       parentCallId: p.parentCallId ?? endData.parentCallId ?? null,
-      stepIndex: p.metadata?.stepIndex ?? p.attempt ?? idx + 1,
-      flowId: p.metadata?.flowId ?? null,
+      stepIndex: meta.stepIndex ?? p.attempt ?? idx + 1,
+      flowId: meta.flowId ?? meta.phase ?? null,
+      agentId: meta.agentId ?? null,
+      agentRole: meta.agentRole ?? 'worker',
+      agentName: meta.agentName ?? null,
+      assignedBy: meta.assignedBy ?? null,
       profileName: p.profileName ?? endData.profileName ?? null,
       driverKind: endData.driverKind ?? null,
       model: endData.model ?? p.model ?? null,
@@ -873,12 +1036,63 @@ export function buildCreationContext(run, records, spans) {
     ]),
   ];
 
+  const leadPlan = leadPlanRec?.payload
+    ? {
+        leadAgent: leadPlanRec.payload.leadAgent ?? run.leadAgent ?? null,
+        planSummary: leadPlanRec.payload.planSummary ?? run.leadPlanSummary ?? null,
+        profileName: leadPlanRec.payload.profileName ?? null,
+        model: leadPlanRec.payload.model ?? null,
+        durationMs: leadPlanRec.payload.durationMs ?? null,
+        totalTokens: leadPlanRec.payload.totalTokens ?? null,
+        declared: Boolean(leadPlanRec.payload.declared),
+      }
+    : null;
+
+  const firstWorkerCallStart =
+    callStarts.find(
+      (r) =>
+        r.payload?.metadata?.agentRole !== 'lead' &&
+        r.payload?.metadata?.agentRole !== 'reviewer'
+    ) ??
+    callStarts[0] ??
+    null;
+  const firstRoundPrompt = extractDispatchContext(firstWorkerCallStart?.payload);
+  const firstRoundMeta =
+    firstWorkerCallStart?.payload?.metadata &&
+    typeof firstWorkerCallStart.payload.metadata === 'object'
+      ? firstWorkerCallStart.payload.metadata
+      : {};
+  const firstRoundEnd = firstWorkerCallStart?.callId
+    ? callEndByCallId.get(firstWorkerCallStart.callId) ?? {}
+    : {};
+  const firstRoundInput = firstWorkerCallStart
+    ? {
+        callId: firstWorkerCallStart.callId ?? null,
+        ts: firstWorkerCallStart.ts ?? null,
+        flowId: firstRoundMeta.flowId ?? flowIds[0] ?? null,
+        agentId: firstRoundMeta.agentId ?? null,
+        agentName: firstRoundMeta.agentName ?? null,
+        assignedBy: firstRoundMeta.assignedBy ?? null,
+        profileName: firstWorkerCallStart.payload?.profileName ?? firstRoundEnd.profileName ?? null,
+        model: firstRoundEnd.model ?? firstWorkerCallStart.payload?.model ?? null,
+        title: firstRoundPrompt.title ?? run.title ?? null,
+        goal: firstRoundPrompt.goal ?? run.goal ?? null,
+        guardrails: firstRoundPrompt.guardrails ?? run.guardrails ?? null,
+        dispatchPrompt: firstRoundPrompt.raw ?? null,
+      }
+    : null;
+
   return {
     hasFlowStart: Boolean(flowStart),
     hasEventsLog: records.length > 0,
     logPath: run.logPath,
     title: run.title,
     goal: run.goal,
+    leadAgent: run.leadAgent ?? null,
+    leadPlan,
+    firstRoundInput,
+    roster: run.roster ?? [],
+    evalDimensions: run.evalDimensions ?? null,
     cwd: fsPayload?.cwd ?? run.cwd,
     initialTreeSha: fsPayload?.initialTreeSha ?? run.initialTreeSha,
     enableSnapshot:
@@ -895,6 +1109,7 @@ export function buildCreationContext(run, records, spans) {
     finishedAt: flowEnd?.ts ?? run.finishedAt,
     resumeCount: flowResumes.length,
     recoveryCount: watchdogRecoveries.length,
+    replanCount: leadReplans.length,
     eventCount: records.length,
     invocations: invocations.slice(0, 50),
   };
@@ -915,9 +1130,14 @@ export function readRunEventsPage(runId, logPath, opts = {}) {
       : 'all';
 
   const allRecords = Array.isArray(opts.records) ? opts.records : parseJsonlRecords(logPath);
+  /** @type {Map<string, string>} */
+  const callRoleByCallId = new Map();
   let lastSeq = afterSeq;
   for (const r of allRecords) {
     if (typeof r.seq === 'number' && r.seq > lastSeq) lastSeq = r.seq;
+    if (r.event === 'call_start' && r.callId && typeof r.payload?.metadata?.agentRole === 'string') {
+      callRoleByCallId.set(r.callId, r.payload.metadata.agentRole);
+    }
   }
 
   const matched = allRecords.filter((r) => {
@@ -935,13 +1155,14 @@ export function readRunEventsPage(runId, logPath, opts = {}) {
   for (const rec of matched) {
     if (events.length >= limit) break;
     const evName = rec.event ?? 'unknown';
+    const roleHint = rec.callId ? callRoleByCallId.get(rec.callId) ?? null : null;
     const item = {
       seq: rec.seq ?? null,
       ts: rec.ts ?? null,
       runId: rec.runId ?? runId,
       callId: rec.callId ?? null,
       event: evName,
-      actorRole: classifyEventActor(evName),
+      actorRole: classifyEventActor(evName, rec.payload ?? null, roleHint),
       payload: sanitizePayload(rec.payload ?? {}),
     };
     const itemBytes = Buffer.byteLength(JSON.stringify(item), 'utf8');

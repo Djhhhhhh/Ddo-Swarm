@@ -17,6 +17,7 @@ export const RESPONSE_CODES = Object.freeze({
   GIT_REPO_REQUIRED: 40901,
   EVAL_TAMPERED: 40902,
   FLOW_STOPPED_BY_WATCHDOG: 42201,
+  LEAD_PLAN_INVALID: 42202,
   CLI_ABORTED: 49901,
   INTERNAL_ERROR: 50000,
   SNAPSHOT_ERROR: 50001,
@@ -33,6 +34,7 @@ export const SUPPORTED_PROMPT_LOCALES = Object.freeze(['zh-CN']);
 export const PROMPT_CONFIG_KEYS = new Set(['locale', 'templateFile', 'templates']);
 export const PROMPT_TEMPLATE_KEYS = Object.freeze([
   'dispatch.header',
+  'dispatch.agentIdentitySection',
   'dispatch.rulesSection',
   'dispatch.metricSection',
   'dispatch.metricNone',
@@ -44,6 +46,12 @@ export const PROMPT_TEMPLATE_KEYS = Object.freeze([
   'dispatch.driverWarningHint',
   'dispatch.recoverySection',
   'dispatch.resumeSection',
+  'lead.planSystem',
+  'lead.planPrompt',
+  'lead.replanSystem',
+  'lead.replanPrompt',
+  'reviewer.system',
+  'reviewer.prompt',
   'driver.systemInstructions',
   'driver.contextFiles',
   'eval.tamperedBefore',
@@ -59,6 +67,7 @@ export const PROMPT_TEMPLATE_KEYS = Object.freeze([
   'eval.metricDelta',
   'eval.metricPassed',
   'eval.metricRegressed',
+  'eval.reviewRejected',
 ]);
 export const PROMPT_TEMPLATE_KEY_SET = new Set(PROMPT_TEMPLATE_KEYS);
 export const AGY_EFFORTS = Object.freeze(['none', 'low', 'medium', 'high', 'xhigh', 'max']);
@@ -84,14 +93,28 @@ export const LOG_EVENTS = Object.freeze([
   'call_start',
   'driver_event',
   'call_end',
+  'lead_plan',
+  'lead_replan',
   'flow_start',
   'flow_resume',
   'watchdog_recovery',
   'span_snapshot',
   'span_eval',
+  'span_review',
   'span_decision',
   'flow_end',
 ]);
+
+export const AGENT_ROLES = Object.freeze(['lead', 'worker', 'reviewer', 'verifier']);
+export const EVAL_DIMENSION_KINDS = Object.freeze(['hard_check', 'hard_metric', 'llm_judge']);
+export const EVAL_DIMENSION_STATUSES = Object.freeze([
+  'pass',
+  'fail',
+  'warn',
+  'skipped',
+  'tampered',
+]);
+export const LEAD_PLAN_MODES = Object.freeze(['auto', 'declared', 'disabled']);
 
 export const STRATEGY_MODES = Object.freeze(['ratchet', 'window']);
 export const METRIC_KINDS = Object.freeze(['json_field', 'regex']);
@@ -101,6 +124,7 @@ export const VERDICT_CLASSES = Object.freeze([
   'PASS_IMPROVED',
   'METRIC_REGRESSED',
   'ASSERT_FAILED',
+  'REVIEW_REJECTED',
   'ENV_OR_COMPILE_BROKEN',
   'REWARD_HACKING_SUSPECTED',
 ]);
@@ -253,6 +277,37 @@ export const USAGE_KEYS = Object.freeze([
  */
 
 /**
+ * @typedef {Object} AgentIdentity
+ * @property {string} agentId
+ * @property {'lead' | 'worker' | 'reviewer' | 'verifier'} agentRole
+ * @property {string} agentName
+ * @property {string | null} [specialty]
+ * @property {string | null} [assignedBy]
+ */
+
+/**
+ * @typedef {Object} LeadConfig
+ * @property {'auto' | 'declared' | 'disabled'} [planMode]
+ * @property {string | null} [agentId]
+ * @property {string | null} [agentName]
+ * @property {string | null} [profileName]
+ * @property {string | null} [model]
+ * @property {number | null} [timeoutMs]
+ * @property {boolean} [replanOnWatchdog]
+ * @property {string | null} [planSummary]
+ * @property {AgentIdentity[]} [roster]
+ */
+
+/**
+ * @typedef {Object} ReviewerConfig
+ * @property {string | null} [agentId]
+ * @property {string | null} [agentName]
+ * @property {string | null} [profileName]
+ * @property {string | null} [model]
+ * @property {number | null} [timeoutMs]
+ */
+
+/**
  * @typedef {Object} AtomicFlowSpec
  * @property {string} id
  * @property {string | null} [name]
@@ -264,6 +319,7 @@ export const USAGE_KEYS = Object.freeze([
  * @property {string | null} [model]
  * @property {number | null} [timeoutMs]
  * @property {Record<string, unknown> | null} [outputSchema]
+ * @property {AgentIdentity | null} [agent]
  */
 
 /**
@@ -274,22 +330,61 @@ export const USAGE_KEYS = Object.freeze([
  * @property {string} [pattern]
  * @property {'higher_is_better' | 'lower_is_better'} direction
  * @property {number | null} [target]
+ * @property {boolean} [primary]
+ */
+
+/**
+ * @typedef {Object} EvalDimensionConfig
+ * @property {string} id
+ * @property {string} name
+ * @property {'hard_check' | 'hard_metric' | 'llm_judge'} kind
+ * @property {string | null} [description]
+ * @property {boolean} [blocking]
+ * @property {string | null} [command]
+ * @property {string[]} [args]
+ * @property {string | null} [cwd]
+ * @property {number | null} [timeoutMs]
+ * @property {string[]} [envErrorPatterns]
+ * @property {MetricConfig | null} [metric]
+ * @property {string | null} [rubric]
+ * @property {string | null} [profileName]
+ * @property {string | null} [model]
+ * @property {AgentIdentity | null} [agent]
+ */
+
+/**
+ * @typedef {Object} EvalDimensionResult
+ * @property {string} id
+ * @property {string} name
+ * @property {'hard_check' | 'hard_metric' | 'llm_judge'} kind
+ * @property {boolean} blocking
+ * @property {'pass' | 'fail' | 'warn' | 'skipped' | 'tampered'} status
+ * @property {number | null} [exitCode]
+ * @property {number | null} [durationMs]
+ * @property {string | null} [metricName]
+ * @property {number | null} [metricValue]
+ * @property {number | null} [metricDelta]
+ * @property {string | null} [summary]
+ * @property {string | null} [evidence]
+ * @property {string | null} [rationale]
+ * @property {string | null} [reviewerAgentId]
  */
 
 /**
  * @typedef {Object} EvalConfig
- * @property {string} command
+ * @property {string} [command]
  * @property {string[]} [args]
  * @property {string | null} [cwd]
  * @property {number} [timeoutMs]
  * @property {string[]} [protectedPaths]
  * @property {MetricConfig | null} [metric]
  * @property {string[]} [envErrorPatterns]
+ * @property {EvalDimensionConfig[]} [dimensions]
  */
 
 /**
  * @typedef {Object} EvalVerdict
- * @property {'PASS' | 'PASS_IMPROVED' | 'METRIC_REGRESSED' | 'ASSERT_FAILED' | 'ENV_OR_COMPILE_BROKEN' | 'REWARD_HACKING_SUSPECTED'} verdictClass
+ * @property {'PASS' | 'PASS_IMPROVED' | 'METRIC_REGRESSED' | 'ASSERT_FAILED' | 'REVIEW_REJECTED' | 'ENV_OR_COMPILE_BROKEN' | 'REWARD_HACKING_SUSPECTED'} verdictClass
  * @property {boolean} evalDigestOk
  * @property {string[]} tamperedPaths
  * @property {number | null} exitCode
@@ -298,6 +393,7 @@ export const USAGE_KEYS = Object.freeze([
  * @property {number | null} metricValue
  * @property {string | null} errorFingerprint
  * @property {string} summary
+ * @property {EvalDimensionResult[] | null} [dimensionResults]
  */
 
 /**
@@ -324,15 +420,20 @@ export const USAGE_KEYS = Object.freeze([
  * @property {string} callId
  * @property {string} profileName
  * @property {string | null} model
+ * @property {string | null} [agentId]
+ * @property {'lead' | 'worker' | 'reviewer' | 'verifier' | null} [agentRole]
+ * @property {string | null} [agentName]
+ * @property {string | null} [assignedBy]
  * @property {string | null} preTreeSha
  * @property {string | null} postTreeSha
  * @property {'keep' | 'window_hold' | 'reset' | 'quarantined' | 'stopped'} branchOutcome
- * @property {'PASS' | 'PASS_IMPROVED' | 'METRIC_REGRESSED' | 'ASSERT_FAILED' | 'ENV_OR_COMPILE_BROKEN' | 'REWARD_HACKING_SUSPECTED'} verdictClass
+ * @property {'PASS' | 'PASS_IMPROVED' | 'METRIC_REGRESSED' | 'ASSERT_FAILED' | 'REVIEW_REJECTED' | 'ENV_OR_COMPILE_BROKEN' | 'REWARD_HACKING_SUSPECTED'} verdictClass
  * @property {number | null} metricValue
  * @property {string | null} errorFingerprint
  * @property {number} durationMs
  * @property {number | null} totalTokens
  * @property {string | null} summary
+ * @property {EvalDimensionResult[] | null} [evalResults]
  * @property {string} createdAt
  */
 
@@ -342,12 +443,16 @@ export const USAGE_KEYS = Object.freeze([
  * @property {string | null} [resumeRunId]
  * @property {boolean} [resetToBest]
  * @property {string | null} [resumeGuidance]
+ * @property {string | null} [goal]
+ * @property {string | null} [title]
+ * @property {LeadConfig | null} [lead]
+ * @property {ReviewerConfig | null} [reviewer]
  * @property {string} cwd
  * @property {string | null} [profileName]
  * @property {string | null} [model]
  * @property {AtomicFlowSpec} [flow]
  * @property {AtomicFlowSpec[]} [flows]
- * @property {EvalConfig} eval
+ * @property {EvalConfig} [eval]
  * @property {Partial<FlowStrategy>} [strategy]
  * @property {boolean} [enableSnapshot]
  * @property {PromptsConfig} [prompts]
